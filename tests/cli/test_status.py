@@ -12,6 +12,7 @@ import yaml
 from vcspull.cli._output import PlanAction
 from vcspull.cli.status import (
     StatusCheckConfig,
+    StatusResult,
     _check_repos_status_async,
     _run_git_command,
     check_repo_status,
@@ -54,6 +55,7 @@ def test_status_reports_native_mercurial_state(
     status = check_repo_status(repo)
     assert status["vcs"] == "hg"
     assert status["clean"] is False
+    assert status["position"] is not None
     assert status["position"]["ref_kind"] == "branch"
     assert status["position"]["revision"] == revision
     assert status["drifted"] is False
@@ -94,6 +96,7 @@ def test_status_reports_native_subversion_state(
     status = check_repo_status(repo)
     assert status["vcs"] == "svn"
     assert status["clean"] is False
+    assert status["position"] is not None
     assert status["position"]["ref_kind"] == "url"
     assert status["position"]["revision"] == revision
     assert status["drifted"] is (False if target == "current" else None)
@@ -273,6 +276,8 @@ def test_status_resolves_target_without_fetching(
     monkeypatch.setattr(type(git_repo), "update_repo", forbidden)
     monkeypatch.setattr(type(git_repo.cmd), "fetch", forbidden)
     status = check_repo_status(repo)
+    assert status["position"] is not None
+    assert status["policy"] is not None
     assert status["position"]["revision"] == revision
     assert status["policy"]["drift"] == "warn"
     assert status["drifted"] is (None if selector == "unavailable" else False)
@@ -486,7 +491,16 @@ def test_check_repo_status(
         else:
             repo_path.mkdir(parents=True)
 
-    repo_dict: t.Any = {"name": "test-repo", "path": str(repo_path)}
+    repo_dict = t.cast(
+        "ConfigDict",
+        {
+            "vcs": None,
+            "name": "test-repo",
+            "path": repo_path,
+            "url": str(repo_path),
+            "workspace_root": str(tmp_path),
+        },
+    )
 
     status = check_repo_status(repo_dict, detailed=False)
 
@@ -893,13 +907,24 @@ async def test_check_repos_status_async_concurrency_limit(
 ) -> None:
     """Test that semaphore limits concurrent operations."""
     # Create multiple repos
-    repos_list = []
+    repos_list: list[ConfigDict] = []
     for i in range(10):
         repo_path = tmp_path / f"repo{i}"
         init_git_repo(repo_path)
-        repos_list.append({"name": f"repo{i}", "path": str(repo_path)})
+        repos_list.append(
+            t.cast(
+                "ConfigDict",
+                {
+                    "vcs": None,
+                    "name": f"repo{i}",
+                    "path": repo_path,
+                    "url": str(repo_path),
+                    "workspace_root": str(tmp_path),
+                },
+            ),
+        )
 
-    repos = t.cast("list[ConfigDict]", repos_list)
+    repos = repos_list
 
     # Track concurrent calls
     concurrent_calls = []
@@ -907,7 +932,7 @@ async def test_check_repos_status_async_concurrency_limit(
 
     original_check = check_repo_status
 
-    def tracked_check(repo: t.Any, detailed: bool = False) -> dict[str, t.Any]:
+    def tracked_check(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         concurrent_calls.append(1)
         nonlocal max_concurrent_seen
         current = len(concurrent_calls)
