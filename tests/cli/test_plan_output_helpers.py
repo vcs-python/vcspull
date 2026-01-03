@@ -20,12 +20,32 @@ from vcspull.cli._output import (
 from vcspull.cli.sync import PlanProgressPrinter
 
 
+class PlanEntryKwargs(t.TypedDict):
+    """Typed kwargs for PlanEntry construction in tests."""
+
+    name: str
+    path: str
+    workspace_root: str
+    action: PlanAction
+    detail: t.NotRequired[str]
+    url: t.NotRequired[str]
+    branch: t.NotRequired[str]
+    remote_branch: t.NotRequired[str]
+    current_rev: t.NotRequired[str]
+    target_rev: t.NotRequired[str]
+    ahead: t.NotRequired[int]
+    behind: t.NotRequired[int]
+    dirty: t.NotRequired[bool]
+    error: t.NotRequired[str]
+    diagnostics: t.NotRequired[list[str]]
+
+
 class PlanEntryPayloadFixture(t.NamedTuple):
     """Fixture for PlanEntry payload serialization."""
 
     test_id: str
-    kwargs: dict[str, t.Any]
-    expected_keys: dict[str, t.Any]
+    kwargs: PlanEntryKwargs
+    expected_keys: dict[str, object]
     unexpected_keys: set[str]
 
 
@@ -85,14 +105,14 @@ PLAN_ENTRY_PAYLOAD_FIXTURES: list[PlanEntryPayloadFixture] = [
 )
 def test_plan_entry_to_payload(
     test_id: str,
-    kwargs: dict[str, t.Any],
-    expected_keys: dict[str, t.Any],
+    kwargs: PlanEntryKwargs,
+    expected_keys: dict[str, object],
     unexpected_keys: set[str],
 ) -> None:
     """Ensure PlanEntry serialises optional fields correctly."""
     entry = PlanEntry(**kwargs)
     payload = entry.to_payload()
-    payload_map = t.cast(dict[str, t.Any], payload)
+    payload_map = t.cast(dict[str, object], payload)
 
     for key, value in expected_keys.items():
         assert payload_map[key] == value

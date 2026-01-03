@@ -21,6 +21,7 @@ from vcspull.cli.add import (
     _classify_add_action,
     _collapse_ordered_items_to_dict,
     _extract_current_url,
+    _OrderedItem,
     _parse_repo_url,
     _save_config_or_log_error,
     add_repo,
@@ -33,6 +34,9 @@ if t.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
 
+ConfigData: t.TypeAlias = dict[str, dict[str, dict[str, object]]]
+
+
 class AddRepoFixture(t.NamedTuple):
     """Fixture for add repo test cases."""
 
@@ -43,8 +47,8 @@ class AddRepoFixture(t.NamedTuple):
     path_relative: str | None
     dry_run: bool
     use_default_config: bool
-    preexisting_config: dict[str, t.Any] | None
-    expected_in_config: dict[str, t.Any]
+    preexisting_config: ConfigData | None
+    expected_in_config: ConfigData
     expected_log_messages: list[str]
     rev: str | None = None
     shallow: bool = False
@@ -264,8 +268,8 @@ def test_add_repo(
     path_relative: str | None,
     dry_run: bool,
     use_default_config: bool,
-    preexisting_config: dict[str, t.Any] | None,
-    expected_in_config: dict[str, t.Any],
+    preexisting_config: ConfigData | None,
+    expected_in_config: ConfigData,
     expected_log_messages: list[str],
     rev: str | None,
     shallow: bool,
@@ -1668,7 +1672,7 @@ class CollapseOrderedItemsFixture(t.NamedTuple):
     """Fixture for _collapse_ordered_items_to_dict unit tests."""
 
     test_id: str
-    ordered_items: list[dict[str, t.Any]]
+    ordered_items: list[_OrderedItem]
     expected_labels: list[str]
     expected_repo_keys: dict[str, set[str]]
 
@@ -1705,7 +1709,7 @@ COLLAPSE_ORDERED_ITEMS_FIXTURES: list[CollapseOrderedItemsFixture] = [
 )
 def test_collapse_ordered_items_to_dict(
     test_id: str,
-    ordered_items: list[dict[str, t.Any]],
+    ordered_items: list[_OrderedItem],
     expected_labels: list[str],
     expected_repo_keys: dict[str, set[str]],
 ) -> None:
