@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import copy
 import enum
 import logging
@@ -26,6 +27,8 @@ from vcspull.config import (
 )
 
 log = logging.getLogger(__name__)
+
+RepoConfigData: t.TypeAlias = str | pathlib.Path | t.Mapping[str, object]
 
 
 class FmtAction(enum.Enum):
@@ -65,12 +68,12 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(merge_roots=True)
 
 
-def normalize_repo_config(repo_data: object) -> dict[str, object]:
+def normalize_repo_config(repo_data: RepoConfigData) -> dict[str, object]:
     """Normalize repository configuration to verbose format.
 
     Parameters
     ----------
-    repo_data : Any
+    repo_data : str | pathlib.Path | Mapping[str, object]
         Repository configuration (string URL or dict)
 
     Returns
@@ -105,17 +108,16 @@ def normalize_repo_config(repo_data: object) -> dict[str, object]:
     if isinstance(repo_data, str):
         # Convert compact format to verbose format
         return {"repo": repo_data}
-    if isinstance(repo_data, dict):
-        _, normalized = migrate_repo_entry(repo_data)
-        if "url" in normalized and "repo" not in normalized:
-            normalized = normalized.copy()
-            normalized["repo"] = normalized.pop("url")
-        return t.cast("dict[str, object]", normalized)
-    # Return as-is for other types
-    return t.cast("dict[str, object]", repo_data)
+    if isinstance(repo_data, pathlib.Path):
+        return {"repo": str(repo_data)}
+    _, normalized = migrate_repo_entry(dict(repo_data))
+    if "url" in normalized and "repo" not in normalized:
+        normalized = normalized.copy()
+        normalized["repo"] = normalized.pop("url")
+    return t.cast("dict[str, object]", normalized)
 
 
-def _classify_fmt_action(repo_data: t.Any) -> tuple[FmtAction, t.Any]:
+def _classify_fmt_action(repo_data: object) -> tuple[FmtAction, object]:
     """Classify the fmt action for a single repository entry.
 
     Returns the action and the (possibly normalized) data so that
@@ -174,6 +176,8 @@ def _classify_fmt_action(repo_data: t.Any) -> tuple[FmtAction, t.Any]:
     """
     if is_pinned_for_op(repo_data, "fmt"):
         return FmtAction.SKIP_PINNED, repo_data
+    if not isinstance(repo_data, (str, pathlib.Path, collections.abc.Mapping)):
+        return FmtAction.NO_CHANGE, repo_data
     normalized = normalize_repo_config(repo_data)
     if normalized != repo_data:
         return FmtAction.NORMALIZE, normalized
