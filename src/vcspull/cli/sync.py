@@ -56,6 +56,7 @@ from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
 from ._output import (
+    JsonObject,
     OutputFormatter,
     OutputMode,
     PlanAction,
