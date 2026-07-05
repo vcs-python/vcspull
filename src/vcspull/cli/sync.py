@@ -7,7 +7,7 @@ import asyncio
 import collections.abc
 import copy
 import dataclasses
-import datetime
+import datetime as dt
 import logging
 import os
 import pathlib
@@ -73,7 +73,7 @@ from .worktree import _emit_worktree_entry
 
 log = logging.getLogger(__name__)
 
-ProgressCallback = collections.abc.Callable[[str, datetime.datetime], None]
+ProgressCallback = collections.abc.Callable[[str, dt.datetime], None]
 
 
 PLAN_SYMBOLS: dict[PlanAction, str] = {
@@ -1659,7 +1659,7 @@ def _sync_impl(
         # collapses on ``stop_repo``. With panel_lines=0 the indicator
         # falls back to plain ``write()`` semantics (no panel, no
         # collapse).
-        def _indicator_progress(output: str, timestamp: datetime.datetime) -> None:
+        def _indicator_progress(output: str, timestamp: dt.datetime) -> None:
             indicator.add_output_line(output)
 
         progress_callback = _indicator_progress
@@ -1667,7 +1667,7 @@ def _sync_impl(
         progress_callback = progress_cb
     else:
 
-        def silent_progress(output: str, timestamp: datetime.datetime) -> None:
+        def silent_progress(output: str, timestamp: dt.datetime) -> None:
             """Suppress progress for machine-readable output."""
             return
 
@@ -2052,7 +2052,7 @@ def _emit_summary(
         formatter.emit_text("".join(parts))
 
 
-def progress_cb(output: str, timestamp: datetime.datetime) -> None:
+def progress_cb(output: str, timestamp: dt.datetime) -> None:
     """CLI Progress callback for command."""
     sys.stdout.write(output)
     sys.stdout.flush()

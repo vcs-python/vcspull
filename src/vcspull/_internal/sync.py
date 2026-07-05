@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import collections.abc
 import dataclasses
-import datetime
+import datetime as dt
 import typing as t
 
 from libvcs import BaseSync, RecoveryToken, SyncPolicy, SyncResult, SyncTarget
@@ -39,8 +39,7 @@ def create_sync_project(
     repo: collections.abc.Mapping[str, t.Any],
     *,
     vcs: VCSLiteral,
-    progress_callback: collections.abc.Callable[[str, datetime.datetime], None]
-    | None = None,
+    progress_callback: collections.abc.Callable[[str, dt.datetime], None] | None = None,
 ) -> BaseSync:
     """Construct a typed backend without accessing or changing its checkout."""
     options_type = {"git": GitOptions, "hg": HgOptions, "svn": SvnOptions}[vcs]
