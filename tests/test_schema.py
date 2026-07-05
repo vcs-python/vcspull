@@ -376,7 +376,8 @@ def test_generate_schema_cli_output_and_stale_stderr(
 
     script = ROOT / "scripts" / "generate_schema.py"
     spec = importlib.util.spec_from_file_location("generate_schema", script)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 

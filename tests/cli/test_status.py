@@ -112,7 +112,7 @@ def test_status_reports_native_subversion_state(
 
 
 @pytest.mark.parametrize(
-    "case,expected",
+    ("case", "expected"),
     [
         ("uniform", False),
         ("mixed", None),

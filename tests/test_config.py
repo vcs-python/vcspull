@@ -1006,25 +1006,24 @@ def test_load_rejects_recursive_metadata(
             }
         },
     )
-    with pytest.raises(VCSPullException, match="metadata") as error:
-        if container == "list":
-            config.load_configs([path])
-        else:
-            config.extract_repos(
-                t.cast(
-                    "RawConfigDict",
-                    {
-                        "./": {
-                            "project": {
-                                "repo": "git+https://example.com/r.git",
-                                "metadata": metadata,
-                            }
-                        }
-                    },
-                )
-            )
     if container == "list":
+        with pytest.raises(VCSPullException, match="metadata") as error:
+            config.load_configs([path])
         assert str(path) in str(error.value)
+    else:
+        raw = t.cast(
+            "RawConfigDict",
+            {
+                "./": {
+                    "project": {
+                        "repo": "git+https://example.com/r.git",
+                        "metadata": metadata,
+                    }
+                }
+            },
+        )
+        with pytest.raises(VCSPullException, match="metadata") as error:
+            config.extract_repos(raw)
     assert "project" in str(error.value)
     with pytest.raises(ValueError, match="metadata"):
         migrate_repo_entry(
