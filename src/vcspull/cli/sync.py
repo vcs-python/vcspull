@@ -1825,7 +1825,7 @@ def _run_sync_loop(
             formatter.emit(event)
             _emit_recoveries(formatter, error.outcome)
             raise
-        except exc.VCSPullException as error:
+        except exc.VCSPullError as error:
             outcome = _SyncOutcome(status="failed", error=error)
         except BaseException:
             # Any exception (KeyboardInterrupt, runtime crash) tears the
@@ -2072,14 +2072,14 @@ def guess_vcs(url: str) -> VCSLiteral | None:
     return vcs_matches[0]
 
 
-class CouldNotGuessVCSFromURL(exc.VCSPullException):
+class CouldNotGuessVCSFromURL(exc.VCSPullError):
     """Raised when no VCS could be guessed from a URL."""
 
     def __init__(self, repo_url: str) -> None:
         super().__init__(f"Could not automatically determine VCS for {repo_url}")
 
 
-class SyncFailedError(exc.VCSPullException):
+class SyncFailedError(exc.VCSPullError):
     """Retain native outcomes and recovery identity when synchronization fails.
 
     Attributes

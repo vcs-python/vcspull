@@ -13,7 +13,7 @@ import jsonschema
 import pytest
 
 from vcspull.config import load_configs, save_config_yaml
-from vcspull.exc import VCSPullException
+from vcspull.exc import VCSPullError
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "docs" / "_static" / "schemas" / "vcspull.schema.json"
@@ -325,7 +325,7 @@ def _assert_schema_and_loader_agree(
     save_config_yaml(path, document)
     try:
         load_configs([path], warn_legacy_options=False)
-    except VCSPullException:
+    except VCSPullError:
         loaded = False
     else:
         loaded = True

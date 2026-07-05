@@ -149,4 +149,4 @@ def require_discard_authorization(policy: SyncPolicy, *, allow_discard: bool) ->
     """Require explicit invocation consent before constructing a discard backend."""
     if policy.dirty == "discard" and not allow_discard:
         message = "dirty: discard requires --yes before synchronization"
-        raise exc.VCSPullException(message)
+        raise exc.VCSPullError(message)

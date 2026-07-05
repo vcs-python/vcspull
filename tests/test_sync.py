@@ -918,7 +918,7 @@ def test_sync_rejects_unconfirmed_discard_before_vcs_creation(
     """Configuration alone never authorizes dropping local changes."""
     import importlib
 
-    from vcspull.exc import VCSPullException
+    from vcspull.exc import VCSPullError
 
     sync_module = importlib.import_module("vcspull.cli.sync")
 
@@ -926,7 +926,7 @@ def test_sync_rejects_unconfirmed_discard_before_vcs_creation(
         pytest.fail("discard reached repository construction without confirmation")
 
     monkeypatch.setattr(sync_module, "create_sync_project", unexpected_create)
-    with pytest.raises(VCSPullException, match="--yes"):
+    with pytest.raises(VCSPullError, match="--yes"):
         update_repo(
             {
                 "url": "git+https://example.com/r.git",

@@ -428,7 +428,7 @@ def _handle_sync(
         except WorktreeInterrupted as error:
             result = error.result
             interrupted = True
-        except exc.VCSPullException as error:
+        except exc.VCSPullError as error:
             total_errors += 1
             formatter.emit(
                 {

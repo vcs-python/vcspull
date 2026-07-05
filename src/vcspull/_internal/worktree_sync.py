@@ -396,7 +396,7 @@ def validate_worktree_config(wt_config: WorktreeConfigDict) -> None:
     """
     try:
         validate_working_copy(wt_config, location="Worktree config", worktree=True)
-    except exc.VCSPullException as error:
+    except exc.VCSPullError as error:
         raise exc.WorktreeConfigError(str(error)) from error
 
 
@@ -777,7 +777,7 @@ def plan_worktree_sync(
                     else "already at configured target"
                 )
         except (
-            exc.VCSPullException,
+            exc.VCSPullError,
             vcs_exc.LibVCSException,
             OSError,
             ValueError,
@@ -903,7 +903,7 @@ def sync_worktree(
                 WorktreeAction.UNCHANGED: "checkout kept or target already matched",
             }[entry.action]
     except (
-        exc.VCSPullException,
+        exc.VCSPullError,
         vcs_exc.LibVCSException,
         OSError,
         ValueError,

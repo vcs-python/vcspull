@@ -31,7 +31,7 @@ from vcspull.config import (
     save_config,
     workspace_root_label,
 )
-from vcspull.exc import VCSPullException
+from vcspull.exc import VCSPullError
 
 log = logging.getLogger(__name__)
 
@@ -836,7 +836,7 @@ def discover_repos(
                     shallow=repo_shallow,
                     depth=repo_depth,
                 )
-            except VCSPullException as error:
+            except VCSPullError as error:
                 log.error("%s: %s", repo_name, error)  # noqa: TRY400
                 return
             log.info(
