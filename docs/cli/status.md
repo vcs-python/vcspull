@@ -6,6 +6,12 @@
 differs from what {ref}`vcspull sync <cli-sync>` would check out. It never
 fetches and changes nothing, so `ahead` and `behind` count from the last fetch.
 
+```{image} ../_static/demos/asciinema/vcspull-status.gif
+:alt: vcspull status reporting clean, dirty, and missing repositories
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}

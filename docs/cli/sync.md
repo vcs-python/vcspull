@@ -7,6 +7,12 @@
 `vcspull sync` clones missing repositories and updates existing checkouts
 defined in your vcspull {ref}`configuration <configuration>`.
 
+```{image} ../_static/demos/asciinema/vcspull-sync.gif
+:alt: vcspull sync cloning a workspace of repositories
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}

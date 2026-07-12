@@ -6,6 +6,12 @@
 checkout targets, backend options, and entry policy. It previews changes by
 default; `--write` saves them.
 
+```{image} ../_static/demos/asciinema/vcspull-migrate.gif
+:alt: vcspull migrate previewing configuration schema changes
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}
