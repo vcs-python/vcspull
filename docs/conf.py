@@ -53,8 +53,10 @@ conf = merge_sphinx_config(
     # a command's description into a dash and a word.
     smartquotes_action="qe",
     # AGENTS.md is agent guidance, not a site page; keep Sphinx from
-    # treating it as an orphan document.
-    exclude_patterns=["_build", "AGENTS.md", "CLAUDE.md"],
+    # treating it as an orphan document. "demos/**" keeps the recorded
+    # demo sources in the repo but out of the published _static copy —
+    # the referenced GIFs still reach the build via _images/.
+    exclude_patterns=["_build", "AGENTS.md", "CLAUDE.md", "demos/**"],
 )
 
 _gp_setup = conf.pop("setup")
