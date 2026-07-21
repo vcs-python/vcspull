@@ -22,6 +22,7 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
+    ensure_config_trusted,
     expand_dir,
     find_home_config_files,
     get_pin_reason,
@@ -161,7 +162,10 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         "--file",
         dest="config",
         metavar="FILE",
-        help="path to config file (default: ~/.vcspull.yaml or ./.vcspull.yaml)",
+        help=(
+            "path to config file to write "
+            "(default: ~/.vcspull.yaml, else ./.vcspull.yaml)"
+        ),
     )
     parser.add_argument(
         "-w",
@@ -1117,6 +1121,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
         workspace_root_path=workspace_root_input,
         dry_run=args.dry_run,
         merge_duplicates=args.merge_duplicates,
+        trust_project=getattr(args, "trust_project", False),
         rev=effective_rev,
         shallow=shallow,
         depth=depth,
@@ -1132,6 +1137,7 @@ def add_repo(
     dry_run: bool,
     *,
     merge_duplicates: bool = True,
+    trust_project: bool = False,
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
@@ -1172,6 +1178,13 @@ def add_repo(
             "No config specified and no default found, will create at %s",
             PrivatePath(config_file_path),
         )
+
+    if not ensure_config_trusted(
+        config_file_path,
+        trust_project=trust_project,
+        explicit=bool(config_file_path_str),
+    ):
+        return
 
     # Load existing config
     raw_config: dict[str, object]
