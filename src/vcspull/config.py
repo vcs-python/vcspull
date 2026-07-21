@@ -350,6 +350,8 @@ def extract_repos(
 
 def find_home_config_files(
     filetype: list[str] | None = None,
+    *,
+    home: pathlib.Path | None = None,
 ) -> list[pathlib.Path]:
     """Return configs of ``.vcspull.{yaml,json}`` in user's home directory.
 
@@ -361,6 +363,8 @@ def find_home_config_files(
     ----------
     filetype : list of str, optional
         File types to search for (default ``["json", "yaml"]``)
+    home : pathlib.Path, optional
+        Home directory to search (default ``Path("~")``)
 
     Returns
     -------
@@ -382,9 +386,10 @@ def find_home_config_files(
     check_yaml = "yaml" in filetype
     check_json = "json" in filetype
 
-    yaml_config = normalize_config_file_path(pathlib.Path("~/.vcspull.yaml"))
+    home_dir = home if home is not None else pathlib.Path("~")
+    yaml_config = normalize_config_file_path(home_dir / ".vcspull.yaml")
     has_yaml_config = check_yaml and yaml_config.exists()
-    json_config = normalize_config_file_path(pathlib.Path("~/.vcspull.json"))
+    json_config = normalize_config_file_path(home_dir / ".vcspull.json")
     has_json_config = check_json and json_config.exists()
 
     if not has_yaml_config and not has_json_config:
