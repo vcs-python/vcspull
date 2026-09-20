@@ -55,10 +55,24 @@ You can place the file in one of three places:
 
 ## Schema
 
-```{warning}
+Editors can complete configuration fields and catch invalid options using
+[the published JSON Schema](https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json).
+Add its directive at the top of your YAML file:
 
-This structure is subject to break in upcoming releases.
+```yaml
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    git:
+      filter: blob:none
 ```
+
+The loader validates settings independently before sync starts.
+
+Integer configuration fields use the exact JSON integer range through
+`9007199254740991`. Native Git filter strings retain the full uint64 range;
+for example, `filter: "tree:18446744073709551615"`.
 
 ```yaml
 ~/workdir/:
@@ -190,8 +204,29 @@ Native `combine:` strings are rejected in configuration; `vcspull migrate`
 converts them to this structured form. Combinations may nest up to 32 levels.
 `auto` requires a Git version that supports it and cannot be combined with
 other filters or forwarded to submodule initialization. libvcs validates
-filter syntax before running Git. The remote must enable partial-clone
-filtering; Git may otherwise warn and transfer all objects.
+filter syntax before running Git.
+
+| `kind` | Fields | Spec string |
+| --- | --- | --- |
+| `blob:none` | | `blob:none` |
+| `blob:limit` | `limit`: bytes, or with a `k`/`m`/`g` suffix | `blob:limit=1m` |
+| `tree` | `depth`: `0` or more | `tree:0` |
+| `object:type` | `type`: `blob`, `tree`, `commit`, or `tag` | `object:type=blob` |
+| `sparse:oid` | `oid`: blob holding a sparse-checkout spec | `sparse:oid=HEAD:.sparse` |
+| `auto` | | `auto` (Git 2.54+) |
+| `combine` | `filters`: nonempty list of filters | _(structured form only; `vcspull migrate` rewrites `combine:...`)_ |
+
+The remote must enable partial-clone filtering; Git may otherwise warn and
+transfer all objects. Commands that read omitted historical objects, such as
+`git blame` or checking out an older tag or commit, fetch those objects on
+demand and require network access.
+
+Invalid filter specs or mapping fields fail when loading the configuration and
+name the file, workspace, repository, and field:
+
+```text
+~/.vcspull.yaml: '~/code/' -> 'git'.git.filter: invalid filter spec 'blob:nonee'
+```
 
 ### History depth and revisions
 
