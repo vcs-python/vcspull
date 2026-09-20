@@ -20,6 +20,8 @@ from libvcs.pytest_plugin import (
     skip_if_svn_missing,
     svn_remote_repo_single_commit_post_init,
 )
+from libvcs.sync.base import SyncResult
+from libvcs.sync.git import GitSync
 
 from vcspull.__about__ import __version__
 from vcspull._internal.private_path import PrivatePath
@@ -35,7 +37,6 @@ if t.TYPE_CHECKING:
     from typing import TypeAlias
 
     from libvcs.pytest_plugin import CreateRepoFn
-    from libvcs.sync.git import GitSync
 
     ExpectedOutput: TypeAlias = str | list[str] | None
 
@@ -2331,7 +2332,10 @@ def test_sync_human_output_redacts_repo_paths(
     monkeypatch.setattr(
         sync_module,
         "update_repo",
-        lambda _repo, progress_callback=None: None,
+        lambda _repo, progress_callback=None, yes=False: sync_module.SyncExecution(
+            project=GitSync(url=repo_config["url"], path=repo_path),
+            result=SyncResult(),
+        ),
     )
 
     sync_module.sync(
