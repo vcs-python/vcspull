@@ -2078,13 +2078,13 @@ def update_repo(
 
     repo_dict["progress_callback"] = progress_callback or progress_cb
 
-    # The ConfigDict carries options.shallow/options.depth as flat ``shallow``/
-    # ``depth`` keys. libvcs's GitSync names the former ``git_shallow``, so
-    # translate it; apply both as attributes after construction and only for
-    # git. ``obtain()`` then resolves precedence (an explicit depth wins over
-    # ``git_shallow``).
+    # The ConfigDict carries shallow/depth/filter as flat keys. libvcs's
+    # GitSync names them ``git_shallow``/``depth``/``git_filter``; apply them
+    # as attributes after construction and only for git. ``obtain()`` then
+    # resolves precedence (an explicit depth wins over ``git_shallow``).
     git_shallow = bool(repo_dict.pop("shallow", False))
     git_depth = repo_dict.pop("depth", None)
+    git_filter = repo_dict.pop("filter", None)
 
     if repo_dict.get("vcs") is None:
         vcs = guess_vcs(url=repo_dict["url"])
@@ -2099,6 +2099,8 @@ def update_repo(
             r.git_shallow = True
         if git_depth is not None:
             r.depth = git_depth
+        if git_filter is not None:
+            r.git_filter = git_filter
     if repo_dict.get("vcs") == "git":
         result = r.update_repo(set_remotes=True)
     else:

@@ -35,6 +35,7 @@ from typing import TypeAlias, TypedDict
 
 if t.TYPE_CHECKING:
     from libvcs._internal.types import StrPath, VCSLiteral
+    from libvcs.cmd.git_filter import GitFilter
     from libvcs.sync.git import GitSyncRemoteDict
 
 
@@ -128,6 +129,113 @@ Pin import and fmt::
         import: true
         fmt: true
 """
+
+
+class GitFilterBlobNoneDict(TypedDict):
+    """``{kind: blob:none}``: omit all file contents."""
+
+    kind: t.Literal["blob:none"]
+
+
+class GitFilterBlobLimitDict(TypedDict):
+    """``{kind: blob:limit, size: ...}``: omit files of ``size`` or larger."""
+
+    kind: t.Literal["blob:limit"]
+
+    size: int | str
+    """Byte count, or a count with a ``k``/``m``/``g`` suffix such as ``"1m"``."""
+
+
+class GitFilterTreeDict(TypedDict):
+    """``{kind: tree, depth: ...}``: omit trees and files ``depth`` or deeper."""
+
+    kind: t.Literal["tree"]
+
+    depth: int
+    """Tree depth, ``0`` or more."""
+
+
+class GitFilterObjectTypeDict(TypedDict):
+    """``{kind: object:type, object_type: ...}``: keep one object type."""
+
+    kind: t.Literal["object:type"]
+
+    object_type: t.Literal["tag", "commit", "tree", "blob"]
+    """Object type to keep."""
+
+
+class GitFilterSparseOidDict(TypedDict):
+    """``{kind: sparse:oid, oid: ...}``: keep files a sparse-checkout spec keeps."""
+
+    kind: t.Literal["sparse:oid"]
+
+    oid: str
+    """Blob holding the sparse-checkout spec, such as ``HEAD:.sparse``."""
+
+
+class GitFilterAutoDict(TypedDict):
+    """``{kind: auto}``: use the filter the server suggests (git 2.54+)."""
+
+    kind: t.Literal["auto"]
+
+
+class GitFilterCombineDict(TypedDict):
+    """``{kind: combine, filters: [...]}``: apply every listed filter."""
+
+    kind: t.Literal["combine"]
+
+    filters: list[GitFilterEntry]
+    """One or more filters."""
+
+
+GitFilterMappingDict: TypeAlias = (
+    GitFilterBlobNoneDict
+    | GitFilterBlobLimitDict
+    | GitFilterTreeDict
+    | GitFilterObjectTypeDict
+    | GitFilterSparseOidDict
+    | GitFilterAutoDict
+    | GitFilterCombineDict
+)
+"""A partial-clone filter written as a mapping, tagged by ``kind``."""
+
+GitFilterEntry: TypeAlias = str | GitFilterMappingDict
+"""One filter: a git spec string such as ``"blob:none"``, or a mapping."""
+
+GitFilterValue: TypeAlias = GitFilterEntry | list[GitFilterEntry]
+"""``git_options.filter``: one filter, or a list of filters to apply together."""
+
+
+class GitOptionsDict(TypedDict, total=False):
+    """Git-only clone settings, stored under a repo entry's ``git_options:`` key.
+
+    Examples
+    --------
+    Keep full history but fetch file contents only for the checkout::
+
+        git_options:
+          filter: blob:none
+
+    Clone 50 commits of history, leaving out files of 1 MiB or more::
+
+        git_options:
+          depth: 50
+          filter:
+            kind: blob:limit
+            size: 1m
+    """
+
+    shallow: bool
+    """If ``True``, clone with ``--depth 1``. ``depth`` wins when both are set."""
+
+    depth: int
+    """Clone with history truncated to ``depth`` commits."""
+
+    filter: GitFilterValue
+    """Partial-clone filter for ``git clone --filter``, e.g. ``blob:none``.
+
+    A list applies every filter in it.
+    """
 
 
 class RepoOptionsDict(TypedDict, total=False):
@@ -251,6 +359,9 @@ class _RepoEntryDictOptional(TypedDict, total=False):
     options: RepoOptionsDict
     """Sync tuning (``rev``/``shallow``/``depth``) plus mutation policy."""
 
+    git_options: GitOptionsDict
+    """Git-only clone settings: ``shallow``, ``depth``, and ``filter``."""
+
 
 class RepoEntryDict(_RepoEntryDictRequired, _RepoEntryDictOptional):
     """Raw per-repository entry as written to .vcspull.yaml."""
@@ -306,10 +417,12 @@ class _ConfigDictOptional(TypedDict, total=False):
     rev: str | None
     shallow: bool | None
     depth: int | None
+    filter: GitFilter | list[GitFilter] | None
     remotes: GitSyncRemoteDict | None
     shell_command_after: list[str] | None
     worktrees: list[WorktreeConfigDict] | None
     options: RepoOptionsDict
+    git_options: GitOptionsDict
 
 
 class ConfigDict(_ConfigDictRequired, _ConfigDictOptional):

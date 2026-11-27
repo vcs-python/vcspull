@@ -14,6 +14,7 @@ import tempfile
 import typing as t
 from collections.abc import Callable
 
+from libvcs.cmd.git_filter import coerce_filter
 from libvcs.sync.git import GitRemote
 
 from vcspull.validator import is_valid_config
@@ -289,6 +290,79 @@ def _validate_worktrees_config(
     return validated
 
 
+#: Keys a repo entry's ``git_options:`` block accepts.
+GIT_OPTIONS_KEYS = ("shallow", "depth", "filter")
+
+
+def validate_git_options(
+    config_content: t.Mapping[str, t.Any],
+    file: pathlib.Path,
+) -> None:
+    """Reject a malformed ``git_options:`` block before any repository syncs.
+
+    Checks that each block is a mapping with known keys, and that its
+    ``filter`` parses as a partial-clone filter.
+
+    Parameters
+    ----------
+    config_content : Mapping
+        Raw config: workspace root -> repository name -> entry.
+    file : pathlib.Path
+        File the config was read from, named in the error.
+
+    Raises
+    ------
+    exc.VCSPullException
+        For the first problem found, naming the file, workspace root,
+        repository, and key.
+
+    Examples
+    --------
+    >>> validate_git_options(
+    ...     {"~/code/": {"flask": {"repo": "git+x", "git_options": {"filter": "blob:none"}}}},
+    ...     file=pathlib.Path("vcspull.yaml"),
+    ... )
+
+    >>> validate_git_options(
+    ...     {"~/code/": {"flask": {"repo": "git+x", "git_options": {"filter": "blob:nonee"}}}},
+    ...     file=pathlib.Path("vcspull.yaml"),
+    ... )
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullException: vcspull.yaml: '~/code/' -> 'flask' -> git_options.filter: unrecognized git filter spec: 'blob:nonee'
+    """  # noqa: E501
+    for workspace_label, repos in config_content.items():
+        if not isinstance(repos, dict):
+            continue
+        for repo_name, entry in repos.items():
+            if not isinstance(entry, dict) or "git_options" not in entry:
+                continue
+            location = f"{file}: '{workspace_label}' -> '{repo_name}' -> git_options"
+            git_options = entry["git_options"]
+            if not isinstance(git_options, dict):
+                msg = f"{location}: expected a mapping"
+                raise exc.VCSPullException(msg)
+            unknown = sorted(set(git_options) - set(GIT_OPTIONS_KEYS))
+            if unknown:
+                names = ", ".join(repr(str(key)) for key in unknown)
+                msg = f"{location}: unknown key {names}"
+                raise exc.VCSPullException(msg)
+
+            filter_value = git_options.get("filter")
+            if filter_value is None:
+                continue
+            is_list = isinstance(filter_value, list)
+            for index, item in enumerate(filter_value if is_list else [filter_value]):
+                label = (
+                    f"{location}.filter[{index}]" if is_list else f"{location}.filter"
+                )
+                try:
+                    coerce_filter(item)
+                except (TypeError, ValueError) as e:
+                    msg = f"{label}: {e}"
+                    raise exc.VCSPullException(msg) from e
+
+
 def extract_repos(
     config: RawConfigDict,
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
@@ -348,6 +422,19 @@ def extract_repos(
                 for option_key in LEGACY_REPO_OPTION_KEYS:
                     if option_key in entry_options:
                         conf[option_key] = entry_options[option_key]
+
+            # ``git_options:`` wins over both forms above for shallow/depth,
+            # and is the only home of ``filter``.
+            git_options = conf.get("git_options")
+            if isinstance(git_options, dict):
+                for option_key in ("shallow", "depth"):
+                    if option_key in git_options:
+                        conf[option_key] = git_options[option_key]
+                filter_value = git_options.get("filter")
+                if isinstance(filter_value, list):
+                    conf["filter"] = [coerce_filter(item) for item in filter_value]
+                elif filter_value is not None:
+                    conf["filter"] = coerce_filter(filter_value)
 
             if "name" not in conf:
                 conf["name"] = repo
@@ -606,6 +693,7 @@ def load_configs(
                 )
 
         assert is_valid_config(config_content)
+        validate_git_options(config_content, file=file)
         newrepos = extract_repos(config_content, cwd=cwd)
 
         if not repos:

@@ -549,6 +549,95 @@ def test_update_repo_git_depth(
     assert detect_git_depth(result.path) == 2
 
 
+class GitFilterConfigFixture(t.NamedTuple):
+    """Fixture for ``git_options.filter`` forms synced into a partial clone."""
+
+    test_id: str
+    filter_value: t.Any
+    expected_partialclonefilter: str
+
+
+GIT_FILTER_CONFIG_FIXTURES: list[GitFilterConfigFixture] = [
+    GitFilterConfigFixture(
+        test_id="spec-string",
+        filter_value="blob:none",
+        expected_partialclonefilter="blob:none",
+    ),
+    GitFilterConfigFixture(
+        test_id="mapping",
+        filter_value={"kind": "blob:limit", "size": 1},
+        expected_partialclonefilter="blob:limit=1",
+    ),
+    GitFilterConfigFixture(
+        test_id="list",
+        filter_value=["blob:none", "tree:0"],
+        expected_partialclonefilter="combine:blob:none+tree:0",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(GitFilterConfigFixture._fields),
+    GIT_FILTER_CONFIG_FIXTURES,
+    ids=[f.test_id for f in GIT_FILTER_CONFIG_FIXTURES],
+)
+def test_update_repo_git_filter(
+    tmp_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+    test_id: str,
+    filter_value: t.Any,
+    expected_partialclonefilter: str,
+) -> None:
+    """A ``git_options.filter`` config entry syncs a partial clone."""
+    dummy_repo = create_git_remote_repo()
+    for key in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+        subprocess.run(
+            ["git", "-C", str(dummy_repo), "config", key, "true"],
+            check=True,
+        )
+    # The first commit's blob is only reachable from history, so a filtered
+    # clone leaves it out.
+    for i in (1, 2):
+        (dummy_repo / "f.txt").write_text(f"content-{i}")
+        subprocess.run(["git", "-C", str(dummy_repo), "add", "f.txt"], check=True)
+        subprocess.run(
+            ["git", "-C", str(dummy_repo), "commit", "-q", "-m", f"c{i}"],
+            check=True,
+        )
+
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            f"{tmp_path}/checkout/": {
+                "filterclone": {
+                    "repo": f"git+file://{dummy_repo}",
+                    "git_options": {"filter": filter_value},
+                },
+            },
+        },
+    )
+    configs = load_configs([config_file])
+    assert len(configs) == 1
+
+    result = update_repo(configs[0])
+    assert isinstance(result, GitSync)
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(result.path), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    assert git("config", "remote.origin.partialclonefilter").strip() == (
+        expected_partialclonefilter
+    )
+    objects = git("rev-list", "--objects", "--missing=print", "--all")
+    assert any(line.startswith("?") for line in objects.splitlines())
+
+
 class LegacyWarningFixture(t.NamedTuple):
     """Fixture for the legacy top-level-keys deprecation warning."""
 

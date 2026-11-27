@@ -8,8 +8,9 @@ import textwrap
 import typing as t
 
 import pytest
+from libvcs.cmd.git_filter import BlobNone, TreeDepth
 
-from vcspull import config
+from vcspull import config, exc
 from vcspull.config import (
     MergeAction,
     _classify_merge_action,
@@ -446,6 +447,34 @@ EXTRACT_OPTIONS_FIXTURES: list[ExtractOptionsFixture] = [
         },
         expected={"rev": "canonical", "depth": 99},
     ),
+    ExtractOptionsFixture(
+        test_id="git-options-wins",
+        raw_config={
+            "~/code/": {
+                "flask": {
+                    "repo": "git+https://example.com/flask.git",
+                    "depth": 10,
+                    "options": {"rev": "v1.0.0", "depth": 99},
+                    "git_options": {"depth": 5},
+                },
+            },
+        },
+        expected={"rev": "v1.0.0", "depth": 5},
+    ),
+    ExtractOptionsFixture(
+        test_id="git-options-filter-forms",
+        raw_config={
+            "~/code/": {
+                "flask": {
+                    "repo": "git+https://example.com/flask.git",
+                    "git_options": {
+                        "filter": ["blob:none", {"kind": "tree", "depth": 0}],
+                    },
+                },
+            },
+        },
+        expected={"filter": [BlobNone(), TreeDepth(depth=0)]},
+    ),
 ]
 
 
@@ -472,6 +501,86 @@ def test_extract_repos_lifts_options_sync_keys(
     repo = t.cast("dict[str, t.Any]", repos[0])
     for key, value in expected.items():
         assert repo[key] == value
+
+
+class InvalidGitOptionsFixture(t.NamedTuple):
+    """Fixture for load-time rejection of a malformed ``git_options:`` block."""
+
+    test_id: str
+    git_options: t.Any
+    expected_message: str
+
+
+INVALID_GIT_OPTIONS_FIXTURES: list[InvalidGitOptionsFixture] = [
+    InvalidGitOptionsFixture(
+        test_id="bad-spec-string",
+        git_options={"filter": "blob:nonee"},
+        expected_message="-> git_options.filter: unrecognized git filter spec",
+    ),
+    InvalidGitOptionsFixture(
+        test_id="bad-mapping-size",
+        git_options={"filter": {"kind": "blob:limit", "size": "lots"}},
+        expected_message="-> git_options.filter: invalid blob:limit size",
+    ),
+    InvalidGitOptionsFixture(
+        test_id="unknown-kind",
+        git_options={"filter": {"kind": "nope"}},
+        expected_message="-> git_options.filter: unknown filter kind",
+    ),
+    InvalidGitOptionsFixture(
+        test_id="bool-tree-depth",
+        git_options={"filter": {"kind": "tree", "depth": True}},
+        expected_message="-> git_options.filter: tree depth must be an int",
+    ),
+    InvalidGitOptionsFixture(
+        test_id="bad-list-item",
+        git_options={"filter": ["blob:none", "blob:nonee"]},
+        expected_message="-> git_options.filter[1]: unrecognized git filter spec",
+    ),
+    InvalidGitOptionsFixture(
+        test_id="unknown-key",
+        git_options={"filtre": "blob:none"},
+        expected_message="-> git_options: unknown key 'filtre'",
+    ),
+    InvalidGitOptionsFixture(
+        test_id="not-a-mapping",
+        git_options="blob:none",
+        expected_message="-> git_options: expected a mapping",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(InvalidGitOptionsFixture._fields),
+    INVALID_GIT_OPTIONS_FIXTURES,
+    ids=[f.test_id for f in INVALID_GIT_OPTIONS_FIXTURES],
+)
+def test_load_configs_rejects_invalid_git_options(
+    test_id: str,
+    git_options: t.Any,
+    expected_message: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """A bad ``git_options:`` block fails at load, naming where it is."""
+    config_file = tmp_path / ".vcspull.yaml"
+    config.save_config_yaml(
+        config_file,
+        {
+            "~/study/c": {
+                "flask": {
+                    "repo": "git+https://example.com/flask.git",
+                    "git_options": git_options,
+                },
+            },
+        },
+    )
+
+    with pytest.raises(exc.VCSPullException) as excinfo:
+        config.load_configs([config_file])
+
+    message = str(excinfo.value)
+    assert message.startswith(f"{config_file}: '~/study/c' -> 'flask' ")
+    assert expected_message in message
 
 
 class ResolveDepthFixture(t.NamedTuple):
