@@ -45,6 +45,80 @@ _Notes on upcoming releases will be added here_
 Python 3.10 reached end-of-life in October 2026. vcspull now requires Python
 3.11 or newer.
 
+#### `shallow` and `depth` move under `git_options:`
+
+Git-only settings now live in a `git_options:` block beside `options:`; `rev`
+stays under `options:`. Configs with `shallow` or `depth` under `options:` or at
+the entry root still load, with a warning. {ref}`cli-migrate` rewrites them,
+and {ref}`cli-add` and {ref}`cli-discover` write the new form:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    options:
+      rev: v3.0.0
+    git_options:
+      depth: 50
+```
+
+### What's new
+
+#### Partial clones
+
+`git_options.filter` clones with `git clone --filter`. `blob:none` keeps full
+history while downloading file contents only for the checkout:
+
+```yaml
+~/study/c/:
+  git:
+    repo: git+https://github.com/git/git.git
+    git_options:
+      filter: blob:none
+```
+
+Write a filter as git's spec string, as a mapping with a `kind`, or as a list
+that applies every filter in it:
+
+```yaml
+~/code/:
+  assets:
+    repo: git+https://github.com/example/assets.git
+    git_options:
+      filter:
+        kind: blob:limit
+        size: 1m
+  monorepo:
+    repo: git+https://github.com/example/monorepo.git
+    git_options:
+      filter:
+        - blob:limit=1m
+        - kind: tree
+          depth: 3
+```
+
+A filter vcspull cannot parse stops the config from loading and names the
+entry. See {ref}`configuration`.
+
+#### Editor completion for config files
+
+vcspull publishes a JSON Schema for its configuration files. Start a config with
+this comment to get key completion and inline checks in supporting editors:
+
+```yaml
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+```
+
+### Fixes
+
+#### Deprecation warning keeps entry names apart
+
+The warning about deprecated sync keys no longer runs the workspace path into
+the repository name when the workspace key has no trailing slash.
+
 ## vcspull v1.68.0 (2026-10-24)
 
 vcspull v1.68.0 adds Python 3.15 support. PyPI lists Python 3.15 among the
