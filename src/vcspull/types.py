@@ -199,7 +199,64 @@ GitFilterMappingDict: TypeAlias = (
 )
 """A partial-clone filter written as a mapping, tagged by ``kind``."""
 
-GitFilterEntry: TypeAlias = str | GitFilterMappingDict
+
+class _GitFilterSchemaHint:
+    """JSON Schema hint for a filter spec string, read by the schema generator.
+
+    pydantic looks these two methods up by name, so vcspull never imports
+    pydantic; outside ``scripts/generate_schema.py`` the hint is inert.
+    Validation goes through libvcs's ``parse_filter``, the same parser config
+    loading uses.
+    """
+
+    #: Shown to editors. ``parse_filter`` stays the authority on validity.
+    pattern: t.ClassVar[str] = (
+        r"^(blob:none|blob:limit=\d+[kKmMgG]?|tree:\d+|"
+        r"object:type=(tag|commit|tree|blob)|sparse:oid=.+|auto|combine:.+)$"
+    )
+
+    @staticmethod
+    def _check(value: str) -> str:
+        from libvcs.cmd.git_filter import parse_filter
+
+        parse_filter(value)
+        return value
+
+    def __get_pydantic_core_schema__(self, source: t.Any, handler: t.Any) -> t.Any:
+        """Return a pydantic-core schema: a ``str`` checked by ``parse_filter``."""
+        return {
+            "type": "function-after",
+            "function": {"type": "no-info", "function": self._check},
+            "schema": {"type": "str"},
+        }
+
+    def __get_pydantic_json_schema__(
+        self,
+        core_schema: t.Any,
+        handler: t.Any,
+    ) -> dict[str, t.Any]:
+        """Return the JSON Schema for the string form of a filter.
+
+        ``type: string`` matters: ``enum`` and ``pattern`` alone would let a
+        mapping through this branch of the filter's ``anyOf``.
+        """
+        return {
+            "type": "string",
+            "anyOf": [
+                {"enum": ["blob:none", "tree:0", "auto"]},
+                {"pattern": self.pattern},
+            ],
+            "description": (
+                "Git partial-clone filter spec, e.g. 'blob:none', 'tree:0', "
+                "'blob:limit=1m', or 'combine:blob:none+tree:3'."
+            ),
+        }
+
+
+GitFilterSpecStr = t.Annotated[str, _GitFilterSchemaHint()]
+"""A filter spec string; a plain ``str`` at runtime and to type checkers."""
+
+GitFilterEntry: TypeAlias = GitFilterSpecStr | GitFilterMappingDict
 """One filter: a git spec string such as ``"blob:none"``, or a mapping."""
 
 GitFilterValue: TypeAlias = GitFilterEntry | list[GitFilterEntry]

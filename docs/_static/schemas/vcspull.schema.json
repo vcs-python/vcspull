@@ -1,0 +1,614 @@
+{
+  "$defs": {
+    "GitFilterAutoDict": {
+      "additionalProperties": false,
+      "description": "``{kind: auto}``: use the filter the server suggests (git 2.54+).",
+      "properties": {
+        "kind": {
+          "const": "auto",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "GitFilterAutoDict",
+      "type": "object"
+    },
+    "GitFilterBlobLimitDict": {
+      "additionalProperties": false,
+      "description": "``{kind: blob:limit, size: ...}``: omit files of ``size`` or larger.",
+      "properties": {
+        "kind": {
+          "const": "blob:limit",
+          "title": "Kind",
+          "type": "string"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "^\\d+[kKmMgG]?$",
+              "type": "string"
+            }
+          ],
+          "description": "Byte count, or a count with a ``k``/``m``/``g`` suffix such as ``\"1m\"``.",
+          "title": "Size"
+        }
+      },
+      "required": [
+        "kind",
+        "size"
+      ],
+      "title": "GitFilterBlobLimitDict",
+      "type": "object"
+    },
+    "GitFilterBlobNoneDict": {
+      "additionalProperties": false,
+      "description": "``{kind: blob:none}``: omit all file contents.",
+      "properties": {
+        "kind": {
+          "const": "blob:none",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "GitFilterBlobNoneDict",
+      "type": "object"
+    },
+    "GitFilterCombineDict": {
+      "additionalProperties": false,
+      "description": "``{kind: combine, filters: [...]}``: apply every listed filter.",
+      "properties": {
+        "filters": {
+          "description": "One or more filters.",
+          "items": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "blob:none",
+                      "tree:0",
+                      "auto"
+                    ]
+                  },
+                  {
+                    "pattern": "^(blob:none|blob:limit=\\d+[kKmMgG]?|tree:\\d+|object:type=(tag|commit|tree|blob)|sparse:oid=.+|auto|combine:.+)$"
+                  }
+                ],
+                "description": "Git partial-clone filter spec, e.g. 'blob:none', 'tree:0', 'blob:limit=1m', or 'combine:blob:none+tree:3'.",
+                "type": "string"
+              },
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/GitFilterBlobNoneDict"
+                  },
+                  {
+                    "$ref": "#/$defs/GitFilterBlobLimitDict"
+                  },
+                  {
+                    "$ref": "#/$defs/GitFilterTreeDict"
+                  },
+                  {
+                    "$ref": "#/$defs/GitFilterObjectTypeDict"
+                  },
+                  {
+                    "$ref": "#/$defs/GitFilterSparseOidDict"
+                  },
+                  {
+                    "$ref": "#/$defs/GitFilterAutoDict"
+                  },
+                  {
+                    "$ref": "#/$defs/GitFilterCombineDict"
+                  }
+                ],
+                "description": "Partial-clone filter as a mapping, selected by 'kind'."
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Filters",
+          "type": "array"
+        },
+        "kind": {
+          "const": "combine",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "filters"
+      ],
+      "title": "GitFilterCombineDict",
+      "type": "object"
+    },
+    "GitFilterObjectTypeDict": {
+      "additionalProperties": false,
+      "description": "``{kind: object:type, object_type: ...}``: keep one object type.",
+      "properties": {
+        "kind": {
+          "const": "object:type",
+          "title": "Kind",
+          "type": "string"
+        },
+        "object_type": {
+          "description": "Object type to keep.",
+          "enum": [
+            "tag",
+            "commit",
+            "tree",
+            "blob"
+          ],
+          "title": "Object Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "object_type"
+      ],
+      "title": "GitFilterObjectTypeDict",
+      "type": "object"
+    },
+    "GitFilterSparseOidDict": {
+      "additionalProperties": false,
+      "description": "``{kind: sparse:oid, oid: ...}``: keep files a sparse-checkout spec keeps.",
+      "properties": {
+        "kind": {
+          "const": "sparse:oid",
+          "title": "Kind",
+          "type": "string"
+        },
+        "oid": {
+          "description": "Blob holding the sparse-checkout spec, such as ``HEAD:.sparse``.",
+          "minLength": 1,
+          "title": "Oid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "oid"
+      ],
+      "title": "GitFilterSparseOidDict",
+      "type": "object"
+    },
+    "GitFilterTreeDict": {
+      "additionalProperties": false,
+      "description": "``{kind: tree, depth: ...}``: omit trees and files ``depth`` or deeper.",
+      "properties": {
+        "depth": {
+          "description": "Tree depth, ``0`` or more.",
+          "minimum": 0,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "tree",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "depth"
+      ],
+      "title": "GitFilterTreeDict",
+      "type": "object"
+    },
+    "GitOptionsDict": {
+      "additionalProperties": false,
+      "description": "Git-only clone settings, stored under a repo entry's ``git_options:`` key.\n\nExamples\n--------\nKeep full history but fetch file contents only for the checkout::\n\n    git_options:\n      filter: blob:none\n\nClone 50 commits of history, leaving out files of 1 MiB or more::\n\n    git_options:\n      depth: 50\n      filter:\n        kind: blob:limit\n        size: 1m",
+      "properties": {
+        "depth": {
+          "description": "Clone with history truncated to ``depth`` commits.",
+          "title": "Depth",
+          "type": "integer"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "enum": [
+                    "blob:none",
+                    "tree:0",
+                    "auto"
+                  ]
+                },
+                {
+                  "pattern": "^(blob:none|blob:limit=\\d+[kKmMgG]?|tree:\\d+|object:type=(tag|commit|tree|blob)|sparse:oid=.+|auto|combine:.+)$"
+                }
+              ],
+              "description": "Git partial-clone filter spec, e.g. 'blob:none', 'tree:0', 'blob:limit=1m', or 'combine:blob:none+tree:3'.",
+              "type": "string"
+            },
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GitFilterBlobNoneDict"
+                },
+                {
+                  "$ref": "#/$defs/GitFilterBlobLimitDict"
+                },
+                {
+                  "$ref": "#/$defs/GitFilterTreeDict"
+                },
+                {
+                  "$ref": "#/$defs/GitFilterObjectTypeDict"
+                },
+                {
+                  "$ref": "#/$defs/GitFilterSparseOidDict"
+                },
+                {
+                  "$ref": "#/$defs/GitFilterAutoDict"
+                },
+                {
+                  "$ref": "#/$defs/GitFilterCombineDict"
+                }
+              ],
+              "description": "Partial-clone filter as a mapping, selected by 'kind'."
+            },
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "blob:none",
+                          "tree:0",
+                          "auto"
+                        ]
+                      },
+                      {
+                        "pattern": "^(blob:none|blob:limit=\\d+[kKmMgG]?|tree:\\d+|object:type=(tag|commit|tree|blob)|sparse:oid=.+|auto|combine:.+)$"
+                      }
+                    ],
+                    "description": "Git partial-clone filter spec, e.g. 'blob:none', 'tree:0', 'blob:limit=1m', or 'combine:blob:none+tree:3'.",
+                    "type": "string"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/GitFilterBlobNoneDict"
+                      },
+                      {
+                        "$ref": "#/$defs/GitFilterBlobLimitDict"
+                      },
+                      {
+                        "$ref": "#/$defs/GitFilterTreeDict"
+                      },
+                      {
+                        "$ref": "#/$defs/GitFilterObjectTypeDict"
+                      },
+                      {
+                        "$ref": "#/$defs/GitFilterSparseOidDict"
+                      },
+                      {
+                        "$ref": "#/$defs/GitFilterAutoDict"
+                      },
+                      {
+                        "$ref": "#/$defs/GitFilterCombineDict"
+                      }
+                    ],
+                    "description": "Partial-clone filter as a mapping, selected by 'kind'."
+                  }
+                ]
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ],
+          "description": "Partial-clone filter for ``git clone --filter``, e.g. ``blob:none``.\n\nA list applies every filter in it.",
+          "title": "Filter"
+        },
+        "shallow": {
+          "description": "If ``True``, clone with ``--depth 1``. ``depth`` wins when both are set.",
+          "title": "Shallow",
+          "type": "boolean"
+        }
+      },
+      "title": "GitOptionsDict",
+      "type": "object"
+    },
+    "RepoOptionsDict": {
+      "additionalProperties": false,
+      "description": "Per-repository options stored under the ``options:`` key in a repo entry.\n\nTwo groups of keys live here:\n\n- **Sync tuning** (``rev``) \u2014 forwarded to libvcs to choose what to check\n  out. ``shallow``/``depth`` are still read here but deprecated in favor of\n  :class:`GitOptionsDict`.\n- **Mutation policy** (``pin``, ``allow_overwrite``, ``pin_reason``) \u2014 guards\n  whether vcspull's commands may rewrite this config entry.\n\nNote: ``pin`` here controls vcspull config mutation. It is distinct from\n``WorktreeConfigDict.lock`` which prevents git worktree removal.\n\nExamples\n--------\nPin to a ref::\n\n    options:\n      rev: v1.2.3\n\nPin all operations::\n\n    options:\n      pin: true\n      pin_reason: \"pinned to upstream\"\n\nPin only import (prevent ``--sync`` from replacing URL)::\n\n    options:\n      pin:\n        import: true\n\nShorthand form \u2014 equivalent to ``pin: {import: true}``::\n\n    options:\n      allow_overwrite: false",
+      "properties": {
+        "allow_overwrite": {
+          "description": "If ``False``, shorthand for ``pin: {import: true}``.\n\nPins only the import operation.",
+          "title": "Allow Overwrite",
+          "type": "boolean"
+        },
+        "depth": {
+          "description": "Deprecated: use ``git_options.depth``; still read, with a warning.\n\nRun ``vcspull migrate`` to move it.",
+          "title": "Depth",
+          "type": "integer"
+        },
+        "pin": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/RepoPinDict"
+            }
+          ],
+          "description": "``True`` pins all ops; a mapping pins specific ops only.\n\nUnspecified keys in the mapping default to ``False`` (not pinned).",
+          "title": "Pin"
+        },
+        "pin_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Human-readable reason shown in log output when an op is skipped due to pin.",
+          "title": "Pin Reason"
+        },
+        "rev": {
+          "description": "Commit, tag, or branch to check out on sync (libvcs ``rev``).\n\nDistinct from ``pin``, which guards config mutation rather than pinning a\ngit ref.",
+          "title": "Rev",
+          "type": "string"
+        },
+        "shallow": {
+          "description": "Deprecated: use ``git_options.shallow``; still read, with a warning.\n\nRun ``vcspull migrate`` to move it.",
+          "title": "Shallow",
+          "type": "boolean"
+        }
+      },
+      "title": "RepoOptionsDict",
+      "type": "object"
+    },
+    "RepoPinDict": {
+      "additionalProperties": false,
+      "properties": {
+        "add": {
+          "title": "Add",
+          "type": "boolean"
+        },
+        "discover": {
+          "title": "Discover",
+          "type": "boolean"
+        },
+        "fmt": {
+          "title": "Fmt",
+          "type": "boolean"
+        },
+        "import": {
+          "title": "Import",
+          "type": "boolean"
+        },
+        "merge": {
+          "title": "Merge",
+          "type": "boolean"
+        }
+      },
+      "title": "RepoPinDict",
+      "type": "object"
+    },
+    "WorktreeConfigDict": {
+      "additionalProperties": false,
+      "description": "Configuration for a single git worktree.",
+      "properties": {
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Branch"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commit"
+        },
+        "detach": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Detach"
+        },
+        "dir": {
+          "title": "Dir",
+          "type": "string"
+        },
+        "lock": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lock"
+        },
+        "lock_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lock Reason"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tag"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "title": "WorktreeConfigDict",
+      "type": "object"
+    },
+    "_RemoteSchemaDict": {
+      "additionalProperties": false,
+      "description": "A remote written as a mapping instead of a URL string.",
+      "properties": {
+        "fetch_url": {
+          "description": "URL to fetch from.",
+          "title": "Fetch Url",
+          "type": "string"
+        },
+        "push_url": {
+          "description": "URL to push to.",
+          "title": "Push Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fetch_url",
+        "push_url"
+      ],
+      "title": "_RemoteSchemaDict",
+      "type": "object"
+    },
+    "_RepoEntrySchemaDict": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "repo"
+          ]
+        },
+        {
+          "required": [
+            "url"
+          ]
+        }
+      ],
+      "description": "A repository entry as written in a config file.\n\n``vcspull.types.RepoEntryDict`` requires ``repo``, but config files may\nuse ``url`` instead; the schema requires one of the two.",
+      "properties": {
+        "depth": {
+          "description": "Deprecated: use ``git_options.depth``.",
+          "title": "Depth",
+          "type": "integer"
+        },
+        "git_options": {
+          "$ref": "#/$defs/GitOptionsDict",
+          "description": "Git-only clone settings: ``shallow``, ``depth``, and ``filter``."
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "description": "Bookkeeping written by vcspull, such as ``imported_from``.",
+          "title": "Metadata",
+          "type": "object"
+        },
+        "options": {
+          "$ref": "#/$defs/RepoOptionsDict",
+          "description": "Revision to check out, and which vcspull commands may rewrite this entry."
+        },
+        "remotes": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/_RemoteSchemaDict"
+              }
+            ]
+          },
+          "description": "Extra git remotes, by name.",
+          "title": "Remotes",
+          "type": "object"
+        },
+        "repo": {
+          "description": "VCS URL, e.g. ``git+https://github.com/user/repo.git``.",
+          "title": "Repo",
+          "type": "string"
+        },
+        "rev": {
+          "description": "Deprecated: use ``options.rev``.",
+          "title": "Rev",
+          "type": "string"
+        },
+        "shallow": {
+          "description": "Deprecated: use ``git_options.shallow``.",
+          "title": "Shallow",
+          "type": "boolean"
+        },
+        "shell_command_after": {
+          "description": "Shell commands to run in the checkout after it syncs.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Shell Command After",
+          "type": "array"
+        },
+        "url": {
+          "description": "Alternative spelling of ``repo``.",
+          "title": "Url",
+          "type": "string"
+        },
+        "worktrees": {
+          "description": "Git worktrees to check out alongside the clone.",
+          "items": {
+            "$ref": "#/$defs/WorktreeConfigDict"
+          },
+          "title": "Worktrees",
+          "type": "array"
+        }
+      },
+      "title": "_RepoEntrySchemaDict",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": {
+    "additionalProperties": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/_RepoEntrySchemaDict"
+        }
+      ]
+    },
+    "type": "object"
+  },
+  "title": "vcspull configuration",
+  "type": "object"
+}
