@@ -23,6 +23,41 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+### `shallow` and `depth` moved under `git_options:`
+
+`shallow` and `depth` only apply to git, so they now live in a `git_options:`
+block beside `options:`, along with the new partial clone `filter`. `rev` stays
+under `options:`. The older forms still load, but
+{ref}`vcspull sync <cli-sync>` warns when it reads them. Rewrite your configs
+in place:
+
+```console
+$ vcspull migrate --write
+```
+
+Before:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    options:
+      rev: v3.0.0
+      depth: 50
+```
+
+After:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    options:
+      rev: v3.0.0
+    git_options:
+      depth: 50
+```
+
 ## vcspull 1.62.0 (2026-05-31)
 
 ### Per-repository sync keys moved under `options:`
