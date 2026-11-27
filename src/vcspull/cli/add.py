@@ -133,7 +133,7 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         dest="shallow",
         action="store_true",
         help=(
-            "Record 'options.shallow: true' (clone --depth 1 on sync). A "
+            "Record 'git_options.shallow: true' (clone --depth 1 on sync). A "
             "shallow checkout is detected automatically; this forces it on."
         ),
     )
@@ -143,7 +143,7 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         type=int,
         metavar="N",
         help=(
-            "Record 'options.depth: N' (clone --depth N on sync). Overrides "
+            "Record 'git_options.depth: N' (clone --depth N on sync). Overrides "
             "--shallow. An existing shallow checkout's depth is detected "
             "automatically."
         ),
@@ -1051,9 +1051,9 @@ def add_repo(
     rev : str | None
         Commit, tag, or branch to record as ``options.rev``.
     shallow : bool
-        If ``True``, record ``options.shallow: true`` for the repository.
+        If ``True``, record ``git_options.shallow: true`` for the repository.
     depth : int | None
-        If set, record ``options.depth: N`` for the repository.
+        If set, record ``git_options.depth: N`` for the repository.
     """
     # Determine config file
     resolution = _resolve_config_file(config_file_path_str)

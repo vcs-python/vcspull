@@ -198,7 +198,7 @@ ADD_REPO_FIXTURES: list[AddRepoFixture] = [
             "~/": {
                 "shallowproject": {
                     "repo": "git+https://github.com/user/shallowproject.git",
-                    "options": {"shallow": True},
+                    "git_options": {"shallow": True},
                 },
             },
         },
@@ -218,7 +218,7 @@ ADD_REPO_FIXTURES: list[AddRepoFixture] = [
             "~/": {
                 "depthproject": {
                     "repo": "git+https://github.com/user/depthproject.git",
-                    "options": {"depth": 50},
+                    "git_options": {"depth": 50},
                 },
             },
         },
@@ -238,7 +238,7 @@ ADD_REPO_FIXTURES: list[AddRepoFixture] = [
             "~/": {
                 "bothproject": {
                     "repo": "git+https://github.com/user/bothproject.git",
-                    "options": {"depth": 5},
+                    "git_options": {"depth": 5},
                 },
             },
         },

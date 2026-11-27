@@ -527,12 +527,12 @@ def test_discover_repos(
             )
         if shallow:
             assert all(
-                entry.get("options", {}).get("shallow") is True
+                entry.get("git_options", {}).get("shallow") is True
                 for entry in persisted_entries
             )
         if depth is not None:
             assert all(
-                entry.get("options", {}).get("depth") == depth
+                entry.get("git_options", {}).get("depth") == depth
                 for entry in persisted_entries
             )
 
@@ -600,8 +600,8 @@ def test_discover_detects_shallow_clone(
         for name, entry in repos.items()
         if isinstance(entry, dict)
     }
-    assert "options" not in entries["fullrepo"]
-    assert entries["shallowrepo"]["options"]["shallow"] is True
+    assert "git_options" not in entries["fullrepo"]
+    assert entries["shallowrepo"]["git_options"]["shallow"] is True
 
 
 def test_discover_detects_numeric_depth(
@@ -659,7 +659,7 @@ def test_discover_detects_numeric_depth(
         for name, entry in repos.items()
         if isinstance(entry, dict)
     }
-    assert entries["windowrepo"]["options"]["depth"] == 3
+    assert entries["windowrepo"]["git_options"]["depth"] == 3
 
 
 @pytest.mark.parametrize(

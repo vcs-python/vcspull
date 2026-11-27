@@ -53,9 +53,9 @@ class _FoundRepo(t.NamedTuple):
     workspace_path : pathlib.Path
         Workspace root the entry is recorded under.
     shallow : bool
-        Whether to record ``options.shallow: true``.
+        Whether to record ``git_options.shallow: true``.
     depth : int | None
-        Clone depth to record as ``options.depth``, or ``None`` for none.
+        Clone depth to record as ``git_options.depth``, or ``None`` for none.
     """
 
     name: str
@@ -274,7 +274,7 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         dest="shallow",
         action="store_true",
         help=(
-            "Record 'options.shallow: true' for discovered repositories. "
+            "Record 'git_options.shallow: true' for discovered repositories. "
             "Shallow checkouts are detected automatically; this forces it on "
             "for all."
         ),
@@ -285,7 +285,7 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         type=int,
         metavar="N",
         help=(
-            "Record 'options.depth: N' for every discovered repository "
+            "Record 'git_options.depth: N' for every discovered repository "
             "(clone --depth N on sync). Overrides --shallow."
         ),
     )
@@ -385,10 +385,10 @@ def discover_repos(
         Commit, tag, or branch to record as ``options.rev`` for every
         discovered repository.
     shallow : bool
-        If ``True``, force ``options.shallow: true`` for every discovered
+        If ``True``, force ``git_options.shallow: true`` for every discovered
         repository; otherwise clone depth is auto-detected per repository.
     depth : int | None
-        If set, record ``options.depth: N`` for every discovered repository;
+        If set, record ``git_options.depth: N`` for every discovered repository;
         overrides ``shallow``.
     """
     if depth is not None and depth < 1:

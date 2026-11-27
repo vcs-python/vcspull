@@ -1160,8 +1160,9 @@ def build_repo_entry(
     """Build a raw per-repository config entry for ``add``/``discover``.
 
     Centralizes the entry shape written by both subcommands so the recorded
-    keys stay consistent. Sync-tuning keys are nested under ``options:``;
-    ``depth`` wins over ``shallow`` when both are supplied.
+    keys stay consistent: ``rev`` goes under ``options:``, ``shallow`` and
+    ``depth`` under ``git_options:``. ``depth`` wins over ``shallow`` when both
+    are supplied.
 
     Parameters
     ----------
@@ -1170,9 +1171,9 @@ def build_repo_entry(
     rev : str | None
         Commit, tag, or branch to pin via ``options.rev``. Omitted when falsy.
     shallow : bool
-        If ``True``, record ``options.shallow: true`` (clone ``--depth 1``).
+        If ``True``, record ``git_options.shallow: true`` (clone ``--depth 1``).
     depth : int | None
-        If set, record ``options.depth: N`` (clone ``--depth N``).
+        If set, record ``git_options.depth: N`` (clone ``--depth N``).
 
     Returns
     -------
@@ -1188,26 +1189,23 @@ def build_repo_entry(
     {'repo': 'git+https://github.com/u/r.git', 'options': {'rev': 'v1.0.0'}}
 
     >>> build_repo_entry("git+https://github.com/u/r.git", shallow=True)
-    {'repo': 'git+https://github.com/u/r.git', 'options': {'shallow': True}}
+    {'repo': 'git+https://github.com/u/r.git', 'git_options': {'shallow': True}}
 
     >>> build_repo_entry("git+https://github.com/u/r.git", depth=50)
-    {'repo': 'git+https://github.com/u/r.git', 'options': {'depth': 50}}
+    {'repo': 'git+https://github.com/u/r.git', 'git_options': {'depth': 50}}
 
     ``depth`` wins over ``shallow``:
 
     >>> build_repo_entry("git+https://github.com/u/r.git", shallow=True, depth=50)
-    {'repo': 'git+https://github.com/u/r.git', 'options': {'depth': 50}}
+    {'repo': 'git+https://github.com/u/r.git', 'git_options': {'depth': 50}}
     """
     entry: dict[str, t.Any] = {"repo": url}
-    options: dict[str, t.Any] = {}
     if rev:
-        options["rev"] = rev
+        entry["options"] = {"rev": rev}
     if depth:
-        options["depth"] = depth
+        entry["git_options"] = {"depth": depth}
     elif shallow:
-        options["shallow"] = True
-    if options:
-        entry["options"] = options
+        entry["git_options"] = {"shallow": True}
     return entry
 
 
