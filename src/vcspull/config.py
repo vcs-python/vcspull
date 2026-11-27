@@ -684,8 +684,10 @@ def load_configs(
                     f"'{label}' -> '{name}'" for label, name in legacy_entries
                 )
                 log.warning(
-                    "%s: top-level rev/shallow/depth are deprecated; move them "
-                    "under 'options:' (run 'vcspull migrate'). Affected: %s",
+                    "%s: top-level rev/shallow/depth and options.shallow/depth "
+                    "are deprecated; rev belongs under 'options:' and "
+                    "shallow/depth under 'git_options:' "
+                    "(run 'vcspull migrate'). Affected: %s",
                     file,
                     affected,
                     extra={
@@ -1214,15 +1216,23 @@ def build_repo_entry(
 #: deprecated and migrated by :func:`migrate_repo_entry`.
 LEGACY_REPO_OPTION_KEYS = ("rev", "shallow", "depth")
 
+#: Keys that moved again, from ``options:`` to ``git_options:``. ``rev`` stays
+#: in ``options:`` because hg and svn use it too.
+LEGACY_GIT_OPTION_KEYS = ("shallow", "depth")
+
 
 def migrate_repo_entry(entry: t.Any) -> tuple[bool, t.Any]:
-    """Relocate legacy top-level sync keys under ``options:``.
+    """Relocate deprecated sync keys to where they belong now.
 
-    Moves any top-level ``rev``/``shallow``/``depth`` into the entry's
-    ``options:`` block. A value already present under ``options:`` wins, so the
-    redundant top-level copy is simply dropped. When both ``shallow`` and a
-    truthy ``depth`` end up under ``options:``, ``depth`` wins and ``shallow``
-    is removed (matching how sync resolves precedence).
+    Two moves, so a fully legacy entry migrates in one call:
+
+    1. Top-level ``rev``/``shallow``/``depth`` move into ``options:``.
+    2. ``options.shallow``/``options.depth`` move into ``git_options:``.
+
+    A value already at the destination wins, and the redundant copy is
+    dropped. When ``shallow`` and a truthy ``depth`` land together, ``depth``
+    wins and ``shallow`` is removed, matching how sync resolves them. An
+    ``options:`` block left empty is dropped.
 
     Parameters
     ----------
@@ -1233,7 +1243,7 @@ def migrate_repo_entry(entry: t.Any) -> tuple[bool, t.Any]:
     -------
     tuple[bool, Any]
         ``(changed, entry)``. ``changed`` is ``False`` (and the entry returned
-        unchanged) for string shorthands and mappings with no legacy keys.
+        unchanged) for string shorthands and mappings with nothing to move.
 
     Examples
     --------
@@ -1241,49 +1251,64 @@ def migrate_repo_entry(entry: t.Any) -> tuple[bool, t.Any]:
 
     >>> migrate_repo_entry("git+ssh://x")
     (False, 'git+ssh://x')
-    >>> migrate_repo_entry({"repo": "git+ssh://x"})
-    (False, {'repo': 'git+ssh://x'})
+    >>> migrate_repo_entry({"repo": "git+ssh://x", "git_options": {"depth": 1}})
+    (False, {'repo': 'git+ssh://x', 'git_options': {'depth': 1}})
 
-    A legacy top-level key is relocated:
+    A top-level key moves all the way to ``git_options:``:
 
     >>> migrate_repo_entry({"repo": "git+ssh://x", "shallow": True})
-    (True, {'repo': 'git+ssh://x', 'options': {'shallow': True}})
+    (True, {'repo': 'git+ssh://x', 'git_options': {'shallow': True}})
 
-    ``depth`` wins over ``shallow`` in the migrated entry:
+    ``rev`` stays in ``options:``, and ``depth`` wins over ``shallow``:
 
     >>> migrate_repo_entry(
     ...     {"repo": "git+ssh://x", "rev": "v1", "shallow": True, "depth": 5}
     ... )
-    (True, {'repo': 'git+ssh://x', 'options': {'rev': 'v1', 'depth': 5}})
-    """
+    (True, {'repo': 'git+ssh://x', 'options': {'rev': 'v1'}, 'git_options': {'depth': 5}})
+    """  # noqa: E501
     if not isinstance(entry, dict):
         return False, entry
 
-    if not any(key in entry for key in LEGACY_REPO_OPTION_KEYS):
-        return False, entry
-
+    changed = False
     new_entry = copy.deepcopy(entry)
-    options: dict[str, t.Any] = dict(new_entry.get("options") or {})
-    for key in LEGACY_REPO_OPTION_KEYS:
-        if key not in new_entry:
-            continue
-        value = new_entry.pop(key)
-        options.setdefault(key, value)
 
-    if options.get("depth"):
-        options.pop("shallow", None)
+    if any(key in new_entry for key in LEGACY_REPO_OPTION_KEYS):
+        changed = True
+        options: dict[str, t.Any] = dict(new_entry.get("options") or {})
+        for key in LEGACY_REPO_OPTION_KEYS:
+            if key in new_entry:
+                options.setdefault(key, new_entry.pop(key))
+        new_entry["options"] = options
 
-    new_entry["options"] = options
+    current_options = new_entry.get("options")
+    if isinstance(current_options, dict) and any(
+        key in current_options for key in LEGACY_GIT_OPTION_KEYS
+    ):
+        changed = True
+        remaining = dict(current_options)
+        git_options: dict[str, t.Any] = dict(new_entry.get("git_options") or {})
+        for key in LEGACY_GIT_OPTION_KEYS:
+            if key in remaining:
+                git_options.setdefault(key, remaining.pop(key))
+        if git_options.get("depth"):
+            git_options.pop("shallow", None)
+        if remaining:
+            new_entry["options"] = remaining
+        else:
+            new_entry.pop("options", None)
+        new_entry["git_options"] = git_options
+
+    if not changed:
+        return False, entry
     return True, new_entry
 
 
 def detect_legacy_repo_options(raw_config: t.Any) -> list[tuple[str, str]]:
-    """Return ``(workspace_label, repo_name)`` pairs using legacy top-level keys.
+    """Return ``(workspace_label, repo_name)`` pairs using deprecated sync keys.
 
-    Scans a raw (unexpanded) config mapping for repository entries that still
-    carry top-level ``rev``/``shallow``/``depth`` instead of nesting them under
-    ``options:``. Callers use the result to warn users to run ``vcspull
-    migrate``.
+    Flags entries with a top-level ``rev``/``shallow``/``depth``, or with
+    ``shallow``/``depth`` under ``options:`` instead of ``git_options:``.
+    Callers use the result to tell users to run ``vcspull migrate``.
 
     Parameters
     ----------
@@ -1302,10 +1327,23 @@ def detect_legacy_repo_options(raw_config: t.Any) -> list[tuple[str, str]]:
     ... )
     [('~/code/', 'flask')]
 
-    The canonical ``options:`` form is not flagged:
-
     >>> detect_legacy_repo_options(
     ...     {"~/code/": {"flask": {"repo": "git+x", "options": {"shallow": True}}}}
+    ... )
+    [('~/code/', 'flask')]
+
+    The current forms are not flagged:
+
+    >>> detect_legacy_repo_options(
+    ...     {
+    ...         "~/code/": {
+    ...             "flask": {
+    ...                 "repo": "git+x",
+    ...                 "options": {"rev": "v1"},
+    ...                 "git_options": {"shallow": True},
+    ...             }
+    ...         }
+    ...     }
     ... )
     []
     """
@@ -1317,8 +1355,12 @@ def detect_legacy_repo_options(raw_config: t.Any) -> list[tuple[str, str]]:
         if not isinstance(repos, dict):
             continue
         for repo_name, entry in repos.items():
-            if isinstance(entry, dict) and any(
-                key in entry for key in LEGACY_REPO_OPTION_KEYS
+            if not isinstance(entry, dict):
+                continue
+            options = entry.get("options")
+            if any(key in entry for key in LEGACY_REPO_OPTION_KEYS) or (
+                isinstance(options, dict)
+                and any(key in options for key in LEGACY_GIT_OPTION_KEYS)
             ):
                 legacy.append((str(workspace_label), str(repo_name)))
 

@@ -32,17 +32,27 @@ MIGRATE_CONFIG_FIXTURES: list[MigrateConfigFixture] = [
         test_id="legacy-shallow",
         raw_config={"~/code/": {"flask": {"repo": "git+x", "shallow": True}}},
         expected_config={
-            "~/code/": {"flask": {"repo": "git+x", "options": {"shallow": True}}},
+            "~/code/": {"flask": {"repo": "git+x", "git_options": {"shallow": True}}},
         },
         expected_changes=1,
     ),
     MigrateConfigFixture(
-        test_id="already-options",
+        test_id="options-shallow",
         raw_config={
             "~/code/": {"flask": {"repo": "git+x", "options": {"shallow": True}}},
         },
         expected_config={
-            "~/code/": {"flask": {"repo": "git+x", "options": {"shallow": True}}},
+            "~/code/": {"flask": {"repo": "git+x", "git_options": {"shallow": True}}},
+        },
+        expected_changes=1,
+    ),
+    MigrateConfigFixture(
+        test_id="already-git-options",
+        raw_config={
+            "~/code/": {"flask": {"repo": "git+x", "git_options": {"shallow": True}}},
+        },
+        expected_config={
+            "~/code/": {"flask": {"repo": "git+x", "git_options": {"shallow": True}}},
         },
         expected_changes=0,
     ),
@@ -52,7 +62,7 @@ MIGRATE_CONFIG_FIXTURES: list[MigrateConfigFixture] = [
             "~/code/": {"flask": {"repo": "git+x", "shallow": True, "depth": 5}}
         },
         expected_config={
-            "~/code/": {"flask": {"repo": "git+x", "options": {"depth": 5}}},
+            "~/code/": {"flask": {"repo": "git+x", "git_options": {"depth": 5}}},
         },
         expected_changes=1,
     ),
@@ -100,7 +110,7 @@ def test_migrate_config_file_write(
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """Migrate --write rewrites legacy entries into the options: form."""
+    """Migrate --write moves rev into options: and shallow/depth into git_options:."""
     monkeypatch.setenv("HOME", str(tmp_path))
     config_file = tmp_path / ".vcspull.yaml"
     save_config_yaml(
@@ -126,7 +136,7 @@ def test_migrate_config_file_write(
     }
     assert result["~/code/"]["django"] == {
         "repo": "git+https://example.com/django.git",
-        "options": {"depth": 5},
+        "git_options": {"depth": 5},
     }
 
 
@@ -168,7 +178,10 @@ def test_migrate_idempotent(
         migrate_config_file(str(config_file), write=True)
 
     assert config_file.read_text(encoding="utf-8") == after_first
-    assert any("already nests" in record.getMessage() for record in caplog.records)
+    assert any(
+        "already uses options: and git_options:" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_migrate_cli_end_to_end(
@@ -186,4 +199,7 @@ def test_migrate_cli_end_to_end(
     cli(["migrate", "-f", str(config_file), "--write"])
 
     result = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-    assert result["~/code/"]["flask"] == {"repo": "git+x", "options": {"shallow": True}}
+    assert result["~/code/"]["flask"] == {
+        "repo": "git+x",
+        "git_options": {"shallow": True},
+    }

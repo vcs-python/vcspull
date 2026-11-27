@@ -270,11 +270,11 @@ FMT_DESCRIPTION = build_description(
 
 MIGRATE_DESCRIPTION = build_description(
     """
-    Migrate configuration files to the options: form.
+    Migrate configuration files to the current key layout.
 
-    Relocates per-repository rev/shallow/depth keys from the entry root into
-    the options: block. Without --write it previews changes; with --write it
-    rewrites the file(s).
+    Moves per-repository rev into the options: block, and shallow/depth
+    (from the entry root or options:) into the git_options: block. Without
+    --write it previews changes; with --write it rewrites the file(s).
     """,
     (
         (
@@ -438,7 +438,7 @@ def create_parser(
     # Migrate command
     migrate_parser = subparsers.add_parser(
         "migrate",
-        help="migrate configuration files to the options: form",
+        help="move deprecated rev/shallow/depth keys to their current blocks",
         formatter_class=VcspullHelpFormatter,
         description=MIGRATE_DESCRIPTION,
     )

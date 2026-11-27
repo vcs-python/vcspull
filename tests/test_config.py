@@ -707,13 +707,17 @@ MIGRATE_ENTRY_FIXTURES: list[MigrateEntryFixture] = [
         test_id="single-legacy-shallow",
         entry={"repo": "git+ssh://x", "shallow": True},
         expected_changed=True,
-        expected_entry={"repo": "git+ssh://x", "options": {"shallow": True}},
+        expected_entry={"repo": "git+ssh://x", "git_options": {"shallow": True}},
     ),
     MigrateEntryFixture(
         test_id="depth-wins-over-shallow",
         entry={"repo": "git+ssh://x", "rev": "v1", "shallow": True, "depth": 5},
         expected_changed=True,
-        expected_entry={"repo": "git+ssh://x", "options": {"rev": "v1", "depth": 5}},
+        expected_entry={
+            "repo": "git+ssh://x",
+            "options": {"rev": "v1"},
+            "git_options": {"depth": 5},
+        },
     ),
     MigrateEntryFixture(
         test_id="options-value-wins",
@@ -727,7 +731,31 @@ MIGRATE_ENTRY_FIXTURES: list[MigrateEntryFixture] = [
         expected_changed=True,
         expected_entry={
             "repo": "git+ssh://x",
-            "options": {"pin": True, "shallow": True},
+            "options": {"pin": True},
+            "git_options": {"shallow": True},
+        },
+    ),
+    MigrateEntryFixture(
+        test_id="options-depth-moves",
+        entry={"repo": "git+ssh://x", "options": {"rev": "v1", "depth": 5}},
+        expected_changed=True,
+        expected_entry={
+            "repo": "git+ssh://x",
+            "options": {"rev": "v1"},
+            "git_options": {"depth": 5},
+        },
+    ),
+    MigrateEntryFixture(
+        test_id="git-options-value-wins",
+        entry={
+            "repo": "git+ssh://x",
+            "options": {"depth": 99},
+            "git_options": {"depth": 5, "filter": "blob:none"},
+        },
+        expected_changed=True,
+        expected_entry={
+            "repo": "git+ssh://x",
+            "git_options": {"depth": 5, "filter": "blob:none"},
         },
     ),
 ]
@@ -744,7 +772,7 @@ def test_migrate_repo_entry(
     expected_changed: bool,
     expected_entry: t.Any,
 ) -> None:
-    """migrate_repo_entry relocates legacy keys under options:, depth wins."""
+    """migrate_repo_entry moves rev to options: and shallow/depth to git_options:."""
     changed, result = migrate_repo_entry(entry)
     assert changed is expected_changed
     assert result == expected_entry
@@ -765,8 +793,21 @@ LEGACY_OPTIONS_FIXTURES: list[LegacyOptionsFixture] = [
         expected=[("~/code/", "flask")],
     ),
     LegacyOptionsFixture(
-        test_id="canonical-not-flagged",
+        test_id="options-depth-flagged",
         raw_config={"~/code/": {"flask": {"repo": "git+x", "options": {"depth": 5}}}},
+        expected=[("~/code/", "flask")],
+    ),
+    LegacyOptionsFixture(
+        test_id="current-layout-not-flagged",
+        raw_config={
+            "~/code/": {
+                "flask": {
+                    "repo": "git+x",
+                    "options": {"rev": "v1"},
+                    "git_options": {"depth": 5},
+                },
+            },
+        },
         expected=[],
     ),
     LegacyOptionsFixture(
@@ -779,7 +820,7 @@ LEGACY_OPTIONS_FIXTURES: list[LegacyOptionsFixture] = [
         raw_config={
             "~/code/": {
                 "flask": {"repo": "git+x", "rev": "v1"},
-                "django": {"repo": "git+y", "options": {"depth": 5}},
+                "django": {"repo": "git+y", "git_options": {"depth": 5}},
             },
         },
         expected=[("~/code/", "flask")],
@@ -802,5 +843,5 @@ def test_detect_legacy_repo_options(
     raw_config: t.Any,
     expected: list[tuple[str, str]],
 ) -> None:
-    """detect_legacy_repo_options reports only entries with top-level keys."""
+    """detect_legacy_repo_options reports entries using deprecated sync keys."""
     assert detect_legacy_repo_options(raw_config) == expected

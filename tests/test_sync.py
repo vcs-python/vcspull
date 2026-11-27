@@ -694,15 +694,29 @@ LEGACY_WARNING_FIXTURES: list[LegacyWarningFixture] = [
         config={
             "~/code/": {
                 "a": {"repo": _REPO, "rev": "v1"},
-                "b": {"repo": _REPO, "options": {"shallow": True}},
+                "b": {"repo": _REPO, "git_options": {"shallow": True}},
             },
         },
         expect_warning=True,
         affected_count=1,
     ),
     LegacyWarningFixture(
-        test_id="canonical-options",
+        test_id="options-shallow",
         config={"~/code/": {"flask": {"repo": _REPO, "options": {"shallow": True}}}},
+        expect_warning=True,
+        affected_count=1,
+    ),
+    LegacyWarningFixture(
+        test_id="current-layout",
+        config={
+            "~/code/": {
+                "flask": {
+                    "repo": _REPO,
+                    "options": {"rev": "v1"},
+                    "git_options": {"shallow": True},
+                },
+            },
+        },
         expect_warning=False,
         affected_count=0,
     ),
@@ -729,7 +743,7 @@ def test_load_configs_warns_on_legacy_options(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """load_configs(warn_legacy_options=True) warns only on top-level sync keys."""
+    """load_configs(warn_legacy_options=True) warns only on deprecated sync keys."""
     monkeypatch.setenv("HOME", str(tmp_path))
     config_file = tmp_path / ".vcspull.yaml"
     save_config_yaml(config_file, config)

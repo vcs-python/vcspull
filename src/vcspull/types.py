@@ -243,8 +243,9 @@ class RepoOptionsDict(TypedDict, total=False):
 
     Two groups of keys live here:
 
-    - **Sync tuning** (``rev``, ``shallow``, ``depth``) — forwarded to libvcs to
-      shape how the checkout is cloned/updated.
+    - **Sync tuning** (``rev``) — forwarded to libvcs to choose what to check
+      out. ``shallow``/``depth`` are still read here but deprecated in favor of
+      :class:`GitOptionsDict`.
     - **Mutation policy** (``pin``, ``allow_overwrite``, ``pin_reason``) — guards
       whether vcspull's commands may rewrite this config entry.
 
@@ -253,11 +254,10 @@ class RepoOptionsDict(TypedDict, total=False):
 
     Examples
     --------
-    Pin to a ref and clone with a small history window::
+    Pin to a ref::
 
         options:
           rev: v1.2.3
-          depth: 50
 
     Pin all operations::
 
@@ -285,15 +285,15 @@ class RepoOptionsDict(TypedDict, total=False):
     """
 
     shallow: bool
-    """If ``True``, clone with ``--depth 1`` on sync (libvcs ``git_shallow``).
+    """Deprecated: use ``git_options.shallow``; still read, with a warning.
 
-    Sugar for ``depth: 1``; ``depth`` wins when both are set.
+    Run ``vcspull migrate`` to move it.
     """
 
     depth: int
-    """Clone with history truncated to ``depth`` commits (libvcs ``depth``).
+    """Deprecated: use ``git_options.depth``; still read, with a warning.
 
-    Takes precedence over ``shallow``.
+    Run ``vcspull migrate`` to move it.
     """
 
     pin: bool | RepoPinDict
@@ -326,6 +326,7 @@ class _RepoEntryDictRequired(TypedDict):
         repo: git+git@github.com:user/myrepo.git
         options:
           rev: v1.2.3
+        git_options:
           depth: 50
 
     With pin options::
@@ -351,13 +352,14 @@ class _RepoEntryDictOptional(TypedDict, total=False):
     """
 
     shallow: bool
-    """Deprecated top-level form of ``options.shallow``; still read, with a warning.
+    """Deprecated top-level form of ``git_options.shallow``; still read, with a
+    warning.
 
-    Run ``vcspull migrate`` to relocate it under ``options:``.
+    Run ``vcspull migrate`` to relocate it under ``git_options:``.
     """
 
     options: RepoOptionsDict
-    """Sync tuning (``rev``/``shallow``/``depth``) plus mutation policy."""
+    """Sync tuning (``rev``) plus mutation policy."""
 
     git_options: GitOptionsDict
     """Git-only clone settings: ``shallow``, ``depth``, and ``filter``."""

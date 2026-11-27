@@ -14,7 +14,6 @@ from colorama import Fore, Style
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
-    LEGACY_REPO_OPTION_KEYS,
     find_config_files,
     find_home_config_files,
     migrate_repo_entry,
@@ -48,7 +47,9 @@ def create_migrate_subparser(parser: argparse.ArgumentParser) -> None:
 
 
 def migrate_config(config_data: dict[str, t.Any]) -> tuple[dict[str, t.Any], int]:
-    """Relocate legacy top-level sync keys under ``options:`` for every entry.
+    """Relocate deprecated sync keys for every entry.
+
+    See :func:`vcspull.config.migrate_repo_entry` for where each key goes.
 
     Parameters
     ----------
@@ -63,16 +64,16 @@ def migrate_config(config_data: dict[str, t.Any]) -> tuple[dict[str, t.Any], int
     Examples
     --------
     >>> migrate_config(
-    ...     {"~/code/": {"flask": {"repo": "git+x", "shallow": True}}}
+    ...     {"~/code/": {"flask": {"repo": "git+x", "options": {"shallow": True}}}}
     ... )
-    ({'~/code/': {'flask': {'repo': 'git+x', 'options': {'shallow': True}}}}, 1)
+    ({'~/code/': {'flask': {'repo': 'git+x', 'git_options': {'shallow': True}}}}, 1)
 
     An already-migrated config is returned unchanged:
 
     >>> migrate_config(
-    ...     {"~/code/": {"flask": {"repo": "git+x", "options": {"shallow": True}}}}
+    ...     {"~/code/": {"flask": {"repo": "git+x", "git_options": {"shallow": True}}}}
     ... )
-    ({'~/code/': {'flask': {'repo': 'git+x', 'options': {'shallow': True}}}}, 0)
+    ({'~/code/': {'flask': {'repo': 'git+x', 'git_options': {'shallow': True}}}}, 0)
     """
     migrated: dict[str, t.Any] = copy.deepcopy(config_data)
     change_count = 0
@@ -140,7 +141,7 @@ def migrate_single_config(config_file_path: pathlib.Path, write: bool) -> bool:
 
     if change_count == 0:
         log.info(
-            "%s✓%s %s%s%s already nests rev/shallow/depth under options:.",
+            "%s✓%s %s%s%s already uses options: and git_options:.",
             Fore.GREEN,
             Style.RESET_ALL,
             Fore.BLUE,
@@ -162,7 +163,6 @@ def migrate_single_config(config_file_path: pathlib.Path, write: bool) -> bool:
         Style.RESET_ALL,
     )
 
-    moved = "/".join(LEGACY_REPO_OPTION_KEYS)
     for workspace_label, repos in migrated_config.items():
         if not isinstance(repos, dict):
             continue
@@ -171,13 +171,12 @@ def migrate_single_config(config_file_path: pathlib.Path, write: bool) -> bool:
             previous = original.get(repo_name) if isinstance(original, dict) else None
             if entry != previous:
                 log.info(
-                    "  %s•%s %s%s%s: moved %s under options:",
+                    "  %s•%s %s%s%s: moved deprecated rev/shallow/depth keys",
                     Fore.BLUE,
                     Style.RESET_ALL,
                     Fore.CYAN,
                     repo_name,
                     Style.RESET_ALL,
-                    moved,
                 )
 
     if write:
