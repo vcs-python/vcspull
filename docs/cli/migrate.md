@@ -3,14 +3,14 @@
 # vcspull migrate
 
 `vcspull migrate` rewrites {ref}`configuration files <configuration>` to the
-current schema, moving the
-per-repository `rev`, `shallow`, and `depth` keys from the entry root into the
-`options:` block. By default it prints the proposed changes; apply them in place
-with `--write`.
+current layout: per-repository `rev` goes in the `options:` block, and
+`shallow` and `depth` go in the `git_options:` block. By default it prints the
+proposed changes; apply them in place with `--write`.
 
-These keys shipped at the entry root in vcspull v1.61.0. They are still read,
-but {ref}`cli-sync` warns when it encounters them. Migrating clears the warning
-and keeps configs on the supported shape.
+These keys shipped at the entry root in vcspull v1.61.0, and `shallow` and
+`depth` later lived under `options:`. Both older forms are still read, but
+{ref}`cli-sync` warns when it encounters them. Migrating clears the warning
+and keeps configs on the supported layout.
 
 ## Command
 
@@ -24,10 +24,12 @@ and keeps configs on the supported shape.
 
 ## What gets migrated
 
-For each repository entry, a top-level `rev`, `shallow`, or `depth` key is moved
-under `options:`. A value already present under `options:` wins, and `depth`
-takes precedence over `shallow`. Entries already on the `options:` form, string
-shorthands, and unrelated keys are left untouched.
+For each repository entry, a top-level `rev` moves under `options:`, and
+`shallow` or `depth`, whether at the top level or under `options:`, moves under
+`git_options:`. A value already in the destination block wins, and `depth`
+takes precedence over `shallow`. An `options:` block left empty is removed.
+Entries already on the current layout, string shorthands, and unrelated keys
+are left untouched.
 
 Given:
 
@@ -47,6 +49,7 @@ Given:
     repo: git+https://github.com/pallets/flask.git
     options:
       rev: v3.0.0
+    git_options:
       shallow: true
 ```
 
@@ -80,5 +83,5 @@ changes.
 
 ## See also
 
-- {ref}`configuration` — the `options:` block and its sync-tuning keys.
-- {ref}`migration` — the deprecation note for the top-level form.
+- {ref}`configuration` — the `options:` and `git_options:` blocks.
+- {ref}`migration` — the deprecation notes for the older forms.

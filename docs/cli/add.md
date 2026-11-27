@@ -160,7 +160,7 @@ you change the pin:
 $ vcspull add ~/study/python/flask --pin v3.0.0
 ```
 
-`--shallow` records `options.shallow: true`, so {ref}`vcspull sync <cli-sync>`
+`--shallow` records `git_options.shallow: true`, so {ref}`vcspull sync <cli-sync>`
 clones with `--depth 1`. That trades git history for disk and time — useful
 across many repositories, awkward if you later need `git log` or `git bisect`.
 An already-shallow checkout is detected without the flag; this forces it on:

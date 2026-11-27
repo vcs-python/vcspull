@@ -135,10 +135,11 @@ See {ref}`cli-worktree` for full command documentation.
 
 ## Sync options
 
-Per-repository sync behavior lives under an `options:` block alongside the
-`repo` URL. The keys below tune how {ref}`cli-sync` clones and updates a
-checkout. Mutation policy such as `pin` lives in the same block (see
-{ref}`config-pin`).
+Per-repository sync behavior lives in two blocks alongside the `repo` URL.
+`options:` holds settings for every VCS, such as the revision to check out, and
+mutation policy such as `pin` (see {ref}`config-pin`). `git_options:` holds
+settings only git understands: how much history and which file contents a clone
+fetches.
 
 ### Revision pinning
 
@@ -162,7 +163,7 @@ key when importing an existing checkout.
 
 ### Shallow clones
 
-`options.shallow: true` makes {ref}`cli-sync` clone the repository with
+`git_options.shallow: true` makes {ref}`cli-sync` clone the repository with
 `--depth 1`, trading git history for disk and time—useful for workspaces with
 many repositories.
 
@@ -170,46 +171,119 @@ many repositories.
 ~/code/:
   flask:
     repo: git+https://github.com/pallets/flask.git
-    options:
+    git_options:
       shallow: true
 ```
 
 {ref}`vcspull add <cli-add>` and {ref}`vcspull discover <cli-discover>` detect
-an existing depth-1 checkout automatically and record `options.shallow: true`;
-the `--shallow` flag forces it on even for a full checkout.
+an existing depth-1 checkout automatically and record `git_options.shallow:
+true`; the `--shallow` flag forces it on even for a full checkout.
 
 ### Clone depth
 
-`options.depth: N` keeps a small window of history by cloning with `--depth N`.
-Reach for it when `shallow: true` (depth 1) is too little—for example, a handful
-of recent commits for `git log` or `git bisect`.
+`git_options.depth: N` keeps a small window of history by cloning with
+`--depth N`. Reach for it when `shallow: true` (depth 1) is too little—for
+example, a handful of recent commits for `git log` or `git bisect`.
 
 ```yaml
 ~/code/:
   django:
     repo: git+https://github.com/django/django.git
-    options:
+    git_options:
       depth: 50
 ```
 
 {ref}`vcspull add <cli-add>` with `<path> --depth N` and
 {ref}`vcspull discover <cli-discover>` with `<dir> --depth N` record this key.
 When importing an existing shallow checkout, both detect its depth: a depth-1
-checkout records `options.shallow: true` and a deeper window records
-`options.depth: N`. `depth` takes precedence over `shallow` when both are set.
+checkout records `git_options.shallow: true` and a deeper window records
+`git_options.depth: N`. `depth` takes precedence over `shallow` when both are
+set.
 
-### Migrating from the top-level form
+### Partial clones
 
-vcspull v1.61.0 accepted `rev:` and `shallow:` at the repository entry root.
-Those keys still work but are deprecated in favor of the `options:` block, and
-{ref}`cli-sync` warns when it reads them. Run {ref}`cli-migrate` to rewrite
-existing configs in place:
+`git_options.filter` clones with
+[`git clone --filter`](https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---filterltfilter-specgt).
+`blob:none` keeps every commit but downloads file contents only for the
+checkout, which cuts clone time and disk use for large repositories while
+`git log` still sees full history.
+
+```yaml
+~/study/c/:
+  git:
+    repo: git+https://github.com/git/git.git
+    git_options:
+      filter: blob:none
+```
+
+Write a filter as git's spec string, as a mapping with a `kind`, or as a list
+that applies every filter in it:
+
+```yaml
+~/code/:
+  assets:
+    repo: git+https://github.com/example/assets.git
+    git_options:
+      filter:
+        kind: blob:limit
+        size: 1m
+  monorepo:
+    repo: git+https://github.com/example/monorepo.git
+    git_options:
+      filter:
+        - blob:limit=1m
+        - kind: tree
+          depth: 3
+```
+
+| `kind` | Fields | Spec string |
+|---|---|---|
+| `blob:none` | | `blob:none` |
+| `blob:limit` | `size`: bytes, or with a `k`/`m`/`g` suffix | `blob:limit=1m` |
+| `tree` | `depth`: 0 or more | `tree:0` |
+| `object:type` | `object_type`: `tag`, `commit`, `tree`, or `blob` | `object:type=blob` |
+| `sparse:oid` | `oid`: blob with a sparse-checkout spec | `sparse:oid=HEAD:.sparse` |
+| `auto` | | `auto` (git 2.54 and newer) |
+| `combine` | `filters`: a list of filters | `combine:blob:none+tree:3` |
+
+A filter applies when {ref}`cli-sync` first clones the repository, and git
+keeps using it for later fetches. Adding or changing a filter does not rewrite
+an existing checkout. The remote must allow filtering; one that does not sends
+a full clone instead. File contents left out of the clone are downloaded when a
+command needs them, such as `git blame` or checking out an old revision, so
+those commands need network access.
+
+vcspull checks filters when it loads the config, and names the entry of any it
+cannot parse:
+
+```text
+~/.vcspull.yaml: '~/study/c/' -> 'git' -> git_options.filter: unrecognized git filter spec: 'blob:nonee'
+```
+
+### Editor completion
+
+vcspull publishes a JSON Schema for its configuration files. Editors backed by
+[yaml-language-server](https://github.com/redhat-developer/yaml-language-server)
+use it to complete keys and flag mistakes, including filter kinds and their
+fields, when the file starts with:
+
+```yaml
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+```
+
+### Migrating from older forms
+
+vcspull v1.61.0 accepted `rev:` and `shallow:` at the repository entry root,
+and later releases kept `shallow` and `depth` under `options:`. Those forms
+still load, but {ref}`cli-sync` warns when it reads them. `rev` belongs under
+`options:` and `shallow`/`depth` under `git_options:`. Run {ref}`cli-migrate`
+to rewrite existing configs in place:
 
 ```console
 $ vcspull migrate --write
 ```
 
-See {ref}`migration` for the deprecation note and {ref}`cli-migrate` for the
+See {ref}`migration` for the deprecation notes and {ref}`cli-migrate` for the
 command reference.
 
 (config-pin)=
