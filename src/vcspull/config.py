@@ -680,7 +680,9 @@ def load_configs(
         if warn_legacy_options:
             legacy_entries = detect_legacy_repo_options(config_content)
             if legacy_entries:
-                affected = ", ".join(f"{label}{name}" for label, name in legacy_entries)
+                affected = ", ".join(
+                    f"'{label}' -> '{name}'" for label, name in legacy_entries
+                )
                 log.warning(
                     "%s: top-level rev/shallow/depth are deprecated; move them "
                     "under 'options:' (run 'vcspull migrate'). Affected: %s",
