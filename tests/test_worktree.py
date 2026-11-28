@@ -2522,9 +2522,7 @@ def test_cli_sync_skips_empty_worktrees(
 
     monkeypatch.chdir(tmp_path)
 
-    with pytest.raises(SystemExit) as failed:
-        cli(["worktree", "sync", "--dry-run", "-f", str(config_path)])
-    assert failed.value.code == 1
+    cli(["worktree", "sync", "--dry-run", "-f", str(config_path)])
 
     captured = capsys.readouterr()
     # Should only show realproject, not emptyproject
@@ -3845,3 +3843,101 @@ def test_worktree_policy_retained_owner_prevents_preparation(
     assert entry.result.recovery == token
     if missing:
         assert not path.exists()
+
+
+def test_handle_list_forwards_repo_config_options(
+    policy_worktree: tuple[GitSync, pathlib.Path, str, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Worktree list forwards parent repo_config into planning."""
+    import json
+
+    from vcspull.cli._colors import ColorMode, Colors
+    from vcspull.cli._output import OutputFormatter, OutputMode
+    from vcspull.cli.worktree import _handle_list
+
+    repo, path, _, _ = policy_worktree
+    formatter = OutputFormatter(OutputMode.JSON)
+    colors = Colors(ColorMode.NEVER)
+    repos = [
+        t.cast(
+            "t.Any",
+            {
+                "name": repo.path.name,
+                "path": str(repo.path),
+                "url": repo.url,
+                "workspace_root": str(path.parent),
+                "git": {"depth": -1},
+                "worktrees": [{"dir": str(path), "tag": "policy-target"}],
+            },
+        )
+    ]
+    _handle_list(repos, formatter, colors)
+    formatter.finalize()
+    payload = json.loads(capsys.readouterr().out)
+    assert payload[0]["action"] == "error"
+    assert "depth must be a positive integer or None" in payload[0]["error"]
+
+
+def test_sync_worktree_updates_ref_exists_check_after_fetch(
+    policy_worktree: tuple[GitSync, pathlib.Path, str, str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Creation of a remote-only ref replaces the offline pre-fetch check failure."""
+    import shutil
+
+    from libvcs.sync.git import GitSync
+
+    repo, existing, _, _ = policy_worktree
+    remote_dir = tmp_path / "remote-origin"
+    shutil.copytree(repo.path, remote_dir)
+    remote = GitSync(url=str(remote_dir), path=remote_dir)
+    (remote_dir / "remote_only.txt").write_text("from remote\n")
+    remote.cmd.run(["add", "remote_only.txt"], check_returncode=True)
+    remote.cmd.run(["commit", "-m", "remote tag commit"], check_returncode=True)
+    remote.cmd.run(["tag", "remote-only-tag"], check_returncode=True)
+    repo.cmd.run(
+        ["remote", "set-url", "origin", str(remote_dir)], check_returncode=True
+    )
+
+    wt_path = existing.parent / "wt-remote-tag"
+    config: WorktreeConfigDict = {"dir": str(wt_path), "tag": "remote-only-tag"}
+    entry = sync_worktree(
+        repo.path,
+        config,
+        existing.parent,
+        repo_config={"path": repo.path, "url": str(remote_dir)},
+    )
+    assert entry.action == WorktreeAction.CREATE, entry.error
+    assert entry.result is not None and entry.result.ok
+    assert all(check.passed for check in entry.checks), entry.checks
+
+
+def test_cli_worktree_sync_dry_run_exits_zero_when_blocked_or_missing_ref(
+    policy_worktree: tuple[GitSync, pathlib.Path, str, str],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Dry-run worktree sync previews blocked and unfetched entries with exit code 0."""
+    from vcspull.cli import cli
+
+    from .helpers import write_config
+
+    repo, path, _, _ = policy_worktree
+    (path / "local.txt").write_text("dirty checkout\n")
+    config = write_config(
+        tmp_path / "dry-run.yaml",
+        f"""{repo.path.parent}/:
+  {repo.path.name}:
+    repo: git+{repo.url}
+    worktrees:
+      - dir: {path}
+        tag: policy-target
+      - dir: {path.parent / "unfetched-wt"}
+        tag: unfetched-remote-tag
+""",
+    )
+    cli(["worktree", "sync", "--dry-run", "--file", str(config), "--color", "never"])
+    output = capsys.readouterr().out
+    assert "1 blocked" in output
+    assert "1 errors" in output

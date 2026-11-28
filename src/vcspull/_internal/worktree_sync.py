@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import enum
 import logging
 import pathlib
 import subprocess
 import typing as t
-from collections.abc import Mapping
 
 from libvcs import (
     SyncPolicy,
@@ -50,97 +50,113 @@ class WorktreeAction(enum.Enum):
     """Operation failed (ref not found, permission, etc.)."""
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True)
 class WorktreeCheck:
-    """A single check performed during worktree planning."""
+    """A single check performed during worktree planning.
+
+    Attributes
+    ----------
+    name : str
+        Check name (``'validate_config'``, ``'ref_exists'``,
+        ``'worktree_exists'``, or ``'is_dirty'``).
+    passed : bool
+        Whether the check passed.
+    detail : str
+        Human-readable description of the check result.
+    exception : exc.WorktreeError | None
+        Typed exception if the check failed.
+    """
 
     name: str
-    """Check name: 'validate_config', 'ref_exists', 'worktree_exists', 'is_dirty'."""
-
     passed: bool
-    """Whether the check passed."""
-
     detail: str
-    """Human-readable description of the check result."""
-
     exception: exc.WorktreeError | None = None
-    """Typed exception if the check failed."""
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True)
 class WorktreePlanEntry:
-    """Planning information for a single worktree operation."""
+    """Planning and execution record for a single worktree operation.
+
+    Attributes
+    ----------
+    worktree_path : pathlib.Path
+        Absolute path where the worktree is or will be located.
+    ref_type : str
+        Configured selector kind (``'tag'``, ``'branch'``, ``'commit'``, or ``'rev'``).
+    ref_value : str
+        Configured tag name, branch name, commit SHA, or revision expression.
+    action : WorktreeAction
+        Planned or executed worktree action.
+    detail : str | None
+        Human-readable explanation of the action.
+    error : str | None
+        Error summary when ``action`` is ``ERROR``.
+    exists : bool | None
+        Whether the worktree existed before synchronization, or ``None`` if unknown.
+    is_dirty : bool | None
+        Whether the worktree had uncommitted changes, or ``None`` if unknown.
+    current_ref : str | None
+        Observed HEAD commit SHA when the worktree exists.
+    position : WorkingCopyPosition | None
+        Observed native position before synchronization.
+    target_position : WorkingCopyPosition | None
+        Configured target resolved from available native metadata.
+    drifted : bool | None
+        Whether observed and configured revisions differ, or ``None`` if unresolved.
+    result : SyncResult | None
+        Complete native synchronization outcome, including recovery metadata.
+    status : {"timed_out", "interrupted"} | None
+        Watchdog termination state when execution did not finish normally.
+    retained_recoveries : tuple[SyncResult, ...]
+        Retained recovery records discovered after worker termination.
+    checks : list[WorktreeCheck]
+        Ordered audit trail of checks recorded for the entry.
+    """
 
     worktree_path: pathlib.Path
-    """Absolute path where the worktree will be/is located."""
-
     ref_type: str
-    """Type of reference: 'tag', 'branch', or 'commit'."""
-
     ref_value: str
-    """The actual tag name, branch name, or commit SHA."""
-
     action: WorktreeAction
-    """What action will be/was taken."""
-
     detail: str | None = None
-    """Human-readable explanation of the action."""
-
     error: str | None = None
-    """Error message if action is ERROR."""
-
     exists: bool | None = False
-    """Whether the worktree currently exists."""
-
     is_dirty: bool | None = False
-    """Whether the worktree has uncommitted changes."""
-
     current_ref: str | None = None
-    """Current HEAD reference if worktree exists."""
-
     position: WorkingCopyPosition | None = None
-    """Observed native position before synchronization."""
-
     target_position: WorkingCopyPosition | None = None
-    """Configured target resolved from available native metadata."""
-
     drifted: bool | None = None
-    """Whether the observed and configured OIDs differ; None if unresolved."""
-
     result: SyncResult | None = None
-    """Complete native outcome, including retained recovery identity."""
-
     status: t.Literal["timed_out", "interrupted"] | None = None
-    """Forced termination leaves the native operation outcome uncertain."""
-
     retained_recoveries: tuple[SyncResult, ...] = ()
-    """Records discovered after the mutation worker stopped."""
-
     checks: list[WorktreeCheck] = dataclasses.field(default_factory=list)
-    """Ordered audit trail of checks performed during planning."""
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True)
 class WorktreeSyncResult:
-    """Result of a worktree sync operation."""
+    """Aggregated result of synchronizing a repository's worktrees.
+
+    Attributes
+    ----------
+    entries : list[WorktreePlanEntry]
+        Evaluated or executed worktree entries in configuration order.
+    created : int
+        Number of worktrees created (or planned for creation in dry-run).
+    updated : int
+        Number of worktrees updated.
+    unchanged : int
+        Number of worktrees left unchanged.
+    blocked : int
+        Number of worktrees blocked by dirty policy.
+    errors : int
+        Number of worktrees that encountered errors.
+    """
 
     entries: list[WorktreePlanEntry] = dataclasses.field(default_factory=list)
-    """List of worktree plan entries."""
-
     created: int = 0
-    """Number of worktrees created."""
-
     updated: int = 0
-    """Number of worktrees updated."""
-
     unchanged: int = 0
-    """Number of worktrees left unchanged."""
-
     blocked: int = 0
-    """Number of worktrees blocked due to dirty state."""
-
     errors: int = 0
-    """Number of worktrees that encountered errors."""
 
 
 class WorktreeInterrupted(KeyboardInterrupt):
@@ -176,7 +192,10 @@ def worktree_entry_data(entry: WorktreePlanEntry) -> dict[str, t.Any]:
 
 
 def _worktree_entry_from_data(
-    data: Mapping[str, t.Any], path: pathlib.Path, ref_type: str, ref_value: str
+    data: collections.abc.Mapping[str, t.Any],
+    path: pathlib.Path,
+    ref_type: str,
+    ref_value: str,
 ) -> WorktreePlanEntry:
     """Validate the worker's metadata before it can count as a completed action."""
     fields = dict(data)
@@ -253,7 +272,7 @@ def _sync_worktree_process(
     workspace_root: pathlib.Path,
     *,
     allow_discard: bool,
-    repo_config: Mapping[str, t.Any] | None,
+    repo_config: collections.abc.Mapping[str, t.Any] | None,
     timeout: float,
 ) -> WorktreePlanEntry:
     """Stop one owned worktree process before reporting results or recovery."""
@@ -623,7 +642,7 @@ def _resolve_worktree_path(
 def _worktree_project(
     repo_path: pathlib.Path,
     worktree_path: pathlib.Path,
-    repo_config: Mapping[str, t.Any] | None,
+    repo_config: collections.abc.Mapping[str, t.Any] | None,
 ) -> GitSync:
     values = dict(repo_config or {"url": str(repo_path)})
     values["path"] = worktree_path
@@ -646,7 +665,7 @@ def plan_worktree_sync(
     worktrees_config: list[WorktreeConfigDict],
     workspace_root: pathlib.Path,
     *,
-    repo_config: Mapping[str, t.Any] | None = None,
+    repo_config: collections.abc.Mapping[str, t.Any] | None = None,
 ) -> list[WorktreePlanEntry]:
     """Inspect local worktree targets and policy without fetching or changing refs.
 
@@ -784,7 +803,7 @@ def sync_worktree(
     *,
     dry_run: bool = False,
     allow_discard: bool = False,
-    repo_config: Mapping[str, t.Any] | None = None,
+    repo_config: collections.abc.Mapping[str, t.Any] | None = None,
 ) -> WorktreePlanEntry:
     """Synchronize a linked checkout and retain its complete native outcome.
 
@@ -855,6 +874,12 @@ def sync_worktree(
             )
             entry.detail = entry.error
         else:
+            entry.checks = [
+                WorktreeCheck("ref_exists", True, "target resolved during sync")
+                if check.name == "ref_exists" and not check.passed
+                else check
+                for check in entry.checks
+            ]
             entry.target_position = (
                 project.resolve_target(target)
                 if exists
@@ -935,7 +960,7 @@ def sync_all_worktrees(
     *,
     dry_run: bool = False,
     allow_discard: bool = False,
-    repo_config: Mapping[str, t.Any] | None = None,
+    repo_config: collections.abc.Mapping[str, t.Any] | None = None,
     timeout: float | None = None,
 ) -> WorktreeSyncResult:
     """Synchronize all worktrees for a repository.

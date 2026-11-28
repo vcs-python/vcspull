@@ -106,7 +106,50 @@ $ vcspull worktree sync 'django*'
 $ vcspull worktree sync --json '*'
 ```
 
+Each synchronized entry includes native position, update/preservation state,
+recovery metadata, and ordered errors:
+
+```json
+[
+  {
+    "reason": "worktree",
+    "worktree_path": "~/code/myproject-dev",
+    "ref_type": "branch",
+    "ref_value": "develop",
+    "action": "update",
+    "exists": true,
+    "is_dirty": false,
+    "detail": "worktree updated",
+    "error": null,
+    "position": {
+      "revision": "1111111111111111111111111111111111111111",
+      "ref_name": "develop",
+      "ref_kind": "branch",
+      "follows": true,
+      "mixed": false,
+      "switched": false
+    },
+    "target_position": {
+      "revision": "2222222222222222222222222222222222222222",
+      "ref_name": "develop",
+      "ref_kind": "branch",
+      "follows": true,
+      "mixed": false,
+      "switched": false
+    },
+    "drifted": true,
+    "update_state": "completed",
+    "preservation_state": "not-needed",
+    "recovery": null,
+    "conflicts": [],
+    "errors": []
+  }
+]
+```
+
 ## NDJSON output
+
+Stream one JSON object per line as each worktree completes:
 
 ```console
 $ vcspull worktree sync --ndjson '*'

@@ -43,6 +43,8 @@ class SyncOutcome:
         Deserialized synchronization result from the worker, if reported.
     retained_recoveries : tuple[SyncResult, ...]
         Retained recovery records discovered by post-failure inspection.
+    worktree : dict[str, t.Any] | None
+        Serialized worktree plan entry returned by a ``"worktree"`` worker.
     """
 
     status: t.Literal["synced", "failed", "timed_out"]
@@ -316,7 +318,7 @@ def run_sync_process(
     timeout: float,
     is_human: bool,
     yes: bool = False,
-    worktree: Mapping[str, t.Any] | None = None,
+    worktree: collections.abc.Mapping[str, t.Any] | None = None,
 ) -> SyncOutcome:
     """Run one owned mutation process; inspect retained records after a timeout."""
     if os.name != "posix":

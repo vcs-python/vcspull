@@ -106,6 +106,8 @@ def test_sync_interrupt_stops_worker(
                 process.send_signal(signal.SIGINT)
                 output, error = process.communicate(timeout=3)
                 assert process.returncode == -signal.SIGINT, (output, error)
+                if mode == "worktree":
+                    assert b"Interrupted by user." in error
                 assert connection.recv(1) == b""
             events = [json.loads(line) for line in output.splitlines()]
             event = next(item for item in events if item.get("status") == "interrupted")

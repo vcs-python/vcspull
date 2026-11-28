@@ -5,13 +5,12 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import pathlib
+import sys
 import typing as t
-
-from libvcs import RecoveryToken
 
 from vcspull import exc
 from vcspull._internal.private_path import PrivatePath
-from vcspull._internal.sync import sync_result_data
+from vcspull._internal.sync import format_recovery_lines, sync_result_data
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
     WorktreeInterrupted,
@@ -216,6 +215,8 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
             )
         except KeyboardInterrupt:
             formatter.finalize()
+            sys.stderr.write("Interrupted by user.\n")
+            sys.stderr.flush()
             _exit_on_sigint()
     elif args.worktree_action == "prune":
         # Use found_repos (not repos_with_worktrees) so repos whose worktree
@@ -268,7 +269,9 @@ def _handle_list(
             continue
 
         workspace_path = expand_dir(pathlib.Path(workspace_root))
-        entries = plan_worktree_sync(repo_path, worktrees_config, workspace_path)
+        entries = plan_worktree_sync(
+            repo_path, worktrees_config, workspace_path, repo_config=repo
+        )
 
         # Human output: repo header
         formatter.emit_text(
@@ -353,26 +356,8 @@ def _emit_worktree_entry(
         f"({color_fn(detail_text)})"
     )
 
-    seen: set[RecoveryToken] = set()
-    for result in (entry.result, *entry.retained_recoveries):
-        if result is None:
-            continue
-        for error in result.errors:
-            if error.step == "recovery-inspection":
-                formatter.emit_text(f"Recovery inspection: {error.message}")
-        if result.recovery is None or result.recovery in seen:
-            continue
-        token = result.recovery
-        seen.add(token)
-        formatter.emit_text(
-            f"Update: {result.update_state}; local changes: {result.preservation_state}"
-        )
-        for conflict in result.conflicts:
-            formatter.emit_text(f"Conflict: {conflict.path} ({conflict.reason})")
-        formatter.emit_text(
-            f"Recovery retained ({token.backend}): {token.id} "
-            f"at {PrivatePath(token.location)}"
-        )
+    for line in format_recovery_lines(entry.result, entry.retained_recoveries):
+        formatter.emit_text(line)
 
 
 def _handle_sync(
@@ -482,7 +467,7 @@ def _handle_sync(
             colors.muted("Tip: run without --dry-run to apply changes.")
         )
 
-    return not (total_blocked or total_errors)
+    return True if dry_run else not (total_blocked or total_errors)
 
 
 def _handle_prune(

@@ -110,6 +110,7 @@ Each worktree entry emits:
 
 ```json
 {
+  "reason": "worktree",
   "worktree_path": "~/code/myproject-v2.0",
   "ref_type": "tag",
   "ref_value": "v2.0.0",
@@ -117,7 +118,24 @@ Each worktree entry emits:
   "exists": true,
   "is_dirty": false,
   "detail": "already at configured target",
-  "error": null
+  "error": null,
+  "position": {
+    "revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
+    "ref_name": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
+    "ref_kind": "commit",
+    "follows": false,
+    "mixed": false,
+    "switched": false
+  },
+  "target_position": {
+    "revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
+    "ref_name": "v2.0.0",
+    "ref_kind": "tag",
+    "follows": false,
+    "mixed": false,
+    "switched": false
+  },
+  "drifted": false
 }
 ```
 
@@ -144,11 +162,11 @@ Configure `sync.dirty: preserve` to retain and restore them, or configure
 {ref}`cli-worktree-sync` for recovery output and drift policy. Worktree
 pruning still refuses dirty checkouts.
 
-**Unknown refs stop creation.** If a configured tag, branch, or commit
-cannot be resolved, the entry is reported as an error (`✗`). Preview and
-list operations only inspect local metadata. Creating a missing worktree
-requires a locally available target; existing worktrees can fetch during
-follow synchronization.
+**Unknown refs stop creation.** `vcspull worktree list` and `--dry-run`
+inspect local metadata only, reporting unfetched refs as errors (`✗`) without
+contacting remotes. `vcspull worktree sync` fetches configured remotes before
+creating missing worktrees or updating branches, and reports an error (`✗`) if
+the target still cannot be resolved.
 
 **Locks guard against removal.** Worktrees created with `lock: true` or
 `lock_reason` are locked via `git worktree lock`, preventing accidental
