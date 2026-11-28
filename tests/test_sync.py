@@ -672,18 +672,19 @@ def test_load_configs_legacy_warning_separates_names(
     tmp_path: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The legacy warning keeps workspace and repo names apart.
-
-    A workspace key without a trailing slash used to run into the repo name
-    (``~/codeflask``).
-    """
+    """Separate workspace and repository names in legacy-option warnings."""
     config_file = tmp_path / ".vcspull.yaml"
     save_config_yaml(config_file, {"~/code": {"flask": {"repo": _REPO, "rev": "v1"}}})
 
     with caplog.at_level(logging.WARNING, logger="vcspull.config"):
         load_configs([config_file], warn_legacy_options=True)
 
-    assert "Affected: '~/code' -> 'flask'" in caplog.text
+    legacy_records = [
+        record for record in caplog.records if hasattr(record, "vcspull_legacy_count")
+    ]
+    assert len(legacy_records) == 1
+    assert legacy_records[0].vcspull_legacy_count == 1
+    assert "Affected: '~/code' -> 'flask'" in legacy_records[0].getMessage()
 
 
 class BranchErrorDetectionFixture(t.NamedTuple):
