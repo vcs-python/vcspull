@@ -45,7 +45,7 @@ _Notes on upcoming releases will be added here_
 Python 3.10 reached end-of-life in October 2026. vcspull now requires Python
 3.11 or newer.
 
-#### `shallow` and `depth` move under `git_options:`
+#### `shallow` and `depth` move under `git_options:` (#585)
 
 Git-only settings now live in a `git_options:` block beside `options:`; `rev`
 stays under `options:`. Configs with `shallow` or `depth` under `options:` or at
@@ -64,7 +64,7 @@ and {ref}`cli-add` and {ref}`cli-discover` write the new form:
 
 ### What's new
 
-#### Partial clones
+#### Partial clones (#585)
 
 `git_options.filter` clones with `git clone --filter`. `blob:none` keeps full
 history while downloading file contents only for the checkout:
@@ -100,7 +100,7 @@ that applies every filter in it:
 A filter vcspull cannot parse stops the config from loading and names the
 entry. See {ref}`configuration`.
 
-#### Editor completion for config files
+#### Editor completion for config files (#585)
 
 vcspull publishes a JSON Schema for its configuration files. Start a config with
 this comment to get key completion and inline checks in supporting editors:
@@ -114,7 +114,7 @@ this comment to get key completion and inline checks in supporting editors:
 
 ### Fixes
 
-#### Deprecation warning keeps entry names apart
+#### Deprecation warning keeps entry names apart (#585)
 
 The warning about deprecated sync keys no longer runs the workspace path into
 the repository name when the workspace key has no trailing slash.
