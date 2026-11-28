@@ -23,6 +23,8 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+## vcspull 1.69.0 (2026-11-28)
+
 ### Bounded CLI synchronization
 
 CLI sync requires POSIX process-group ownership. Timeouts and Ctrl-C stop

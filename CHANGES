@@ -32,11 +32,22 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.69.x (unreleased)
+## vcspull v1.70.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## vcspull v1.69.0 (2026-11-28)
+
+vcspull v1.69.0 separates repository configuration into typed `working_copy` and
+`worktrees` checkout targets and `git`, `hg`, and `svn` backend option blocks,
+adding Git partial-clone filters, an updated editor JSON Schema, and one-pass
+rewrites in {ref}`cli-migrate`. {ref}`cli-sync` and {ref}`cli-worktree-sync`
+enforce configured drift and dirty policies on `libvcs` 0.47.0 (defaulting to
+`dirty: abort`), retain recovery locations in human and JSON output, and stop
+owned VCS process groups on timeout or Ctrl-C. {ref}`cli-status` reports
+resolved targets without fetching, and the minimum Python version is now 3.11.
 
 ### Breaking changes
 
