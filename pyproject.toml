@@ -53,7 +53,7 @@ keywords = [
 ]
 homepage = "https://vcspull.git-pull.com"
 dependencies = [
-  "libvcs>=0.46.0,<0.47.0",
+  "libvcs>=0.47.0,<0.48.0",
   "colorama>=0.3.9",
   "PyYAML>=6.0"
 ]
@@ -95,7 +95,10 @@ dev = [
   "types-Pygments",
   "types-requests",
   "types-PyYAML",
-  "types-colorama"
+  "types-colorama",
+  "pydantic>=2.13.5",
+  "jsonschema>=4.26.0",
+  "types-jsonschema>=4.26.0.20260518",
 ]
 
 docs = [
@@ -113,6 +116,8 @@ testing = [
   "pytest-rerunfailures",
   "pytest-mock",
   "pytest-watcher",
+  "pydantic>=2.13.5",
+  "jsonschema>=4.26.0",
 ]
 coverage =[
   "codecov",
@@ -128,12 +133,14 @@ typings = [
   "types-Pygments",
   "types-requests",
   "types-PyYAML",
-  "types-colorama"
+  "types-colorama",
+  "types-jsonschema>=4.26.0.20260518",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
 
 [tool.uv.exclude-newer-package]
 # vcspull's release cadence is tightly coupled to libvcs -- a libvcs

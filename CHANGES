@@ -45,6 +45,96 @@ _Notes on upcoming releases will be added here_
 Python 3.10 reached end-of-life in October 2026. vcspull now requires Python
 3.11 or newer.
 
+#### Configuration loading validates repository entries strictly (#589)
+
+Configuration loading now rejects unknown repository, target, policy, or backend
+option keys, mismatched VCS option blocks, integers outside `-(2**53 - 1)` to
+`2**53 - 1`, non-JSON `metadata` values, raw `combine:` filter strings, and
+unprefixed SCP URLs whose path starts with a non-ASCII character without `vcs`.
+Run {ref}`cli-migrate` with `--write` to rewrite legacy `options` and
+`<vcs>_options` entries into `working_copy`, backend blocks, and entry-level
+`pin` fields.
+
+```yaml
+# Before
+~/code/:
+  libvcs:
+    repo: git+https://github.com/vcs-python/libvcs.git
+    options:
+      rev: v0.46.0
+      shallow: true
+      pin:
+        import: true
+
+# After
+~/code/:
+  libvcs:
+    repo: git+https://github.com/vcs-python/libvcs.git
+    working_copy:
+      rev: v0.46.0
+    git:
+      depth: 1
+    pin:
+      import: true
+```
+
+### Dependencies
+
+#### Require libvcs 0.47.0 (#589)
+
+Minimum `libvcs>=0.47.0,<0.48.0` (was `>=0.46.0,<0.47.0`).
+
+### What's new
+
+#### Configure partial clones and typed backend options (#589)
+
+`git`, `hg`, and `svn` blocks match their libvcs options classes. Loading
+rejects unknown fields, invalid values, and blocks for a different VCS before
+sync starts. Errors identify the file, workspace, repository, and field.
+Overridden legacy values are validated too. Integer fields accept integral
+numbers such as `2.0`; metadata accepts JSON-compatible values.
+
+```yaml
+~/code/:
+  git:
+    repo: git+https://github.com/git/git.git
+    git:
+      filter: blob:none
+```
+
+Partial clones retain commit history and fetch file contents on demand.
+Existing checkouts keep their depth and filter. Legacy option locations load
+with a migration warning. `pin`, `pin_reason`, and `allow_overwrite` also work
+at the repository entry level.
+
+#### Complete and validate configuration in editors (#589)
+
+The published JSON Schema describes backend options, partial-clone filter kinds
+and string completions, shared checkout targets, remote URLs, and entry policy,
+with hover descriptions on option and filter fields. Add the
+`yaml-language-server` schema directive shown in {ref}`configuration` for
+editor completion and validation. The CLI keeps its runtime validation
+independent of schema-generation dependencies. Numeric settings use exact JSON
+integers through `2**53 - 1`; native filter strings retain Git's full uint64
+range. URL inference is stable across Python versions. Unicode-leading SCP
+paths require an explicit VCS. See {ref}`migration`.
+
+#### Migrate checkout targets and backend options (#589)
+
+{ref}`cli-migrate` separates legacy settings into `working_copy`, the
+matching backend block, and entry-level pin policy in one pass. Unknown
+legacy options stop migration and {ref}`cli-fmt` with exit status `1` before
+writing the configuration file. `add` and `discover` write the same layout.
+`import` and `fmt` migrate entries they rewrite and preserve entries pinned for
+that command. See {ref}`migration` for an upgrade example.
+
+#### Validate shared checkout targets (#589)
+
+`working_copy` and `worktrees` accept the same `branch`, `tag`, `commit`, or
+`rev` selector, fetch remote, and `sync` policy. Loading rejects multiple
+selectors, unknown keys, and invalid drift or dirty policies, naming the
+configuration file, workspace root, repository entry, and field.
+
 ### Fixes
 
 #### Separate workspace and repository names in legacy-key warnings (#588)

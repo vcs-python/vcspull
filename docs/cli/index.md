@@ -52,7 +52,7 @@
 :::{grid-item-card} Migrate
 :link: migrate
 :link-type: doc
-{ref}`vcspull migrate <cli-migrate>` moves sync options under `options:`.
+{ref}`vcspull migrate <cli-migrate>` rewrites legacy options into canonical blocks.
 :::
 
 :::{grid-item-card} Import

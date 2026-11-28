@@ -238,10 +238,9 @@ scanning. For example, given this configuration:
 ~/code/:
   internal-fork:
     repo: "git+git@github.com:myorg/internal-fork.git"
-    options:
-      pin:
-        discover: true
-      pin_reason: "pinned to company fork — update manually"
+    pin:
+      discover: true
+    pin_reason: "pinned to company fork — update manually"
 ```
 
 When `vcspull discover` encounters `internal-fork` on disk, it groups it with
@@ -254,7 +253,7 @@ $ vcspull --log-level debug discover ~/code \
     --recursive
 ```
 
-Both `options.pin: true` (global) and `options.pin.discover: true`
+Both `pin: true` (global) and `pin.discover: true`
 (per-operation) block discovery. See {ref}`config-pin` for full pin
 configuration.
 

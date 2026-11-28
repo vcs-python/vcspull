@@ -60,7 +60,7 @@ SYNC_CLI_EXISTENT_REPO_FIXTURES: list[SyncCLINonExistentRepo] = [
         test_id="exists",
         sync_args=["my_git_project"],
         expected_exit_code=0,
-        expected_in_out="Already on 'master'",
+        expected_in_out="Synced my_git_project",
         expected_not_in_out=NO_REPOS_FOR_TERM_MSG.format(name="my_git_repo"),
     ),
     SyncCLINonExistentRepo(
@@ -483,19 +483,19 @@ SYNC_BROKEN_REPO_FIXTURES: list[SyncBrokenFixture] = [
         test_id="normal-checkout",
         sync_args=["my_git_repo"],
         expected_exit_code=0,
-        expected_in_out="Already on 'master'",
+        expected_in_out="Synced my_git_repo",
     ),
     SyncBrokenFixture(
         test_id="normal-checkout--exit-on-error",
         sync_args=["my_git_repo", "--exit-on-error"],
         expected_exit_code=0,
-        expected_in_out="Already on 'master'",
+        expected_in_out="Synced my_git_repo",
     ),
     SyncBrokenFixture(
         test_id="normal-checkout--x",
         sync_args=["my_git_repo", "-x"],
         expected_exit_code=0,
-        expected_in_out="Already on 'master'",
+        expected_in_out="Synced my_git_repo",
     ),
     SyncBrokenFixture(
         test_id="normal-first-broken",
@@ -529,14 +529,14 @@ SYNC_BROKEN_REPO_FIXTURES: list[SyncBrokenFixture] = [
         test_id="exit-on-error--exit-on-error-last-broken",
         sync_args=["my_git_repo", "my_git_repo_not_found", "-x"],
         expected_exit_code=1,
-        expected_in_out="Already on 'master'",
+        expected_in_out="Synced my_git_repo",
         expected_in_err=EXIT_ON_ERROR_MSG,
     ),
     SyncBrokenFixture(
         test_id="exit-on-error--x-last-item",
         sync_args=["my_git_repo", "my_git_repo_not_found", "--exit-on-error"],
         expected_exit_code=1,
-        expected_in_out="Already on 'master'",
+        expected_in_out="Synced my_git_repo",
         expected_in_err=EXIT_ON_ERROR_MSG,
     ),
 ]
@@ -814,7 +814,7 @@ SYNC_REV_BRANCH_MISMATCH_FIXTURES: list[SyncRevBranchMismatchFixture] = [
         expected_in_out=[
             "Failed syncing",
             "could not be checked out",
-            "options.rev",
+            "working_copy.branch",
             "Available remote branches: origin/main",
         ],
         expected_not_in_out="Synced my_repo",

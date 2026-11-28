@@ -42,9 +42,8 @@ given this configuration:
 ~/code/:
   pinned-dep:
     url: git+https://corp.example.com/team/pinned-dep.git
-    options:
-      pin:
-        fmt: true
+    pin:
+      fmt: true
   libvcs: git+https://github.com/vcspull/libvcs.git
 ```
 
@@ -57,9 +56,8 @@ keeps its original `url` key and field order:
     repo: git+https://github.com/vcspull/libvcs.git
   pinned-dep:
     url: git+https://corp.example.com/team/pinned-dep.git
-    options:
-      pin:
-        fmt: true
+    pin:
+      fmt: true
 ```
 
 See {ref}`config-pin` for full pin configuration.
