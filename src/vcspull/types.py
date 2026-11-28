@@ -31,20 +31,19 @@ from __future__ import annotations
 
 import pathlib
 import typing as t
-from typing import TypeAlias, TypedDict
 
 if t.TYPE_CHECKING:
     from libvcs._internal.types import StrPath, VCSLiteral
     from libvcs.sync.git import GitSyncRemoteDict
 
 
-class GitFilterBlobNoneDict(TypedDict):
+class GitFilterBlobNoneDict(t.TypedDict):
     """``{kind: blob:none}``: omit all file contents."""
 
     kind: t.Literal["blob:none"]
 
 
-class GitFilterBlobLimitDict(TypedDict):
+class GitFilterBlobLimitDict(t.TypedDict):
     """``{kind: blob:limit, limit: ...}``: omit files of ``limit`` or larger."""
 
     kind: t.Literal["blob:limit"]
@@ -53,7 +52,7 @@ class GitFilterBlobLimitDict(TypedDict):
     """Byte count, or a count with a ``k``/``m``/``g`` suffix such as ``"1m"``."""
 
 
-class GitFilterTreeDict(TypedDict):
+class GitFilterTreeDict(t.TypedDict):
     """``{kind: tree, depth: ...}``: omit trees and files ``depth`` or deeper."""
 
     kind: t.Literal["tree"]
@@ -62,7 +61,7 @@ class GitFilterTreeDict(TypedDict):
     """Tree depth, ``0`` or more."""
 
 
-class GitFilterObjectTypeDict(TypedDict):
+class GitFilterObjectTypeDict(t.TypedDict):
     """``{kind: object:type, type: ...}``: keep one object type."""
 
     kind: t.Literal["object:type"]
@@ -71,7 +70,7 @@ class GitFilterObjectTypeDict(TypedDict):
     """Object type to keep."""
 
 
-class GitFilterSparseOidDict(TypedDict):
+class GitFilterSparseOidDict(t.TypedDict):
     """``{kind: sparse:oid, oid: ...}``: keep files a sparse-checkout spec keeps."""
 
     kind: t.Literal["sparse:oid"]
@@ -80,13 +79,13 @@ class GitFilterSparseOidDict(TypedDict):
     """Blob holding the sparse-checkout spec, such as ``HEAD:.sparse``."""
 
 
-class GitFilterAutoDict(TypedDict):
+class GitFilterAutoDict(t.TypedDict):
     """``{kind: auto}``: use the filter the server suggests (Git 2.54+)."""
 
     kind: t.Literal["auto"]
 
 
-class GitFilterCombineDict(TypedDict):
+class GitFilterCombineDict(t.TypedDict):
     """``{kind: combine, filters: [...]}``: apply every listed filter."""
 
     kind: t.Literal["combine"]
@@ -95,7 +94,7 @@ class GitFilterCombineDict(TypedDict):
     """One or more filters."""
 
 
-GitFilterMappingDict: TypeAlias = (
+GitFilterMappingDict: t.TypeAlias = (
     GitFilterBlobNoneDict
     | GitFilterBlobLimitDict
     | GitFilterTreeDict
@@ -106,14 +105,14 @@ GitFilterMappingDict: TypeAlias = (
 )
 """Partial-clone filter written as a mapping, tagged by ``kind``."""
 
-GitFilterEntry: TypeAlias = str | GitFilterMappingDict | list[t.Any]
+GitFilterEntry: t.TypeAlias = str | GitFilterMappingDict | list[t.Any]
 """Single partial-clone filter spec string, mapping, or nested list."""
 
-GitFilterValue: TypeAlias = GitFilterEntry | None
+GitFilterValue: t.TypeAlias = GitFilterEntry | None
 """Optional ``git.filter`` value accepted in serialized configuration."""
 
 
-class GitOptionsDict(TypedDict, total=False):
+class GitOptionsDict(t.TypedDict, total=False):
     """Git clone and transport options, matching ``libvcs.GitOptions``."""
 
     depth: int | None
@@ -126,7 +125,7 @@ class GitOptionsDict(TypedDict, total=False):
     """Verify TLS certificates on HTTPS remotes (default ``True``)."""
 
 
-class HgOptionsDict(TypedDict, total=False):
+class HgOptionsDict(t.TypedDict, total=False):
     """Mercurial clone and transport options, matching ``libvcs.HgOptions``."""
 
     ssh: str | None
@@ -145,7 +144,7 @@ class HgOptionsDict(TypedDict, total=False):
     """Verify TLS certificates on HTTPS remotes (default ``True``)."""
 
 
-class SvnOptionsDict(TypedDict, total=False):
+class SvnOptionsDict(t.TypedDict, total=False):
     """Subversion checkout and transport options, matching ``libvcs.SvnOptions``."""
 
     username: str | None
@@ -164,7 +163,7 @@ class SvnOptionsDict(TypedDict, total=False):
     """Omit ``svn:externals`` definitions during checkout and update."""
 
 
-class SyncPolicyDict(TypedDict, total=False):
+class SyncPolicyDict(t.TypedDict, total=False):
     """Policy for configured-target drift and uncommitted changes."""
 
     drift: t.Literal["keep", "follow", "warn"]
@@ -174,7 +173,7 @@ class SyncPolicyDict(TypedDict, total=False):
     """Abort on local changes, preserve them, or discard with confirmation."""
 
 
-class WorkingCopyConfigDict(TypedDict, total=False):
+class WorkingCopyConfigDict(t.TypedDict, total=False):
     """Exactly one native target, with an optional fetch remote and sync policy."""
 
     branch: str
@@ -196,7 +195,7 @@ class WorkingCopyConfigDict(TypedDict, total=False):
     """Drift and dirty-state policy for this checkout."""
 
 
-class _WorktreeConfigDictRequired(TypedDict):
+class _WorktreeConfigDictRequired(t.TypedDict):
     """Configuration for a single git worktree.
 
     Worktrees allow checking out multiple branches/tags/commits of a repository
@@ -243,7 +242,7 @@ class WorktreeConfigDict(
     """Configuration for a single git worktree."""
 
 
-RepoPinDict = TypedDict(
+RepoPinDict = t.TypedDict(
     "RepoPinDict",
     {
         "add": bool,
@@ -266,20 +265,18 @@ Examples
 --------
 Pin only import::
 
-    options:
-      pin:
-        import: true
+    pin:
+      import: true
 
 Pin import and fmt::
 
-    options:
-      pin:
-        import: true
-        fmt: true
+    pin:
+      import: true
+      fmt: true
 """
 
 
-class RepoOptionsDict(TypedDict, total=False):
+class RepoOptionsDict(t.TypedDict, total=False):
     """Legacy tuning and entry policy accepted by the migration reader.
 
     Use ``working_copy``, the backend block, and entry-level pin fields in
@@ -321,7 +318,7 @@ class RepoOptionsDict(TypedDict, total=False):
     """Human-readable reason shown in log output when an op is skipped due to pin."""
 
 
-class RemoteURLsDict(TypedDict):
+class RemoteURLsDict(t.TypedDict):
     """Separate fetch and push addresses for a configured remote."""
 
     fetch_url: str
@@ -330,7 +327,7 @@ class RemoteURLsDict(TypedDict):
     """Address used for pushes, independent of the fetch address."""
 
 
-class RepoEntryDict(TypedDict, total=False):
+class RepoEntryDict(t.TypedDict, total=False):
     """Serialized repository entry; either ``repo`` or ``url`` is required.
 
     ``url`` takes precedence when both are present. Backend blocks match the
@@ -338,9 +335,9 @@ class RepoEntryDict(TypedDict, total=False):
     """
 
     repo: str
-    """Repository URL; `url` wins when both aliases are supplied."""
+    """Repository URL; ``url`` wins when both aliases are supplied."""
     url: str
-    """Alternate repository URL, taking precedence over `repo`."""
+    """Alternate repository URL, taking precedence over ``repo``."""
     name: str
     """Override the repository name taken from its workspace entry key."""
     path: str
@@ -421,7 +418,7 @@ RawConfigDir = dict[str, RawConfigDict]
 RawConfig = dict[str, RawConfigDir]
 
 
-class _ConfigDictRequired(TypedDict):
+class _ConfigDictRequired(t.TypedDict):
     """Required fields for resolved vcspull configuration entries."""
 
     vcs: VCSLiteral | None
@@ -431,7 +428,7 @@ class _ConfigDictRequired(TypedDict):
     workspace_root: str
 
 
-class _ConfigDictOptional(TypedDict, total=False):
+class _ConfigDictOptional(t.TypedDict, total=False):
     """Optional fields for resolved vcspull configuration entries."""
 
     rev: str | None
@@ -458,10 +455,5 @@ class ConfigDict(_ConfigDictRequired, _ConfigDictOptional):
 ConfigDir = dict[str, ConfigDict]
 Config = dict[str, ConfigDir]
 
-# ---------------------------------------------------------------------------
-# Workspace root aliases
-# ---------------------------------------------------------------------------
-
-WorkspaceRoot = ConfigDir
-
-WorkspaceRoots: TypeAlias = dict[pathlib.Path, WorkspaceRoot]
+WorkspaceRoot = dict[str, ConfigDict | RawConfigDict | str]
+WorkspaceRoots = dict[str, WorkspaceRoot]

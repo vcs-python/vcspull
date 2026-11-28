@@ -74,13 +74,6 @@ Integer configuration fields use the exact JSON integer range through
 `9007199254740991`. Native Git filter strings retain the full uint64 range;
 for example, `filter: "tree:18446744073709551615"`.
 
-```yaml
-~/workdir/:
-  repo_name:
-    remotes:
-      origin: git_repo_url
-```
-
 ### Examples
 
 ````{tab} Simple
@@ -127,11 +120,41 @@ YAML:
 
 ````
 
+## Checkout targets
+
+Declare the main checkout's target and synchronization policy under
+`working_copy`. When omitted, synchronization follows the repository's current
+branch with `drift: follow` and `dirty: abort`.
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    remotes:
+      upstream:
+        fetch_url: git+https://github.com/pallets/flask.git
+        push_url: git+ssh://git@github.com/me/flask.git
+    working_copy:
+      branch: main
+      remote: upstream
+      sync:
+        drift: follow
+        dirty: preserve
+```
+
+Each `working_copy` mapping selects **one** target (`branch`, `tag`, `commit`,
+or `rev`), with optional `remote` (fetch alias, separate from push URLs) and
+`sync`:
+
+- `sync.drift`: `follow` (default), `keep`, or `warn`
+- `sync.dirty`: `abort` (default), `preserve`, or `discard` (requires `--yes`
+  on every CLI run)
+
 ## Worktree configuration
 
 Repositories can declare worktrees—additional checkouts of specific tags,
-branches, or commits in separate directories. Worktrees are listed under the
-`worktrees` key of a repository entry:
+branches, commits, or revisions in separate directories. Worktrees are listed
+under the `worktrees` key of a repository entry:
 
 ```{literalinclude} ../../examples/worktrees.yaml
 :language: yaml
@@ -139,9 +162,13 @@ branches, or commits in separate directories. Worktrees are listed under the
 
 Each worktree entry requires:
 - `dir`: Path for the worktree (relative to workspace root or absolute)
-- Exactly one of `tag`, `branch`, or `commit`
+- Exactly one of `tag`, `branch`, `commit`, or `rev`
 
 Optional fields:
+- `remote`: Fetch remote alias for branch targets
+- `detach`: Keep branch targets detached (`true` or `false`)
+- `sync`: Per-worktree `drift` (`follow`, `keep`, `warn`) and `dirty`
+  (`abort`, `preserve`, `discard`) policy
 - `lock`: Lock the worktree to prevent accidental removal
 - `lock_reason`: Reason for locking (implies `lock: true`)
 

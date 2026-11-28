@@ -491,7 +491,7 @@ def format_config_file(
     format_all: bool = False,
     *,
     merge_roots: bool = True,
-) -> None:
+) -> int:
     """Format vcspull configuration file(s).
 
     Parameters
@@ -504,6 +504,12 @@ def format_config_file(
         If True, format all discovered config files
     merge_roots : bool
         Merge duplicate workspace roots when True (default)
+
+    Returns
+    -------
+    int
+        Zero when every target file succeeds, one on discovery or validation
+        errors.
     """
     if format_all:
         # Format all discovered config files
@@ -525,7 +531,7 @@ def format_config_file(
                 Fore.RED,
                 Style.RESET_ALL,
             )
-            return
+            return 1
 
         log.info(
             "%si%s Found %s%d%s configuration %s to format:",
@@ -575,6 +581,7 @@ def format_config_file(
                 success_count,
                 len(config_files),
             )
+        return int(success_count != len(config_files))
     else:
         # Format single config file
         if config_file_path_str:
@@ -595,18 +602,20 @@ def format_config_file(
                         Fore.RED,
                         Style.RESET_ALL,
                     )
-                    return
+                    return 1
             elif len(home_configs) > 1:
                 log.error(
                     "Multiple home config files found, "
                     "please specify one with -f/--file",
                 )
-                return
+                return 1
             else:
                 config_file_path = home_configs[0]
 
-        format_single_config(
-            config_file_path,
-            write,
-            merge_roots=merge_roots,
+        return int(
+            not format_single_config(
+                config_file_path,
+                write,
+                merge_roots=merge_roots,
+            )
         )

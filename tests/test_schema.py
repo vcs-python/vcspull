@@ -18,43 +18,119 @@ from vcspull.exc import VCSPullException
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "docs" / "_static" / "schemas" / "vcspull.schema.json"
 
-CASES: list[tuple[bool, dict[str, t.Any]]] = [
-    (True, {}),
-    (True, {"git": {"filter": {"kind": "tree", "depth": 2**53 - 1}}}),
-    (True, {"git": {"filter": "tree:18446744073709551615"}}),
-    (
+
+class SchemaCase(t.NamedTuple):
+    """Config entry fragment and whether schema and loader must accept it."""
+
+    test_id: str
+    expected: bool
+    fields: dict[str, t.Any]
+
+
+CASES: list[SchemaCase] = [
+    SchemaCase("minimal-entry", True, {}),
+    SchemaCase(
+        "tree-depth-max-safe-int",
+        True,
+        {"git": {"filter": {"kind": "tree", "depth": 2**53 - 1}}},
+    ),
+    SchemaCase(
+        "tree-spec-uint64-max", True, {"git": {"filter": "tree:18446744073709551615"}}
+    ),
+    SchemaCase(
+        "blob-limit-string-uint64-max",
         True,
         {"git": {"filter": {"kind": "blob:limit", "limit": "18446744073709551615"}}},
     ),
-    (False, {"git": {"filter": {"kind": "tree", "depth": 2**53}}}),
-    (False, {"git": {"filter": {"kind": "blob:limit", "limit": 2**53}}}),
-    (False, {"git": {"depth": 2**53}}),
-    (False, {"working_copy": {"rev": 2**53}}),
-    (False, {"options": {"depth": 2**53}}),
-    (True, {"working_copy": {}, "rev": "main"}),
-    (True, {"working_copy": {"remote": "origin"}, "options": {"rev": "main"}}),
-    (True, {"working_copy": {"sync": {"dirty": "abort"}}, "rev": "main"}),
-    (False, {"working_copy": {}, "rev": "main", "options": {"rev": None}}),
-    (False, {"working_copy": {}, "rev": None}),
-    (True, {"repo": "https://example.com/r", "git": {}}),
-    (False, {"repo": "host:éx", "git": {}}),
-    (True, {"repo": "host:éx", "vcs": "git", "git": {}}),
-    (True, {"repo": "host:éx", "vcs": "hg", "hg": {}}),
-    (False, {"repo": "host:𐌀x", "git": {}}),
-    (True, {"repo": "host:x𐌀", "git": {}}),
-    (True, {"repo": "junk git+file://x", "git": {}}),
-    (True, {"repo": "hg+https://x/git+file://y", "vcs": "git", "git": {}}),
-    (False, {"repo": "host:é", "git": {}}),
-    (False, {"repo": "hg+https://x/git+file://y", "git": {}}),
-    (False, {"url": ""}),
-    (
+    SchemaCase(
+        "tree-depth-above-safe-int",
+        False,
+        {"git": {"filter": {"kind": "tree", "depth": 2**53}}},
+    ),
+    SchemaCase(
+        "blob-limit-int-above-safe-int",
+        False,
+        {"git": {"filter": {"kind": "blob:limit", "limit": 2**53}}},
+    ),
+    SchemaCase("git-depth-above-safe-int", False, {"git": {"depth": 2**53}}),
+    SchemaCase(
+        "working-copy-rev-above-safe-int",
+        False,
+        {"working_copy": {"rev": 2**53}},
+    ),
+    SchemaCase("legacy-depth-above-safe-int", False, {"options": {"depth": 2**53}}),
+    SchemaCase(
+        "legacy-rev-fills-empty-working-copy", True, {"working_copy": {}, "rev": "main"}
+    ),
+    SchemaCase(
+        "legacy-options-rev-with-remote",
+        True,
+        {"working_copy": {"remote": "origin"}, "options": {"rev": "main"}},
+    ),
+    SchemaCase(
+        "legacy-rev-with-sync-policy",
+        True,
+        {"working_copy": {"sync": {"dirty": "abort"}}, "rev": "main"},
+    ),
+    SchemaCase(
+        "options-null-rev-clears-selector",
+        False,
+        {"working_copy": {}, "rev": "main", "options": {"rev": None}},
+    ),
+    SchemaCase(
+        "top-level-null-rev-empty-target", False, {"working_copy": {}, "rev": None}
+    ),
+    SchemaCase(
+        "plain-https-git-inferred", True, {"repo": "https://example.com/r", "git": {}}
+    ),
+    SchemaCase("scp-unicode-leading-untyped", False, {"repo": "host:éx", "git": {}}),
+    SchemaCase(
+        "scp-unicode-leading-explicit-git",
+        True,
+        {"repo": "host:éx", "vcs": "git", "git": {}},
+    ),
+    SchemaCase(
+        "scp-unicode-leading-explicit-hg",
+        True,
+        {"repo": "host:éx", "vcs": "hg", "hg": {}},
+    ),
+    SchemaCase("scp-astral-leading-untyped", False, {"repo": "host:𐌀x", "git": {}}),
+    SchemaCase("scp-ascii-leading-astral-suffix", True, {"repo": "host:x𐌀", "git": {}}),
+    SchemaCase("substring-git-prefix", True, {"repo": "junk git+file://x", "git": {}}),
+    SchemaCase(
+        "ambiguous-url-explicit-vcs",
+        True,
+        {"repo": "hg+https://x/git+file://y", "vcs": "git", "git": {}},
+    ),
+    SchemaCase("scp-single-unicode-untyped", False, {"repo": "host:é", "git": {}}),
+    SchemaCase(
+        "ambiguous-url-missing-vcs",
+        False,
+        {"repo": "hg+https://x/git+file://y", "git": {}},
+    ),
+    SchemaCase("empty-url", False, {"url": ""}),
+    SchemaCase(
+        "overridden-legacy-depth-wrong-vcs",
         False,
         {"repo": "hg+https://example.com/r", "depth": 2, "options": {"depth": None}},
     ),
-    (False, {"working_copy": {"branch": "main", "remote": "-bad"}}),
-    (False, {"working_copy": {"branch": "main", "remote": "bad\0remote"}}),
-    (True, {"url": "hg+https://example.com/r", "hg": {"pull": True}}),
-    (
+    SchemaCase(
+        "option-like-remote",
+        False,
+        {"working_copy": {"branch": "main", "remote": "-bad"}},
+    ),
+    SchemaCase(
+        "nul-in-remote",
+        False,
+        {"working_copy": {"branch": "main", "remote": "bad\0remote"}},
+    ),
+    SchemaCase(
+        "hg-options-valid",
+        True,
+        {"url": "hg+https://example.com/r", "hg": {"pull": True}},
+    ),
+    SchemaCase(
+        "svn-integral-float-rev",
         True,
         {
             "repo": "svn+https://example.com/r",
@@ -62,8 +138,13 @@ CASES: list[tuple[bool, dict[str, t.Any]]] = [
             "working_copy": {"rev": 2.0},
         },
     ),
-    (True, {"git": {"depth": 2.0, "filter": "blob:none", "tls_verify": False}}),
-    (
+    SchemaCase(
+        "git-integral-float-depth",
+        True,
+        {"git": {"depth": 2.0, "filter": "blob:none", "tls_verify": False}},
+    ),
+    SchemaCase(
+        "combine-nested-list",
         True,
         {
             "git": {
@@ -74,10 +155,13 @@ CASES: list[tuple[bool, dict[str, t.Any]]] = [
             }
         },
     ),
-    (True, {"git": {"filter": "sparse:oid=a+b%25"}}),
-    (True, {"git": {"filter": "tree:0xFG"}}),
-    (True, {"git": {"filter": "auto"}}),
-    (
+    SchemaCase(
+        "sparse-oid-plus-percent", True, {"git": {"filter": "sparse:oid=a+b%25"}}
+    ),
+    SchemaCase("tree-hex-unit-g", True, {"git": {"filter": "tree:0xFG"}}),
+    SchemaCase("filter-auto", True, {"git": {"filter": "auto"}}),
+    SchemaCase(
+        "legacy-options-bundle",
         True,
         {
             "options": {
@@ -88,9 +172,18 @@ CASES: list[tuple[bool, dict[str, t.Any]]] = [
             }
         },
     ),
-    (True, {"git_options": {"depth": 4, "filter": "blob:none"}, "git": {"depth": 2}}),
-    (True, {"metadata": {"labels": ["python", None, True, 2.5], "nested": {}}}),
-    (
+    SchemaCase(
+        "git-options-overridden-by-git",
+        True,
+        {"git_options": {"depth": 4, "filter": "blob:none"}, "git": {"depth": 2}},
+    ),
+    SchemaCase(
+        "json-compatible-metadata",
+        True,
+        {"metadata": {"labels": ["python", None, True, 2.5], "nested": {}}},
+    ),
+    SchemaCase(
+        "remotes-fetch-push-mapping",
         True,
         {
             "remotes": {
@@ -101,7 +194,8 @@ CASES: list[tuple[bool, dict[str, t.Any]]] = [
             }
         },
     ),
-    (
+    SchemaCase(
+        "worktree-with-sync-policy",
         True,
         {
             "worktrees": [
@@ -113,38 +207,102 @@ CASES: list[tuple[bool, dict[str, t.Any]]] = [
             ]
         },
     ),
-    (True, {"shell_command_after": None, "worktrees": None}),
-    (False, {"git": {"deph": 2}}),
-    (False, {"git": {"depth": True}}),
-    (False, {"git": {"depth": 1.5}}),
-    (False, {"git": {"filter": []}}),
-    (False, {"git": {"filter": ["auto"]}}),
-    (False, {"git": {"filter": {"kind": "combine", "filters": ["auto"]}}}),
-    (False, {"git": {"filter": {"kind": "tree", "depth": -1}}}),
-    (False, {"git": {"filter": {"kind": "tree", "depth": 2**64}}}),
-    (False, {"git": {"filter": "tree:18446744073709551616"}}),
-    (False, {"git": {"filter": "combine:blob:none+tree:1"}}),
-    (False, {"git": {"filter": {"kind": "nope"}}}),
-    (False, {"git": {"filter": "blob:none\n"}}),
-    (False, {"options": {"depth": False}, "git": {"depth": 2}}),
-    (False, {"git_options": {"depth": False}, "git": {"depth": 2}}),
-    (False, {"rev": [], "working_copy": {"branch": "main"}}),
-    (False, {"repo": False, "url": "git+https://example.com/r.git"}),
-    (False, {"hg": {}}),
-    (False, {"svn_options": {}}),
-    (False, {"vcs": "svn"}),
-    (False, {"working_copy": {"branch": "main", "tag": "v1"}}),
-    (False, {"working_copy": {"sync": {"dirty": "preserve"}}}),
-    (False, {"working_copy": {"rev": True}}),
-    (False, {"working_copy": {"branch": "-invalid"}}),
-    (False, {"working_copy": {"branch": "main", "sync": {"drift": "guess"}}}),
-    (False, {"worktrees": [{"branch": "main"}]}),
-    (False, {"remotes": {"upstream": {"fetch_url": "https://example.com/up.git"}}}),
-    (False, {"remotes": {"upstream": ""}}),
-    (False, {"remotes": {"upstream": "https://example.com/r\n"}}),
-    (False, {"metadata": []}),
-    (False, {"pin": {"sync": True}}),
-    (False, {"working_coppy": {"branch": "main"}}),
+    SchemaCase(
+        "null-hook-and-worktrees",
+        True,
+        {"shell_command_after": None, "worktrees": None},
+    ),
+    SchemaCase("git-unknown-option", False, {"git": {"deph": 2}}),
+    SchemaCase("git-depth-bool", False, {"git": {"depth": True}}),
+    SchemaCase("git-depth-fractional", False, {"git": {"depth": 1.5}}),
+    SchemaCase("git-filter-empty-list", False, {"git": {"filter": []}}),
+    SchemaCase("git-filter-auto-in-list", False, {"git": {"filter": ["auto"]}}),
+    SchemaCase(
+        "git-filter-auto-in-combine",
+        False,
+        {"git": {"filter": {"kind": "combine", "filters": ["auto"]}}},
+    ),
+    SchemaCase(
+        "git-filter-negative-depth",
+        False,
+        {"git": {"filter": {"kind": "tree", "depth": -1}}},
+    ),
+    SchemaCase(
+        "git-filter-depth-uint64-overflow",
+        False,
+        {"git": {"filter": {"kind": "tree", "depth": 2**64}}},
+    ),
+    SchemaCase(
+        "git-filter-spec-uint64-overflow",
+        False,
+        {"git": {"filter": "tree:18446744073709551616"}},
+    ),
+    SchemaCase(
+        "git-filter-raw-combine-string",
+        False,
+        {"git": {"filter": "combine:blob:none+tree:1"}},
+    ),
+    SchemaCase("git-filter-unknown-kind", False, {"git": {"filter": {"kind": "nope"}}}),
+    SchemaCase("git-filter-newline", False, {"git": {"filter": "blob:none\n"}}),
+    SchemaCase(
+        "overridden-options-depth-bool",
+        False,
+        {"options": {"depth": False}, "git": {"depth": 2}},
+    ),
+    SchemaCase(
+        "overridden-git-options-depth-bool",
+        False,
+        {"git_options": {"depth": False}, "git": {"depth": 2}},
+    ),
+    SchemaCase(
+        "overridden-rev-list",
+        False,
+        {"rev": [], "working_copy": {"branch": "main"}},
+    ),
+    SchemaCase(
+        "overridden-repo-bool",
+        False,
+        {"repo": False, "url": "git+https://example.com/r.git"},
+    ),
+    SchemaCase("mismatched-hg-block-on-git", False, {"hg": {}}),
+    SchemaCase("mismatched-svn-options-on-git", False, {"svn_options": {}}),
+    SchemaCase("mismatched-declared-vcs", False, {"vcs": "svn"}),
+    SchemaCase(
+        "working-copy-multiple-selectors",
+        False,
+        {"working_copy": {"branch": "main", "tag": "v1"}},
+    ),
+    SchemaCase(
+        "working-copy-missing-selector",
+        False,
+        {"working_copy": {"sync": {"dirty": "preserve"}}},
+    ),
+    SchemaCase("working-copy-rev-bool", False, {"working_copy": {"rev": True}}),
+    SchemaCase(
+        "working-copy-option-like-branch",
+        False,
+        {"working_copy": {"branch": "-invalid"}},
+    ),
+    SchemaCase(
+        "working-copy-invalid-drift",
+        False,
+        {"working_copy": {"branch": "main", "sync": {"drift": "guess"}}},
+    ),
+    SchemaCase("worktree-missing-dir", False, {"worktrees": [{"branch": "main"}]}),
+    SchemaCase(
+        "remote-missing-push-url",
+        False,
+        {"remotes": {"upstream": {"fetch_url": "https://example.com/up.git"}}},
+    ),
+    SchemaCase("remote-empty-url", False, {"remotes": {"upstream": ""}}),
+    SchemaCase(
+        "remote-newline-url",
+        False,
+        {"remotes": {"upstream": "https://example.com/r\n"}},
+    ),
+    SchemaCase("metadata-non-mapping", False, {"metadata": []}),
+    SchemaCase("pin-unknown-operation", False, {"pin": {"sync": True}}),
+    SchemaCase("unknown-entry-key", False, {"working_coppy": {"branch": "main"}}),
 ]
 
 
@@ -156,14 +314,12 @@ def validator() -> jsonschema.Draft202012Validator:
     return jsonschema.Draft202012Validator(schema)
 
 
-@pytest.mark.parametrize(("expected", "fields"), CASES)
-def test_schema_and_loader_agree(
+def _assert_schema_and_loader_agree(
     expected: bool,
     fields: dict[str, t.Any],
     tmp_path: pathlib.Path,
     validator: jsonschema.Draft202012Validator,
 ) -> None:
-    """Both validators see the original document without custom validators."""
     document = {"./": {"project": {"repo": "git+https://example.com/r.git", **fields}}}
     path = tmp_path / "config.yaml"
     save_config_yaml(path, document)
@@ -175,6 +331,21 @@ def test_schema_and_loader_agree(
         loaded = True
     assert loaded is expected
     assert validator.is_valid(document) is expected
+
+
+@pytest.mark.parametrize(
+    ("expected", "fields"),
+    [(case.expected, case.fields) for case in CASES],
+    ids=[case.test_id for case in CASES],
+)
+def test_schema_and_loader_agree(
+    expected: bool,
+    fields: dict[str, t.Any],
+    tmp_path: pathlib.Path,
+    validator: jsonschema.Draft202012Validator,
+) -> None:
+    """Both validators see the original document without custom validators."""
+    _assert_schema_and_loader_agree(expected, fields, tmp_path, validator)
 
 
 @pytest.mark.skipif(
@@ -307,7 +478,7 @@ def test_schema_filter_depth_matches_loader(
         filter_value = {"kind": "combine", "filters": [filter_value]}
     if outer_list:
         filter_value = [filter_value]
-    test_schema_and_loader_agree(
+    _assert_schema_and_loader_agree(
         depth <= 32, {"git": {"filter": filter_value}}, tmp_path, validator
     )
 
@@ -350,4 +521,4 @@ def test_schema_numeric_filter_boundaries(
 ) -> None:
     """Every native uint64 base/unit boundary agrees before any normalization."""
     for expected, fields in numeric_filter_cases():
-        test_schema_and_loader_agree(expected, fields, tmp_path, validator)
+        _assert_schema_and_loader_agree(expected, fields, tmp_path, validator)

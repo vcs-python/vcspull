@@ -116,6 +116,8 @@ testing = [
   "pytest-rerunfailures",
   "pytest-mock",
   "pytest-watcher",
+  "pydantic>=2.13.5",
+  "jsonschema>=4.26.0",
 ]
 coverage =[
   "codecov",
@@ -131,12 +133,14 @@ typings = [
   "types-Pygments",
   "types-requests",
   "types-PyYAML",
-  "types-colorama"
+  "types-colorama",
+  "types-jsonschema>=4.26.0.20260518",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
 
 [tool.uv.exclude-newer-package]
 # vcspull's release cadence is tightly coupled to libvcs -- a libvcs

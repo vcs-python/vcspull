@@ -243,7 +243,19 @@ def validate_working_copy(
     location: str = "working_copy",
     worktree: bool = False,
 ) -> None:
-    """Require one target and validate its drift/dirty policy without VCS I/O."""
+    """Require one target and validate its drift/dirty policy without VCS I/O.
+
+    Raises
+    ------
+    vcspull.exc.VCSPullException
+        If ``value`` is not a mapping, omits or duplicates target selectors,
+        uses option-like refs or remotes, or sets an unsupported policy.
+
+    Examples
+    --------
+    >>> validate_working_copy({"branch": "main", "sync": {"dirty": "preserve"}})
+    >>> validate_working_copy({"dir": "../wt", "tag": "v1.0"}, worktree=True)
+    """
 
     def fail(key: str, message: str) -> t.NoReturn:
         prefix = f"{location}.{key}" if key else location
@@ -314,7 +326,21 @@ def validate_working_copy(
 
 
 def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
-    """Validate canonical repository fields before any checkout is constructed."""
+    """Validate canonical repository fields before any checkout is constructed.
+
+    Raises
+    ------
+    vcspull.exc.VCSPullException
+        If ``value`` contains unknown keys, a missing or invalid URL, a backend
+        mismatch, or malformed target, option, remote, pin, or metadata fields.
+
+    Examples
+    --------
+    >>> validate_repo_entry(
+    ...     {"repo": "git+https://example.com/r.git", "git": {"depth": 1}},
+    ...     location="entry",
+    ... )
+    """
 
     def fail(key: str, message: str) -> t.NoReturn:
         msg = f"{location}.{key}: {message}"
@@ -454,7 +480,15 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
 
 
 def is_valid_config(config: dict[str, t.Any]) -> t.TypeGuard[RawConfigDict]:
-    """Return true and upcast if vcspull configuration file is valid."""
+    """Return true and upcast if vcspull configuration file is valid.
+
+    Examples
+    --------
+    >>> is_valid_config({"~/code/": {"flask": "git+https://example.com/flask.git"}})
+    True
+    >>> is_valid_config({"~/code/": {"flask": {}}})
+    False
+    """
     if not isinstance(config, dict):
         return False
 

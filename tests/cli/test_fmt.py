@@ -657,6 +657,9 @@ def test_fmt_rejects_invalid_options_before_writing(
         config, {"./": {"repo": {"repo": _FMT_SSH, "options": {"deph": 4}}}}
     )
     before = config.read_bytes()
-    format_config_file(str(config), write=True)
+    assert format_config_file(str(config), write=True) == 1
+    with pytest.raises(SystemExit) as exc_info:
+        cli(["fmt", "--file", str(config), "--write"])
+    assert exc_info.value.code == 1
     assert config.read_bytes() == before
     assert any("options.deph" in record.getMessage() for record in caplog.records)

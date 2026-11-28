@@ -378,9 +378,9 @@ Repositories protected by a pin are **exempt** from both URL updates and
 pruning. The following configurations all prevent `--sync` from modifying
 an entry:
 
-- `options.pin: true` — blocks all operations
-- `options.pin.import: true` — blocks import only
-- `options.allow_overwrite: false` — shorthand for `pin: {import: true}`
+- `pin: true` — blocks all operations
+- `pin.import: true` — blocks import only
+- `allow_overwrite: false` — shorthand for `pin: {import: true}`
 
 Pinned repositories are skipped with an informational message showing the
 `pin_reason` (if set):
@@ -406,10 +406,9 @@ For example, this entry cannot be updated or pruned regardless of `--sync`:
 ~/code/:
   internal-fork:
     repo: "git+ssh://git@corp.example.com/team/internal-fork.git"
-    options:
-      pin:
-        import: true
-      pin_reason: "pinned to company mirror — update manually"
+    pin:
+      import: true
+    pin_reason: "pinned to company mirror — update manually"
 ```
 
 See {ref}`config-pin` for full pin configuration.

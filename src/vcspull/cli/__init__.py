@@ -598,12 +598,14 @@ def cli(_args: list[str] | None = None) -> None:
             depth=getattr(args, "depth", None),
         )
     elif args.subparser_name == "fmt":
-        format_config_file(
+        result = format_config_file(
             args.config,
             args.write,
             args.all,
             merge_roots=args.merge_roots,
         )
+        if result:
+            raise SystemExit(result)
     elif args.subparser_name == "migrate":
         result = migrate_config_file(
             args.config,

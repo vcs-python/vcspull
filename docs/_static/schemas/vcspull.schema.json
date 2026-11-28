@@ -252,13 +252,13 @@
       "description": "Serialized repository entry; either ``repo`` or ``url`` is required.\n\n``url`` takes precedence when both are present. Backend blocks match the\ninferred or declared VCS. Legacy keys remain available for migration.",
       "properties": {
         "repo": {
-          "description": "Repository URL; `url` wins when both aliases are supplied.",
+          "description": "Repository URL; ``url`` wins when both aliases are supplied.",
           "type": "string",
           "pattern": "^[^\\u0000]*(?![\\s\\S])",
           "minLength": 1
         },
         "url": {
-          "description": "Alternate repository URL, taking precedence over `repo`.",
+          "description": "Alternate repository URL, taking precedence over ``repo``.",
           "type": "string",
           "pattern": "^[^\\u0000]*(?![\\s\\S])",
           "minLength": 1

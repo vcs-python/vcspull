@@ -236,9 +236,8 @@ Repositories whose configuration includes a {ref}`pin <config-pin>` on the
 ~/code/:
   internal-fork:
     repo: "git+git@github.com:myorg/internal-fork.git"
-    options:
-      pin: true
-      pin_reason: "pinned to company fork — update manually"
+    pin: true
+    pin_reason: "pinned to company fork — update manually"
 ```
 
 Attempting to add a repo that matches an existing pinned entry previews it as
@@ -257,7 +256,7 @@ Repository 'internal-fork' is pinned (pinned to company fork — update manually
 The pin is checked when the entry is written, not when the preview is built, so
 confirming still reaches the warning rather than skipping the prompt.
 
-Both `options.pin: true` (global) and `options.pin.add: true` (per-operation)
+Both `pin: true` (global) and `pin.add: true` (per-operation)
 block the `add` command. The `pin_reason` (if set) is included in the warning.
 See {ref}`config-pin` for full pin configuration.
 
