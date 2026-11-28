@@ -104,6 +104,29 @@ Minimum `libvcs>=0.47.0,<0.48.0` (was `>=0.46.0,<0.47.0`).
 
 ### What's new
 
+#### Apply checkout policy to linked worktrees (#578)
+
+{ref}`cli-worktree-sync` and {ref}`cli-sync` with `--include-worktrees`
+resolve typed targets, honor drift and dirty policy, and retain native
+recovery results. Existing tag and commit checkouts move when their target
+changes. Parent Git options, selected remotes, and explicit detachment apply
+to worktree planning and updates. Missing worktrees fetch and create under the
+same native ownership lock; requested lock failures retain the completed
+creation result.
+
+Configured discard requires `--yes`; included worktree policies are checked
+before the main checkout changes. JSON and NDJSON retain exact recovery
+locations after restoration or conflict, and human output shows recovery
+identity. Read-only worktree planning and `--dry-run` previews never fetch and
+exit cleanly when remote targets have not been fetched yet; live `worktree sync`
+exits `1` when any worktree is blocked or errors.
+
+`worktree sync` and `sync --include-worktrees` stop owned native processes on
+timeout or Ctrl-C and report retained recovery tokens. Each linked checkout
+has a separate deadline; standalone `worktree sync` accepts `--timeout`.
+Interrupted metadata remains unknown, and a timeout skips remaining worktrees
+for that repository.
+
 #### Preserve Mercurial fetch and push remotes during sync (#590)
 
 Mercurial remotes reach native sync with separate fetch and push URLs, both
