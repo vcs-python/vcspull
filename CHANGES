@@ -45,6 +45,14 @@ _Notes on upcoming releases will be added here_
 Python 3.10 reached end-of-life in October 2026. vcspull now requires Python
 3.11 or newer.
 
+### Fixes
+
+#### Separate workspace and repository names in legacy-key warnings (#588)
+
+Configuration load warnings quote and separate the workspace root and
+repository name (`'~/code' -> 'flask'`) so workspace labels written without a
+trailing slash remain distinct.
+
 ## vcspull v1.68.0 (2026-10-24)
 
 vcspull v1.68.0 adds Python 3.15 support. PyPI lists Python 3.15 among the

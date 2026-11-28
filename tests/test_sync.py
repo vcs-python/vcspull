@@ -83,7 +83,7 @@ def write_config_remote(
     return write_config(
         config_path=config_path,
         content=config_tpl.format(
-            tmp_path=str(tmp_path.parent),
+            tmp_path=str(tmp_path),
             path=path,
             CLONE_NAME=clone_name,
         ),
@@ -137,7 +137,7 @@ CONFIG_VARIATION_FIXTURES: list[ConfigVariationTest] = [
             {CLONE_NAME}:
                 repo: git+file://{path}
                 remotes:
-                  git_scheme_repo: git@codeberg.org:tmux-python/tmuxp.git
+                  git_scheme_repo: file://{path}
         """,
         remote_list=["git_scheme_repo"],
     ),
@@ -148,7 +148,7 @@ CONFIG_VARIATION_FIXTURES: list[ConfigVariationTest] = [
             {CLONE_NAME}:
                 repo: git+file://{path}
                 remotes:
-                  git_scheme_repo: git@github.com:tony/vcspull.git
+                  git_scheme_repo: "{path}"
         """,
         remote_list=["git_scheme_repo"],
     ),
@@ -666,6 +666,25 @@ def test_load_configs_warns_on_legacy_options(
     assert "vcspull migrate" in record.getMessage()
     assert record.vcspull_config_path == str(config_file)
     assert record.vcspull_legacy_count == affected_count
+
+
+def test_load_configs_legacy_warning_separates_names(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Separate workspace and repository names in legacy-option warnings."""
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(config_file, {"~/code": {"flask": {"repo": _REPO, "rev": "v1"}}})
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        load_configs([config_file], warn_legacy_options=True)
+
+    legacy_records = [
+        record for record in caplog.records if hasattr(record, "vcspull_legacy_count")
+    ]
+    assert len(legacy_records) == 1
+    assert legacy_records[0].vcspull_legacy_count == 1
+    assert "Affected: '~/code' -> 'flask'" in legacy_records[0].getMessage()
 
 
 class BranchErrorDetectionFixture(t.NamedTuple):
