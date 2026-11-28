@@ -250,6 +250,9 @@ Each event emitted during the run includes:
 - `detail`: Short explanation of the action, when available
 - `branch`, `ahead`, `behind`, `dirty`: Working-tree state for existing
   checkouts
+- `update_state`, `preservation_state`, `recovery`, `conflicts`, `errors`,
+  `retained_recoveries`: Native synchronization and recovery fields on live
+  `reason: "sync"` events
 
 Use `--json` without `--dry-run` to capture actual sync executions—successful
 and failed repositories are emitted with their final state.

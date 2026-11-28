@@ -11,9 +11,8 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 import typing as t
-from dataclasses import dataclass
-from time import perf_counter
 
 from libvcs import exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
@@ -34,7 +33,7 @@ DEFAULT_STATUS_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
-@dataclass
+@dataclasses.dataclass
 class StatusCheckConfig:
     """Configuration options for status checking.
 
@@ -455,7 +454,7 @@ def status_repos(
             progress_enabled,
         )
 
-        start_time = perf_counter()
+        start_time = time.perf_counter()
         status_results = asyncio.run(
             _check_repos_status_async(
                 found_repos,
@@ -463,7 +462,7 @@ def status_repos(
                 progress=progress_printer if progress_enabled else None,
             ),
         )
-        duration_ms = int((perf_counter() - start_time) * 1000)
+        duration_ms = int((time.perf_counter() - start_time) * 1000)
 
         if progress_enabled:
             progress_printer.finish()

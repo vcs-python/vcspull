@@ -2,34 +2,45 @@
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import datetime
 import typing as t
-from collections.abc import Callable, Mapping
 
-from libvcs import BaseSync, SyncPolicy, SyncResult, SyncTarget
+from libvcs import BaseSync, RecoveryToken, SyncPolicy, SyncResult, SyncTarget
 from libvcs._internal.shortcuts import create_project
 from libvcs._internal.types import VCSLiteral
 from libvcs.sync.git import GitOptions, GitRemote
 from libvcs.sync.hg import HgOptions
 from libvcs.sync.svn import SvnOptions
 
+from vcspull import exc
+from vcspull._internal.private_path import PrivatePath
 from vcspull.validator import validate_working_copy
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class SyncExecution:
-    """Keep the backend instance and its complete synchronization result."""
+    """Keep the backend instance and its complete synchronization result.
+
+    Attributes
+    ----------
+    project : BaseSync
+        Constructed libvcs synchronization backend for the repository.
+    result : SyncResult
+        Completed synchronization outcome, including recovery metadata.
+    """
 
     project: BaseSync
     result: SyncResult
 
 
 def create_sync_project(
-    repo: Mapping[str, t.Any],
+    repo: collections.abc.Mapping[str, t.Any],
     *,
     vcs: VCSLiteral,
-    progress_callback: Callable[[str, datetime.datetime], None] | None = None,
+    progress_callback: collections.abc.Callable[[str, datetime.datetime], None]
+    | None = None,
 ) -> BaseSync:
     """Construct a typed backend without accessing or changing its checkout."""
     options_type = {"git": GitOptions, "hg": HgOptions, "svn": SvnOptions}[vcs]
@@ -52,7 +63,7 @@ def create_sync_project(
 
 
 def checkout_settings(
-    config: Mapping[str, t.Any] | None, *, worktree: bool = False
+    config: collections.abc.Mapping[str, t.Any] | None, *, worktree: bool = False
 ) -> tuple[SyncTarget | None, SyncPolicy]:
     """Translate a validated checkout without collapsing its selector kind.
 
@@ -91,3 +102,52 @@ def sync_result_data(result: SyncResult) -> dict[str, t.Any]:
             {"step": error.step, "message": error.message} for error in result.errors
         ],
     }
+
+
+def format_recovery_lines(
+    primary: SyncResult | None,
+    retained: collections.abc.Sequence[SyncResult] = (),
+) -> list[str]:
+    """Render deduplicated recovery, conflict, and inspection lines.
+
+    >>> token = RecoveryToken("tok-1", "git", "/tmp/store/tok-1")
+    >>> res = SyncResult(
+    ...     recovery=token,
+    ...     update_state="completed",
+    ...     preservation_state="restored",
+    ... )
+    >>> format_recovery_lines(res)
+    ['Update: completed; local changes: restored', 'Recovery retained (git): tok-1 ...']
+    """
+    lines: list[str] = []
+    if primary is not None:
+        lines.extend(
+            f"Recovery inspection: {error.message}"
+            for error in primary.errors
+            if error.step == "recovery-inspection"
+        )
+    seen: set[RecoveryToken] = set()
+    for result in (primary, *retained):
+        if result is None or result.recovery is None or result.recovery in seen:
+            continue
+        token = result.recovery
+        seen.add(token)
+        lines.append(
+            f"Update: {result.update_state}; local changes: {result.preservation_state}"
+        )
+        lines.extend(
+            f"Conflict: {conflict.path} ({conflict.reason})"
+            for conflict in result.conflicts
+        )
+        lines.append(
+            f"Recovery retained ({token.backend}): {token.id} "
+            f"at {PrivatePath(token.location)}"
+        )
+    return lines
+
+
+def require_discard_authorization(policy: SyncPolicy, *, allow_discard: bool) -> None:
+    """Require explicit invocation consent before constructing a discard backend."""
+    if policy.dirty == "discard" and not allow_discard:
+        message = "dirty: discard requires --yes before synchronization"
+        raise exc.VCSPullException(message)

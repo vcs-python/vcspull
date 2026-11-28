@@ -10,6 +10,8 @@ If you need an internal API stabilized please [file an issue](https://github.com
 
 ```{toctree}
 config_reader
+sync
+sync_process
 worktree_sync
 private_path
 ```

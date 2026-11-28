@@ -694,3 +694,40 @@ def test_resolve_panel_lines_ignores_bogus_env_value(
 
     monkeypatch.setenv("VCSPULL_PROGRESS_LINES", "many")
     assert _resolve_panel_lines(None) == 3
+
+
+def test_watchdog_does_not_pollute_child_pythonpath(
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Worker bootstrap does not leak PYTHONPATH into native VCS child processes."""
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    git_repo.run(["tag", "v1"])
+    git_repo.run(["commit", "--allow-empty", "-m", "advance"])
+    probe = tmp_path / "hook-pythonpath.txt"
+    hook = git_repo.path / ".git" / "hooks" / "post-checkout"
+    hook.write_text(
+        f'#!/bin/sh\nprintf "%s" "${{PYTHONPATH:-<unset>}}" > "{probe}"\n',
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+
+    outcome = _sync_repo_with_watchdog(
+        t.cast(
+            "t.Any",
+            {
+                "name": "ok",
+                "vcs": "git",
+                "path": git_repo.path,
+                "url": git_repo.url,
+                "working_copy": {"tag": "v1"},
+            },
+        ),
+        progress_callback=_noop_progress,
+        timeout=5,
+        is_human=False,
+    )
+
+    assert outcome.status == "synced", (outcome.error, outcome.captured_output)
+    assert probe.read_text(encoding="utf-8") == "<unset>"

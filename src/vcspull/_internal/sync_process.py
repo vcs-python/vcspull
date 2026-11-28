@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import collections.abc
 import contextlib
 import dataclasses
 import datetime
@@ -16,7 +17,6 @@ import subprocess
 import sys
 import time
 import typing as t
-from collections.abc import Callable, Mapping
 
 from libvcs import RecoveryToken, SyncConflict, SyncResult
 from libvcs.sync.git import GitRemote
@@ -25,9 +25,25 @@ from libvcs.sync.hg import HgRemote
 from vcspull._internal.sync import sync_result_data
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True)
 class SyncOutcome:
-    """Keep completed results separate from forced termination and inspection."""
+    """Keep completed results separate from forced termination and inspection.
+
+    Attributes
+    ----------
+    status : {"synced", "failed", "timed_out"}
+        Terminal watchdog classification for the worker run.
+    captured_output : str | None
+        Buffered worker stdout/stderr when running in machine-readable mode.
+    error : BaseException | None
+        Synthesized failure exception when ``status == "failed"``.
+    duration : float
+        Elapsed wall-clock seconds spent in the worker run.
+    result : SyncResult | None
+        Deserialized synchronization result from the worker, if reported.
+    retained_recoveries : tuple[SyncResult, ...]
+        Retained recovery records discovered by post-failure inspection.
+    """
 
     status: t.Literal["synced", "failed", "timed_out"]
     captured_output: str | None = None
@@ -45,7 +61,7 @@ class SyncInterrupted(KeyboardInterrupt):
         super().__init__()
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True)
 class _Exchange:
     terminal: dict[str, t.Any] | None
     output: str
@@ -85,7 +101,11 @@ def _worker_command(control_fd: int) -> list[str]:
         sys.executable,
         "-u",
         "-c",
-        "from vcspull._internal.sync_process import _main; _main()",
+        (
+            "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+            "from vcspull._internal.sync_process import _main; _main()"
+        ),
+        str(pathlib.Path(__file__).resolve().parents[2]),
         str(control_fd),
     ]
 
@@ -122,7 +142,7 @@ def _exchange(
     request: dict[str, t.Any],
     *,
     timeout: float,
-    progress_callback: Callable[[str, datetime.datetime], None],
+    progress_callback: collections.abc.Callable[[str, datetime.datetime], None],
     is_human: bool,
 ) -> _Exchange:
     payload = memoryview(json.dumps(request, default=_json_default).encode())
@@ -135,17 +155,6 @@ def _exchange(
     interrupted = False
     protocol_error: str | None = None
     deadline = time.monotonic() + timeout
-    environment = {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join(
-            part
-            for part in (
-                str(pathlib.Path(__file__).resolve().parents[2]),
-                os.environ.get("PYTHONPATH", ""),
-            )
-            if part
-        ),
-    }
     try:
         process = subprocess.Popen(
             _worker_command(write_fd),
@@ -154,7 +163,6 @@ def _exchange(
             stderr=subprocess.PIPE,
             start_new_session=True,
             pass_fds=(write_fd,),
-            env=environment,
         )
     except BaseException:
         os.close(read_fd)
@@ -301,9 +309,9 @@ def _exchange(
 
 
 def run_sync_process(
-    repo: Mapping[str, t.Any],
+    repo: collections.abc.Mapping[str, t.Any],
     *,
-    progress_callback: Callable[[str, datetime.datetime], None],
+    progress_callback: collections.abc.Callable[[str, datetime.datetime], None],
     timeout: float,
     is_human: bool,
     yes: bool = False,

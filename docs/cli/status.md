@@ -120,6 +120,13 @@ Output format:
     "workspace_root": "~/study/ai/",
     "exists": false,
     "is_git": false,
+    "vcs": null,
+    "position": null,
+    "target_position": null,
+    "configured_target": false,
+    "policy": null,
+    "drifted": null,
+    "errors": [],
     "clean": null,
     "branch": null,
     "ahead": null,
@@ -132,6 +139,27 @@ Output format:
     "workspace_root": "~/code/",
     "exists": true,
     "is_git": true,
+    "vcs": "git",
+    "position": {
+      "revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
+      "ref_name": "main",
+      "ref_kind": "branch",
+      "follows": true,
+      "mixed": false,
+      "switched": false
+    },
+    "target_position": {
+      "revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
+      "ref_name": "main",
+      "ref_kind": "branch",
+      "follows": true,
+      "mixed": false,
+      "switched": false
+    },
+    "configured_target": false,
+    "policy": {"drift": "follow", "dirty": "abort"},
+    "drifted": false,
+    "errors": [],
     "clean": true,
     "branch": null,
     "ahead": null,
@@ -155,8 +183,14 @@ Each status entry includes:
 - `path`: Full filesystem path
 - `workspace_root`: Configuration section this repo belongs to
 - `exists`: Whether the directory exists
-- `is_git`: Whether it's a Git repository
-- `clean`: Git working tree status (`null` if not a git repo or missing)
+- `is_git`: Whether the checkout is a Git repository
+- `vcs`: Detected checkout backend (`"git"`, `"hg"`, `"svn"`, or `null`)
+- `position`, `target_position`: Current and resolved checkout position objects (`null` when missing or unavailable)
+- `configured_target`: Whether `working_copy` is explicitly configured
+- `policy`: Effective `drift` and `dirty` policy (`null` when missing)
+- `drifted`: Whether `position` differs from `target_position` (`null` when unknown)
+- `errors`: List of `{"step", "message"}` status or target-resolution diagnostics
+- `clean`: Working tree cleanliness (`null` if missing or unavailable)
 - `branch`: Current branch (populated only with `--detailed`, otherwise `null`)
 - `ahead`, `behind`: Divergence counts relative to the upstream branch
   (populated only with `--detailed`, otherwise `null`)

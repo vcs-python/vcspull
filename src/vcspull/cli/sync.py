@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections.abc
+import copy
+import dataclasses
+import datetime
 import logging
 import os
 import pathlib
@@ -12,14 +16,10 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 import typing as t
-from collections.abc import Callable
-from copy import deepcopy
-from dataclasses import dataclass
-from datetime import datetime
-from time import perf_counter
 
-from libvcs import RecoveryToken, SyncResult
+from libvcs import SyncResult
 from libvcs._internal.types import VCSLiteral
 
 from vcspull import exc
@@ -28,6 +28,8 @@ from vcspull._internal.sync import (
     SyncExecution,
     checkout_settings,
     create_sync_project,
+    format_recovery_lines,
+    require_discard_authorization,
     sync_result_data,
 )
 from vcspull._internal.sync_process import (
@@ -68,7 +70,7 @@ from .status import check_repo_status
 
 log = logging.getLogger(__name__)
 
-ProgressCallback = Callable[[str, datetime], None]
+ProgressCallback = collections.abc.Callable[[str, datetime.datetime], None]
 
 
 PLAN_SYMBOLS: dict[PlanAction, str] = {
@@ -95,7 +97,7 @@ DEFAULT_PLAN_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
-@dataclass
+@dataclasses.dataclass
 class SyncPlanConfig:
     """Configuration options for building sync plans.
 
@@ -768,7 +770,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
     return parser
 
 
-@dataclass
+@dataclasses.dataclass
 class _TimedOutRepo:
     """Metadata about a repository that exceeded its per-repo timeout."""
 
@@ -1016,7 +1018,7 @@ class _IndicatorStreamProxy:
 
 def _install_indicator_log_diverter(
     indicator: SyncStatusIndicator,
-) -> Callable[[], None]:
+) -> collections.abc.Callable[[], None]:
     """Rebind the ``libvcs`` / ``vcspull`` stream handlers through ``indicator``.
 
     Returns a callable that restores the original streams. Only touches
@@ -1548,7 +1550,7 @@ def _sync_impl(
     if dry_run:
         progress_enabled = formatter.mode == OutputMode.HUMAN and sys.stdout.isatty()
         progress_printer = PlanProgressPrinter(total_repos, colors, progress_enabled)
-        start_time = perf_counter()
+        start_time = time.perf_counter()
         plan_result = asyncio.run(
             _build_plan_result_async(
                 found_repos,
@@ -1556,7 +1558,7 @@ def _sync_impl(
                 progress=progress_printer if progress_enabled else None,
             ),
         )
-        plan_result.summary.duration_ms = int((perf_counter() - start_time) * 1000)
+        plan_result.summary.duration_ms = int((time.perf_counter() - start_time) * 1000)
         if progress_enabled:
             progress_printer.finish()
         _emit_plan_output(
@@ -1657,7 +1659,7 @@ def _sync_impl(
         # collapses on ``stop_repo``. With panel_lines=0 the indicator
         # falls back to plain ``write()`` semantics (no panel, no
         # collapse).
-        def _indicator_progress(output: str, timestamp: datetime) -> None:
+        def _indicator_progress(output: str, timestamp: datetime.datetime) -> None:
             indicator.add_output_line(output)
 
         progress_callback = _indicator_progress
@@ -1665,13 +1667,13 @@ def _sync_impl(
         progress_callback = progress_cb
     else:
 
-        def silent_progress(output: str, timestamp: datetime) -> None:
+        def silent_progress(output: str, timestamp: datetime.datetime) -> None:
             """Suppress progress for machine-readable output."""
             return
 
         progress_callback = silent_progress
 
-    restore_log_streams: Callable[[], None] | None = None
+    restore_log_streams: collections.abc.Callable[[], None] | None = None
     if indicator.enabled:
         restore_log_streams = _install_indicator_log_diverter(indicator)
 
@@ -2002,32 +2004,14 @@ def _run_sync_loop(
 
 def _emit_recoveries(formatter: OutputFormatter, outcome: _SyncOutcome) -> None:
     """Report each known token once, even when interruption inspection fails."""
-    results = list(outcome.retained_recoveries)
-    if outcome.result is not None:
-        results.insert(0, outcome.result)
-        for error in outcome.result.errors:
-            if error.step == "recovery-inspection":
-                formatter.emit_text(f"Recovery inspection: {error.message}")
-    seen: set[RecoveryToken] = set()
-    for result in results:
-        if result.recovery is not None and result.recovery not in seen:
-            seen.add(result.recovery)
-            _emit_recovery_note(formatter, result)
+    for line in format_recovery_lines(outcome.result, outcome.retained_recoveries):
+        formatter.emit_text(line)
 
 
 def _emit_recovery_note(formatter: OutputFormatter, result: SyncResult | None) -> None:
     """Show retained material after a sync succeeds or fails."""
-    if result is not None and result.recovery is not None:
-        token = result.recovery
-        formatter.emit_text(
-            f"Update: {result.update_state}; local changes: {result.preservation_state}"
-        )
-        for conflict in result.conflicts:
-            formatter.emit_text(f"Conflict: {conflict.path} ({conflict.reason})")
-        formatter.emit_text(
-            f"Recovery retained ({token.backend}): {token.id} "
-            f"at {PrivatePath(token.location)}"
-        )
+    for line in format_recovery_lines(result):
+        formatter.emit_text(line)
 
 
 def _emit_summary(
@@ -2078,7 +2062,7 @@ def _emit_summary(
         formatter.emit_text("".join(parts))
 
 
-def progress_cb(output: str, timestamp: datetime) -> None:
+def progress_cb(output: str, timestamp: datetime.datetime) -> None:
     """CLI Progress callback for command."""
     sys.stdout.write(output)
     sys.stdout.flush()
@@ -2106,7 +2090,17 @@ class CouldNotGuessVCSFromURL(exc.VCSPullException):
 
 
 class SyncFailedError(exc.VCSPullException):
-    """Retain native outcomes and recovery identity when synchronization fails."""
+    """Retain native outcomes and recovery identity when synchronization fails.
+
+    Attributes
+    ----------
+    repo_name : str
+        Configured display name or fallback URL of the failed repository.
+    result : SyncResult
+        Structured synchronization outcome, including recovery metadata.
+    errors : str
+        Semicolon-delimited ``step: message`` summary of recorded errors.
+    """
 
     def __init__(self, repo_name: str, result: SyncResult) -> None:
         self.repo_name = repo_name
@@ -2127,11 +2121,9 @@ def update_repo(
     yes: bool = False,
 ) -> SyncExecution:
     """Synchronize a single repository."""
-    _, repo_dict = migrate_repo_entry(deepcopy(repo_dict))
+    _, repo_dict = migrate_repo_entry(copy.deepcopy(repo_dict))
     target, policy = checkout_settings(repo_dict.get("working_copy"))
-    if policy.dirty == "discard" and not yes:
-        msg = "dirty: discard requires --yes before synchronization"
-        raise exc.VCSPullException(msg)
+    require_discard_authorization(policy, allow_discard=yes)
     url = repo_dict.get("url", repo_dict.get("pip_url"))
     vcs = repo_dict.get("vcs") or guess_vcs(url=url)
     if vcs is None:
