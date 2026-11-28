@@ -45,6 +45,24 @@ _Notes on upcoming releases will be added here_
 Python 3.10 reached end-of-life in October 2026. vcspull now requires Python
 3.11 or newer.
 
+#### Sync aborts on dirty checkouts by default and returns SyncExecution (#590)
+
+{ref}`cli-sync` now defaults to `dirty: abort` and refuses updates when local
+changes are present unless `sync.dirty` is set to `preserve` or `discard` (with
+`--yes` passed on each discard invocation). Bounded CLI synchronization requires
+POSIX process groups. In Python, {func}`vcspull.cli.sync.update_repo` now
+returns {class}`~vcspull.cli.sync.SyncExecution` instead of `BaseSync`.
+
+```python
+# Before
+project = update_repo(repo_dict)
+
+# After
+execution = update_repo(repo_dict, yes=False)
+project = execution.project
+result = execution.result
+```
+
 #### Configuration loading validates repository entries strictly (#589)
 
 Configuration loading now rejects unknown repository, target, policy, or backend
@@ -85,6 +103,36 @@ Run {ref}`cli-migrate` with `--write` to rewrite legacy `options` and
 Minimum `libvcs>=0.47.0,<0.48.0` (was `>=0.46.0,<0.47.0`).
 
 ### What's new
+
+#### Preserve Mercurial fetch and push remotes during sync (#590)
+
+Mercurial remotes reach native sync with separate fetch and push URLs, both
+through direct calls and the CLI worker. `working_copy.remote` selects the
+pull source without changing the configured push destination.
+
+#### Sync stops owned processes on timeout and interruption (#590)
+
+CLI sync uses a separate process for each repository and streams progress
+without changing the parent's output streams or leaking `PYTHONPATH` into native
+VCS descendants. Timeout and Ctrl-C stop the worker and native process group
+before further work. Interrupted results retain unknown state and report
+discovered recovery tokens in human and machine output.
+
+#### Apply main checkout policy and retain recovery details (#590)
+
+Sync forwards the configured selector kind, remote, and drift/dirty policy
+to libvcs. Git preservation retains a recovery token after restoration or
+conflict. Human output shows retained material; JSON and NDJSON preserve its
+exact identity and operation outcomes. Configured discard requires `--yes`
+before repository access. See {ref}`cli-sync` and {ref}`migration`.
+
+#### Report resolved checkout targets in status (#590)
+
+Status reports the native position, resolved target, configured policy, and
+whether their revisions differ. Aliases at one revision match; unavailable
+metadata remains unknown with an error. Status never fetches, including Git's
+implicit acquisition of missing partial-clone objects. Backend mismatches fail
+inspection instead of reporting a different VCS as healthy. See {ref}`cli-status`.
 
 #### Configure partial clones and typed backend options (#589)
 

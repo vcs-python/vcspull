@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
+import collections.abc
+import copy
+import dataclasses
+import datetime
 import logging
 import os
 import pathlib
@@ -13,23 +16,27 @@ import shlex
 import signal
 import subprocess
 import sys
-import threading
+import time
 import typing as t
-from collections.abc import Callable
-from copy import deepcopy
-from dataclasses import dataclass
-from datetime import datetime
-from io import StringIO
-from time import monotonic, perf_counter
 
-from libvcs._internal.shortcuts import create_project
+from libvcs import SyncResult
 from libvcs._internal.types import VCSLiteral
-from libvcs.sync.git import GitOptions, GitSync
-from libvcs.sync.hg import HgOptions, HgSync
-from libvcs.sync.svn import SvnOptions, SvnSync
 
 from vcspull import exc
 from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.sync import (
+    SyncExecution,
+    checkout_settings,
+    create_sync_project,
+    format_recovery_lines,
+    require_discard_authorization,
+    sync_result_data,
+)
+from vcspull._internal.sync_process import (
+    SyncInterrupted,
+    SyncOutcome as _SyncOutcome,
+    run_sync_process,
+)
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
     plan_worktree_sync,
@@ -63,7 +70,7 @@ from .status import check_repo_status
 
 log = logging.getLogger(__name__)
 
-ProgressCallback = Callable[[str, datetime], None]
+ProgressCallback = collections.abc.Callable[[str, datetime.datetime], None]
 
 
 PLAN_SYMBOLS: dict[PlanAction, str] = {
@@ -90,7 +97,7 @@ DEFAULT_PLAN_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
-@dataclass
+@dataclasses.dataclass
 class SyncPlanConfig:
     """Configuration options for building sync plans.
 
@@ -249,15 +256,57 @@ def _determine_plan_action(
     if not status.get("exists"):
         return PlanAction.CLONE, "missing"
 
-    if not status.get("is_git"):
-        return PlanAction.UPDATE, "non-git VCS (detailed plan not available)"
+    if errors := status.get("errors"):
+        return PlanAction.ERROR, str(errors[0]["message"])
+
+    policy = status.get("policy") or {"drift": "follow", "dirty": "abort"}
+    if policy["drift"] in {"keep", "warn"}:
+        detail = "target drifted; " if status.get("drifted") else ""
+        return PlanAction.UNCHANGED, detail + "policy leaves checkout unchanged"
 
     clean_state = status.get("clean")
     if clean_state is False:
-        return PlanAction.BLOCKED, "working tree has local changes"
+        if policy["dirty"] == "abort":
+            return PlanAction.BLOCKED, "working tree has local changes"
+        detail = (
+            "preserve local changes during update"
+            if policy["dirty"] == "preserve"
+            else "discard local changes during update (requires --yes)"
+        )
+        return PlanAction.UPDATE, detail
 
+    position = status.get("position")
+    target = status.get("target_position")
     ahead = status.get("ahead")
     behind = status.get("behind")
+    if (
+        not status.get("configured_target")
+        and isinstance(ahead, int)
+        and isinstance(behind, int)
+        and ahead > 0
+    ):
+        detail = (
+            f"diverged (ahead {ahead}, behind {behind})"
+            if behind
+            else f"ahead by {ahead}"
+        )
+        return PlanAction.BLOCKED, detail
+    if position and target:
+        if status["drifted"] is None:
+            return PlanAction.ERROR, "configured target state is unknown"
+        attachment_changes = (
+            target["follows"]
+            and (
+                position["ref_name"] != target["ref_name"]
+                or position["ref_kind"] != target["ref_kind"]
+            )
+        ) or (status.get("is_git") and not target["follows"] and position["follows"])
+        if status["drifted"] or attachment_changes:
+            return PlanAction.UPDATE, "follow configured target"
+        return PlanAction.UNCHANGED, "configured target matches"
+
+    if not status.get("is_git"):
+        return PlanAction.UPDATE, "non-git VCS (detailed plan not available)"
 
     if isinstance(ahead, int) and isinstance(behind, int):
         if ahead > 0 and behind > 0:
@@ -321,8 +370,8 @@ def _build_plan_entry(
         url=_extract_repo_url(repo),
         branch=status.get("branch"),
         remote_branch=None,
-        current_rev=None,
-        target_rev=None,
+        current_rev=(status.get("position") or {}).get("revision"),
+        target_rev=(status.get("target_position") or {}).get("revision"),
         ahead=status.get("ahead"),
         behind=status.get("behind"),
         dirty=status.get("clean") is False if status.get("clean") is not None else None,
@@ -580,6 +629,11 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         help="preview what would be synced without making changes",
     )
     parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="authorize configured dirty: discard policies",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="output_json",
@@ -716,7 +770,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
     return parser
 
 
-@dataclass
+@dataclasses.dataclass
 class _TimedOutRepo:
     """Metadata about a repository that exceeded its per-repo timeout."""
 
@@ -724,16 +778,6 @@ class _TimedOutRepo:
     path: str
     workspace_root: str
     duration: float
-
-
-@dataclass
-class _SyncOutcome:
-    """Result of attempting to sync a single repository."""
-
-    status: t.Literal["synced", "failed", "timed_out"]
-    captured_output: str | None = None
-    error: BaseException | None = None
-    duration: float = 0.0
 
 
 def _positive_int_arg(value: str) -> int:
@@ -974,7 +1018,7 @@ class _IndicatorStreamProxy:
 
 def _install_indicator_log_diverter(
     indicator: SyncStatusIndicator,
-) -> Callable[[], None]:
+) -> collections.abc.Callable[[], None]:
     """Rebind the ``libvcs`` / ``vcspull`` stream handlers through ``indicator``.
 
     Returns a callable that restores the original streams. Only touches
@@ -996,21 +1040,17 @@ def _install_indicator_log_diverter(
     raises ``ValueError``. Skipping the flush is safe -- we are not
     *closing* the stream, only redirecting future writes.
 
-    On top of the stream swap we also raise the *libvcs* StreamHandler
-    level above ``CRITICAL`` for the duration of the sync, but only when
-    the user kept the default verbosity (handler at WARNING). vcspull's
-    own ``✗ Failed syncing rye: Command failed with code 128: git
-    symbolic-ref HEAD --short`` line carries the same content as
-    libvcs's ``|git| (rye) Failed to determine current branch`` warning
-    that fires immediately before; printing both breaks the
-    ``✓ Synced X / ✗ Failed X / - Timed out X`` rhythm. The
-    debug-log :class:`~logging.FileHandler` keeps DEBUG, so a
-    post-mortem still has the libvcs line for context. ``-v`` / ``-vv``
-    users opted into INFO / DEBUG and keep their explicit level.
+    At default verbosity, retain libvcs target-drift warnings and suppress
+    failure diagnostics already shown by the sync result. Explicit verbosity
+    and file handlers retain all diagnostics.
     """
     proxy = _IndicatorStreamProxy(indicator)
     patched: list[tuple[logging.StreamHandler[t.Any], t.Any]] = []
-    raised_levels: list[tuple[logging.StreamHandler[t.Any], int]] = []
+    filtered: list[logging.StreamHandler[t.Any]] = []
+
+    def policy_warning(record: logging.LogRecord) -> bool:
+        return getattr(record, "vcs_event", None) == "target_drift"
+
     for logger_name in ("libvcs", "vcspull"):
         logger = logging.getLogger(logger_name)
         for handler in logger.handlers:
@@ -1026,13 +1066,8 @@ def _install_indicator_log_diverter(
                 handler.release()
             patched.append((handler, previous))
             if logger_name == "libvcs" and handler.level == logging.WARNING:
-                raised_levels.append((handler, handler.level))
-                # 51 sits one above ``logging.CRITICAL`` -- standard log
-                # records can't reach the handler at this level, so libvcs
-                # noise (WARNING + ERROR + CRITICAL) is dropped from the
-                # terminal stream. The file handler is untouched and still
-                # captures everything at DEBUG.
-                handler.setLevel(logging.CRITICAL + 1)
+                filtered.append(handler)
+                handler.addFilter(policy_warning)
 
     def _restore() -> None:
         for handler, original in patched:
@@ -1041,8 +1076,8 @@ def _install_indicator_log_diverter(
                 handler.stream = original
             finally:
                 handler.release()
-        for handler, level in raised_levels:
-            handler.setLevel(level)
+        for handler in filtered:
+            handler.removeFilter(policy_warning)
 
     return _restore
 
@@ -1051,79 +1086,17 @@ def _sync_repo_with_watchdog(
     repo: ConfigDict,
     *,
     progress_callback: ProgressCallback,
-    timeout: int,
+    timeout: float,
     is_human: bool,
+    yes: bool = False,
 ) -> _SyncOutcome:
-    """Run :func:`update_repo` under a wall-clock watchdog.
-
-    The libvcs call runs on a daemon :class:`threading.Thread`; the main
-    thread uses a completion :class:`threading.Event` as its deadline. Raw
-    threads are deliberate -- :class:`concurrent.futures.ThreadPoolExecutor`
-    registers its workers in ``concurrent.futures.thread._threads_queues``,
-    whose ``atexit`` hook ``_python_exit`` joins every worker on interpreter
-    shutdown. If the user hits Ctrl-C while a libvcs subprocess is wedged,
-    that join hangs the process forever. Daemon threads skip the join
-    entirely: they're forcibly terminated at shutdown.
-    """
-    buffer: StringIO | None = None if is_human else StringIO()
-    done = threading.Event()
-    worker_error: list[BaseException] = []
-
-    def _run() -> None:
-        try:
-            if buffer is None:
-                update_repo(repo, progress_callback=progress_callback)
-                return
-            # Non-human output modes capture everything so the NDJSON/JSON
-            # payload contains the per-repo details without polluting stdout.
-            with (
-                contextlib.redirect_stdout(buffer),
-                contextlib.redirect_stderr(buffer),
-            ):
-                update_repo(repo, progress_callback=progress_callback)
-        except BaseException as exc_obj:
-            # Keep ``BaseException`` here so a worker-side KeyboardInterrupt
-            # (rare but possible via ``PyThreadState_SetAsyncExc``) is still
-            # reported back up. The main thread decides how to handle it.
-            worker_error.append(exc_obj)
-        finally:
-            done.set()
-
-    started = monotonic()
-    worker = threading.Thread(
-        target=_run,
-        name=f"vcspull-sync-{repo.get('name', 'repo')}",
-        daemon=True,
-    )
-    worker.start()
-
-    finished = done.wait(timeout=timeout)
-    if not finished:
-        # The worker is still busy; abandon it. Because it's a daemon it'll
-        # die with the interpreter or when libvcs's subprocess finally exits.
-        return _SyncOutcome(
-            status="timed_out",
-            captured_output=buffer.getvalue() if buffer else None,
-            duration=monotonic() - started,
-        )
-
-    if worker_error:
-        err = worker_error[0]
-        if isinstance(err, Exception):
-            return _SyncOutcome(
-                status="failed",
-                captured_output=buffer.getvalue() if buffer else None,
-                error=err,
-                duration=monotonic() - started,
-            )
-        # ``BaseException`` that is not ``Exception`` (KeyboardInterrupt,
-        # SystemExit): propagate -- main thread will tear the batch down.
-        raise err
-
-    return _SyncOutcome(
-        status="synced",
-        captured_output=buffer.getvalue() if buffer else None,
-        duration=monotonic() - started,
+    """Run sync in an owned process and stop its descendants before returning."""
+    return run_sync_process(
+        repo,
+        progress_callback=progress_callback,
+        timeout=timeout,
+        is_human=is_human,
+        yes=yes,
     )
 
 
@@ -1378,6 +1351,7 @@ def sync(
     log_file: str | pathlib.Path | None = None,
     no_log_file: bool = False,
     panel_lines: int | None = None,
+    yes: bool = False,
 ) -> None:
     """Entry point for ``vcspull sync``."""
     # Prevent git from blocking on credential prompts during batch sync
@@ -1431,6 +1405,7 @@ def sync(
             log_file_path=log_file_path,
             dry_run=dry_run,
             panel_lines=resolved_panel_lines,
+            yes=yes,
         )
     except KeyboardInterrupt as err:
         # Catch Ctrl-C from ANY phase of the sync -- the repo loop (where
@@ -1485,6 +1460,7 @@ def _sync_impl(
     repo_timeout: int,
     log_file_path: pathlib.Path | None,
     panel_lines: int,
+    yes: bool = False,
 ) -> None:
     """Run the core body of :func:`sync`.
 
@@ -1574,7 +1550,7 @@ def _sync_impl(
     if dry_run:
         progress_enabled = formatter.mode == OutputMode.HUMAN and sys.stdout.isatty()
         progress_printer = PlanProgressPrinter(total_repos, colors, progress_enabled)
-        start_time = perf_counter()
+        start_time = time.perf_counter()
         plan_result = asyncio.run(
             _build_plan_result_async(
                 found_repos,
@@ -1582,7 +1558,7 @@ def _sync_impl(
                 progress=progress_printer if progress_enabled else None,
             ),
         )
-        plan_result.summary.duration_ms = int((perf_counter() - start_time) * 1000)
+        plan_result.summary.duration_ms = int((time.perf_counter() - start_time) * 1000)
         if progress_enabled:
             progress_printer.finish()
         _emit_plan_output(
@@ -1683,7 +1659,7 @@ def _sync_impl(
         # collapses on ``stop_repo``. With panel_lines=0 the indicator
         # falls back to plain ``write()`` semantics (no panel, no
         # collapse).
-        def _indicator_progress(output: str, timestamp: datetime) -> None:
+        def _indicator_progress(output: str, timestamp: datetime.datetime) -> None:
             indicator.add_output_line(output)
 
         progress_callback = _indicator_progress
@@ -1691,13 +1667,13 @@ def _sync_impl(
         progress_callback = progress_cb
     else:
 
-        def silent_progress(output: str, timestamp: datetime) -> None:
+        def silent_progress(output: str, timestamp: datetime.datetime) -> None:
             """Suppress progress for machine-readable output."""
             return
 
         progress_callback = silent_progress
 
-    restore_log_streams: Callable[[], None] | None = None
+    restore_log_streams: collections.abc.Callable[[], None] | None = None
     if indicator.enabled:
         restore_log_streams = _install_indicator_log_diverter(indicator)
 
@@ -1718,6 +1694,7 @@ def _sync_impl(
             parser=parser,
             log_file_path=log_file_path,
             indicator=indicator,
+            yes=yes,
         )
     except KeyboardInterrupt:
         # Ctrl-C during the loop: stop the indicator cleanly, print a
@@ -1795,6 +1772,7 @@ def _run_sync_loop(
     parser: argparse.ArgumentParser | None,
     log_file_path: pathlib.Path | None,
     indicator: SyncStatusIndicator,
+    yes: bool = False,
 ) -> None:
     """Iterate the repositories and drive the watchdog + indicator."""
     for repo in found_repos:
@@ -1829,7 +1807,20 @@ def _run_sync_loop(
                 progress_callback=progress_callback,
                 timeout=repo_timeout,
                 is_human=is_human,
+                yes=yes,
             )
+        except SyncInterrupted as error:
+            indicator.stop_repo()
+            summary["interrupted"] = summary.get("interrupted", 0) + 1
+            event["status"] = "interrupted"
+            if error.outcome.result is not None:
+                event.update(sync_result_data(error.outcome.result))
+            event["retained_recoveries"] = [
+                sync_result_data(result) for result in error.outcome.retained_recoveries
+            ]
+            formatter.emit(event)
+            _emit_recoveries(formatter, error.outcome)
+            raise
         except BaseException:
             # Any exception (KeyboardInterrupt, runtime crash) tears the
             # indicator down with no replacement line; the surrounding
@@ -1837,6 +1828,14 @@ def _run_sync_loop(
             # the partial-summary print.
             indicator.stop_repo()
             raise
+
+        if outcome.result is not None:
+            event.update(sync_result_data(outcome.result))
+
+        if outcome.retained_recoveries:
+            event["retained_recoveries"] = [
+                sync_result_data(result) for result in outcome.retained_recoveries
+            ]
 
         if outcome.status == "timed_out":
             summary["timed_out"] += 1
@@ -1864,6 +1863,7 @@ def _run_sync_loop(
             formatter.emit(event)
             if not wrote_final:
                 formatter.emit_text(permanent)
+            _emit_recoveries(formatter, outcome)
             if exit_on_error:
                 _emit_rerun_recipe(
                     formatter,
@@ -1907,6 +1907,7 @@ def _run_sync_loop(
                 traceback.print_exception(type(err), err, err.__traceback__)
             if not wrote_final:
                 formatter.emit_text(permanent)
+            _emit_recoveries(formatter, outcome)
             if is_human:
                 _emit_branch_error_guidance(
                     formatter,
@@ -1934,6 +1935,8 @@ def _run_sync_loop(
         formatter.emit(event)
         if not wrote_final:
             formatter.emit_text(permanent)
+
+        _emit_recoveries(formatter, outcome)
 
         # Sync worktrees if enabled and configured
         worktrees_config = repo.get("worktrees")
@@ -1999,6 +2002,18 @@ def _run_sync_loop(
                 raise SystemExit(EXIT_ON_ERROR_MSG)
 
 
+def _emit_recoveries(formatter: OutputFormatter, outcome: _SyncOutcome) -> None:
+    """Report each known token once, even when interruption inspection fails."""
+    for line in format_recovery_lines(outcome.result, outcome.retained_recoveries):
+        formatter.emit_text(line)
+
+
+def _emit_recovery_note(formatter: OutputFormatter, result: SyncResult | None) -> None:
+    """Show retained material after a sync succeeds or fails."""
+    for line in format_recovery_lines(result):
+        formatter.emit_text(line)
+
+
 def _emit_summary(
     formatter: OutputFormatter,
     colors: Colors,
@@ -2047,7 +2062,7 @@ def _emit_summary(
         formatter.emit_text("".join(parts))
 
 
-def progress_cb(output: str, timestamp: datetime) -> None:
+def progress_cb(output: str, timestamp: datetime.datetime) -> None:
     """CLI Progress callback for command."""
     sys.stdout.write(output)
     sys.stdout.flush()
@@ -2075,51 +2090,54 @@ class CouldNotGuessVCSFromURL(exc.VCSPullException):
 
 
 class SyncFailedError(exc.VCSPullException):
-    """Raised when a sync operation completes but with errors."""
+    """Retain native outcomes and recovery identity when synchronization fails.
 
-    def __init__(
-        self,
-        repo_name: str,
-        errors: str,
-        *args: object,
-        **kwargs: object,
-    ) -> None:
+    Attributes
+    ----------
+    repo_name : str
+        Configured display name or fallback URL of the failed repository.
+    result : SyncResult
+        Structured synchronization outcome, including recovery metadata.
+    errors : str
+        Semicolon-delimited ``step: message`` summary of recorded errors.
+    """
+
+    def __init__(self, repo_name: str, result: SyncResult) -> None:
         self.repo_name = repo_name
-        self.errors = errors
+        self.result = result
+        self.errors = "; ".join(
+            f"{error.step}: {error.message}" for error in result.errors
+        )
         message = f"Sync failed for {repo_name}"
-        if errors:
-            message = f"{message}: {errors}"
+        if self.errors:
+            message = f"{message}: {self.errors}"
         super().__init__(message)
 
 
 def update_repo(
     repo_dict: t.Any,
     progress_callback: ProgressCallback | None = None,
-    # repo_dict: Dict[str, Union[str, Dict[str, GitRemote], pathlib.Path]]
-) -> GitSync | HgSync | SvnSync:
+    *,
+    yes: bool = False,
+) -> SyncExecution:
     """Synchronize a single repository."""
-    _, repo_dict = migrate_repo_entry(deepcopy(repo_dict))
+    _, repo_dict = migrate_repo_entry(copy.deepcopy(repo_dict))
+    target, policy = checkout_settings(repo_dict.get("working_copy"))
+    require_discard_authorization(policy, allow_discard=yes)
     url = repo_dict.get("url", repo_dict.get("pip_url"))
     vcs = repo_dict.get("vcs") or guess_vcs(url=url)
     if vcs is None:
         raise CouldNotGuessVCSFromURL(repo_url=url)
 
-    constructor_args: dict[str, t.Any] = {
-        "url": url,
-        "path": repo_dict["path"],
-        "progress_callback": progress_callback or progress_cb,
-        "rev": _configured_revision(repo_dict),
-    }
-    options_type = {"git": GitOptions, "hg": HgOptions, "svn": SvnOptions}[vcs]
-    constructor_args["options"] = options_type(**repo_dict.get(vcs, {}))
-    if "remotes" in repo_dict:
-        constructor_args["remotes"] = repo_dict["remotes"]
-    r: GitSync | HgSync | SvnSync = create_project(vcs=vcs, **constructor_args)
-    result = r.update_repo(set_remotes=True) if vcs == "git" else r.update_repo()
-
-    if result is not None and not result.ok:
-        error_messages = "; ".join(e.message for e in result.errors)
+    r = create_sync_project(
+        repo_dict, vcs=vcs, progress_callback=progress_callback or progress_cb
+    )
+    result = (
+        r.update_repo(set_remotes=True, target=target, policy=policy)
+        if vcs == "git"
+        else r.update_repo(target=target, policy=policy)
+    )
+    if not result.ok:
         repo_name = str(repo_dict.get("name", repo_dict.get("url", "unknown")))
-        raise SyncFailedError(repo_name=repo_name, errors=error_messages)
-
-    return r
+        raise SyncFailedError(repo_name=repo_name, result=result)
+    return SyncExecution(project=r, result=result)
