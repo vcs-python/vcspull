@@ -1250,7 +1250,10 @@ def _looks_like_branch_error(err_msg: str, *, has_rev: bool) -> bool:
         True if the failure resembles a missing branch or revision.
     """
     lowered = err_msg.lower()
-    if has_rev and "git checkout" in lowered:
+    if has_rev and (
+        "git checkout" in lowered
+        or ("git rev-parse" in lowered and "needed a single revision" in lowered)
+    ):
         return True
     return any(signature in lowered for signature in _BRANCH_ERROR_SIGNATURES)
 
