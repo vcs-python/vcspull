@@ -386,13 +386,15 @@ def test_format_all_configs(
     tmp_path: pathlib.Path,
     caplog: LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
-    user_path: pathlib.Path,
 ) -> None:
     """format_config_file with --all should process discovered configs."""
-    config_dir = user_path / ".config" / "vcspull"
+    home = tmp_path / "home"
+    config_dir = home / ".config" / "vcspull"
     config_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
 
-    home_config = user_path / ".vcspull.yaml"
+    home_config = home / ".vcspull.yaml"
     home_config.write_text(
         yaml.dump({"~/projects/": {"repo1": {"repo": "url1"}}}),
         encoding="utf-8",
@@ -416,26 +418,6 @@ def test_format_all_configs(
     )
 
     monkeypatch.chdir(local_root)
-
-    def fake_find_config_files(include_home: bool = False) -> list[pathlib.Path]:
-        files: list[pathlib.Path] = [work_config]
-        if include_home:
-            files.insert(0, home_config)
-        return files
-
-    def fake_find_home_config_files(
-        filetype: list[str] | None = None,
-    ) -> list[pathlib.Path]:
-        return [home_config]
-
-    monkeypatch.setattr(
-        "vcspull.cli.fmt.find_config_files",
-        fake_find_config_files,
-    )
-    monkeypatch.setattr(
-        "vcspull.cli.fmt.find_home_config_files",
-        fake_find_home_config_files,
-    )
 
     with caplog.at_level(logging.INFO):
         format_config_file(None, write=False, format_all=True)

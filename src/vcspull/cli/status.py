@@ -19,7 +19,7 @@ from libvcs._internal.types import VCSLiteral
 
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import checkout_settings, create_sync_project
-from vcspull.config import filter_repos, find_config_files, load_configs
+from vcspull.config import filter_repos, load_scoped_configs
 from vcspull.types import ConfigDict
 from vcspull.validator import match_vcs_url
 
@@ -173,7 +173,7 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
         "--file",
         dest="config",
         metavar="FILE",
-        help="path to config file (default: ~/.vcspull.yaml or ./.vcspull.yaml)",
+        help="path to config file (replaces the resolved scope stack)",
     )
     parser.add_argument(
         "-w",
@@ -433,6 +433,8 @@ def status_repos(
     color: str,
     concurrent: bool = True,
     max_concurrent: int | None = None,
+    include_project: bool = True,
+    trust_project: bool = False,
 ) -> None:
     """Check status of configured repositories.
 
@@ -456,12 +458,17 @@ def status_repos(
         Whether to check repositories concurrently (default: True)
     max_concurrent : int | None
         Maximum concurrent status checks (default: based on CPU count)
+    include_project : bool
+        Include ``.vcspull.*`` files found above the working directory
+    trust_project : bool
+        Trust project configs that check repositories out beyond their directory
     """
     # Load configs
-    if config_path:
-        configs = load_configs([config_path])
-    else:
-        configs = load_configs(find_config_files(include_home=True))
+    configs = load_scoped_configs(
+        config_path,
+        include_project=include_project,
+        trust_project=trust_project,
+    )
 
     # Filter by patterns if provided
     if repo_patterns:

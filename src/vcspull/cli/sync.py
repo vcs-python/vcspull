@@ -46,8 +46,7 @@ from vcspull._internal.worktree_sync import (
 from vcspull.config import (
     expand_dir,
     filter_repos,
-    find_config_files,
-    load_configs,
+    load_scoped_configs,
     migrate_repo_entry,
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
@@ -620,7 +619,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         "--file",
         dest="config",
         metavar="FILE",
-        help="path to config file (default: ~/.vcspull.yaml or ./.vcspull.yaml)",
+        help="path to config file (replaces the resolved scope stack)",
     )
     parser.add_argument(
         "-w",
@@ -1366,6 +1365,8 @@ def sync(
     no_log_file: bool = False,
     panel_lines: int | None = None,
     yes: bool = False,
+    include_project: bool = True,
+    trust_project: bool = False,
 ) -> None:
     """Entry point for ``vcspull sync``."""
     # Prevent git from blocking on credential prompts during batch sync
@@ -1420,6 +1421,8 @@ def sync(
             dry_run=dry_run,
             panel_lines=resolved_panel_lines,
             yes=yes,
+            include_project=include_project,
+            trust_project=trust_project,
         )
     except KeyboardInterrupt as err:
         # Catch Ctrl-C from ANY phase of the sync -- the repo loop (where
@@ -1475,6 +1478,8 @@ def _sync_impl(
     log_file_path: pathlib.Path | None,
     panel_lines: int,
     yes: bool = False,
+    include_project: bool = True,
+    trust_project: bool = False,
 ) -> None:
     """Run the core body of :func:`sync`.
 
@@ -1506,13 +1511,12 @@ def _sync_impl(
     )
     plan_config = SyncPlanConfig(fetch=bool(fetch and not offline), offline=offline)
 
-    if config:
-        configs = load_configs([config], warn_legacy_options=True)
-    else:
-        configs = load_configs(
-            find_config_files(include_home=True),
-            warn_legacy_options=True,
-        )
+    configs = load_scoped_configs(
+        config,
+        include_project=include_project,
+        trust_project=trust_project,
+        warn_legacy_options=True,
+    )
     found_repos: list[ConfigDict] = []
     unmatched_count = 0
 
