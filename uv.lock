@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11, <4.0"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -561,11 +561,11 @@ wheels = [
 
 [[package]]
 name = "libvcs"
-version = "0.47.0"
+version = "0.48.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/49/4a/b619ea02fada40cc2a15aae62c0a0c7314b37812d7e885cb2fd0061b17cd/libvcs-0.47.0.tar.gz", hash = "sha256:ade5025f3d18fcec338e9f88b901a7b870a63227bac2315c626079e51882fa7b", size = 758446, upload-time = "2026-11-28T22:25:07.735Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/16/8e3f68cd3706181df890705a6957680f6875b0f3546cf0394e185e6c8bfa/libvcs-0.48.0.tar.gz", hash = "sha256:d69ec3c3523e3ba31d3bee59e8a79183d92e349fd1ba83880ca28b09a3697305", size = 776746, upload-time = "2026-11-29T21:33:22.472Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/61/76/a49619868b322a2a9ad1d423b999dfec3cadda1043472e03b5d3a4260dc0/libvcs-0.47.0-py3-none-any.whl", hash = "sha256:9014cb9f8eab5d3bc1591be7da8cd9d228314aa1e863f69af53b90505380cdab", size = 145447, upload-time = "2026-11-28T22:25:05.931Z" },
+    { url = "https://files.pythonhosted.org/packages/16/09/3a024a2feb6c9144bc7d9325a3200e208a777035d38517169a4cff5e6f1e/libvcs-0.48.0-py3-none-any.whl", hash = "sha256:08106c7ff466e16bd78773dfc489a0c1144b2eaf0c60d21eeae75b04392693ae", size = 164028, upload-time = "2026-11-29T21:33:20.847Z" },
 ]
 
 [[package]]
@@ -1853,7 +1853,7 @@ typings = [
 [package.metadata]
 requires-dist = [
     { name = "colorama", specifier = ">=0.3.9" },
-    { name = "libvcs", specifier = ">=0.47.0,<0.48.0" },
+    { name = "libvcs", specifier = ">=0.48.0,<0.49.0" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
 
