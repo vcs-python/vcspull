@@ -9,9 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      UV_FROZEN: "true"
     strategy:
       matrix:
-        python-version: ['3.15']
+        python-version: ['3.11', '3.15']
     steps:
       - uses: actions/checkout@v7
 
@@ -47,8 +48,8 @@ jobs:
       - name: Format with ruff format
         run: uv run ruff format . --check
 
-      - name: Lint with mypy
-        run: uv run mypy .
+      - name: Check types with ty
+        run: uv run ty check --error-on-warning --python-version "$UV_PYTHON" .
 
       - name: Test with pytest
         run: uv run py.test -ra --cov=./ --cov-append --cov-report=xml

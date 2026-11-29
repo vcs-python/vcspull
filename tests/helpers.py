@@ -6,8 +6,6 @@ import os
 import typing as t
 from typing import Self
 
-from vcspull._internal.config_reader import ConfigReader
-
 if t.TYPE_CHECKING:
     import pathlib
 
@@ -55,8 +53,3 @@ def write_config(config_path: pathlib.Path, content: str) -> pathlib.Path:
     """Write configuration file."""
     config_path.write_text(content, encoding="utf-8")
     return config_path
-
-
-def load_raw(data: str, fmt: t.Literal["yaml", "json"]) -> dict[str, object]:
-    """Load configuration data via string value. Accepts yaml or json."""
-    return ConfigReader._load(fmt=fmt, content=data)

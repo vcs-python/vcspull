@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import builtins
 import logging
 import pathlib
 import sys
@@ -56,7 +57,7 @@ def build_description(
     example_blocks: t.Sequence[tuple[str | None, t.Sequence[str]]],
 ) -> str:
     """Assemble help text with optional example sections."""
-    sections: list[str] = []
+    sections: builtins.list[str] = []
     intro_text = textwrap.dedent(intro).strip()
     if intro_text:
         sections.append(intro_text)
@@ -608,7 +609,7 @@ def create_parser(
     return parser
 
 
-def cli(_args: list[str] | None = None) -> None:
+def cli(_args: builtins.list[str] | None = None) -> None:
     """CLI entry point for vcspull.
 
     A :exc:`vcspull.exc.VCSPullError` is the tool telling you something
@@ -624,7 +625,7 @@ def cli(_args: list[str] | None = None) -> None:
         raise SystemExit(1) from error
 
 
-def _run(_args: list[str] | None) -> None:
+def _run(_args: builtins.list[str] | None) -> None:
     """Parse arguments and dispatch to the selected subcommand."""
     parser, subparsers = create_parser(return_subparsers=True)
     (

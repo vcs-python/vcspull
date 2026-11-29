@@ -38,6 +38,8 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+CI checks the CLI, configuration, VCS integrations, tests and documentation with ty on the minimum and newest Python targets. ([#594](https://github.com/vcs-python/vcspull/pull/594))
+
 ### Breaking changes
 
 #### Exceptions renamed with an `Error` suffix (#420)

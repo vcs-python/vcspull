@@ -836,7 +836,7 @@ def _extract_current_url(existing_config: t.Any) -> str:
     if isinstance(existing_config, dict):
         repo_value = existing_config.get("repo")
         url_value = existing_config.get("url")
-        return repo_value or url_value or "unknown"
+        return str(repo_value or url_value or "unknown")
     return str(existing_config)
 
 

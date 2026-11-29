@@ -39,7 +39,7 @@ def get_config_dir() -> pathlib.Path:
             return path
 
     # Return last path as default if none of the previous ones matched
-    return path
+    return LEGACY_CONFIG_DIR.expanduser()
 
 
 T = t.TypeVar("T", bound=MutableMapping[str, object])

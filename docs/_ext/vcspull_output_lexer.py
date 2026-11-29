@@ -19,6 +19,20 @@ from pygments.token import (
     Whitespace,
 )
 
+if t.TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+    from re import Match
+
+    from pygments.token import _TokenType
+
+    _GroupAction = Callable[
+        [RegexLexer, Match[str]], Iterator[tuple[int, _TokenType, str]]
+    ]
+
+
+# These rules assign one token to each of three regex capture groups.
+_groups: Callable[[_TokenType, _TokenType, _TokenType], _GroupAction] = bygroups
+
 
 class VcspullOutputLexer(RegexLexer):
     """Lexer for vcspull CLI output.
@@ -47,7 +61,7 @@ class VcspullOutputLexer(RegexLexer):
 
     name = "vcspull Output"
     aliases = ["vcspull-output", "vcspull"]  # noqa: RUF012
-    filenames: t.ClassVar[list[str]] = []
+    filenames: t.ClassVar[Sequence[str]] = []
     mimetypes = ["text/x-vcspull-output"]  # noqa: RUF012
 
     tokens = {  # noqa: RUF012
@@ -60,35 +74,35 @@ class VcspullOutputLexer(RegexLexer):
             # Success symbol with repo name (green) - for sync output like "✓ repo"
             (
                 r"(✓)(\s+)([a-zA-Z][-a-zA-Z0-9_.]+)(?=\s+[~/]|:|\s*$)",
-                bygroups(Generic.Inserted, Whitespace, Name.Function),  # type: ignore[no-untyped-call]
+                _groups(Generic.Inserted, Whitespace, Name.Function),
             ),
             # Success symbol standalone (green)
             (r"✓", Generic.Inserted),
             # Warning symbol with repo name (yellow)
             (
                 r"(⚠)(\s+)([a-zA-Z][-a-zA-Z0-9_.]+)(?=\s+[~/]|:|\s*$)",
-                bygroups(Name.Exception, Whitespace, Name.Function),  # type: ignore[no-untyped-call]
+                _groups(Name.Exception, Whitespace, Name.Function),
             ),
             # Warning symbol standalone (yellow)
             (r"⚠", Name.Exception),
             # Error symbol with repo name (red)
             (
                 r"(✗)(\s+)([a-zA-Z][-a-zA-Z0-9_.]+)(?=\s+[~/]|:|\s*$)",
-                bygroups(Generic.Error, Whitespace, Name.Function),  # type: ignore[no-untyped-call]
+                _groups(Generic.Error, Whitespace, Name.Function),
             ),
             # Error symbol standalone (red)
             (r"✗", Generic.Error),
             # Clone/add symbol with repo name (green)
             (
                 r"(\+)(\s+)([a-zA-Z][-a-zA-Z0-9_.]+)",
-                bygroups(Generic.Inserted, Whitespace, Name.Function),  # type: ignore[no-untyped-call]
+                _groups(Generic.Inserted, Whitespace, Name.Function),
             ),
             # Clone/add symbol standalone (green) - e.g. plan legend "(+)"
             (r"\+", Generic.Inserted),
             # Update/change symbol with repo name (yellow)
             (
                 r"(~)(\s+)([a-zA-Z][-a-zA-Z0-9_.]+)",
-                bygroups(Name.Exception, Whitespace, Name.Function),  # type: ignore[no-untyped-call]
+                _groups(Name.Exception, Whitespace, Name.Function),
             ),
             # Update/change symbol standalone (yellow) - must not eat "~/" paths
             (r"~(?![/\w])", Name.Exception),
@@ -135,7 +149,7 @@ class VcspullOutputLexer(RegexLexer):
             # Only match repo name when followed by arrow - avoids false positives
             (
                 r"([a-zA-Z][-a-zA-Z0-9_.]+)(\s*)(→)",
-                bygroups(Name.Function, Whitespace, Comment),  # type: ignore[no-untyped-call]
+                _groups(Name.Function, Whitespace, Comment),
             ),
             # Note: Removed generic "name:" pattern as it caused false positives
             # (matching "add:" in "Would add:", "complete:" in "Dry run complete:")
@@ -143,7 +157,7 @@ class VcspullOutputLexer(RegexLexer):
             # Count labels in summaries
             (
                 r"(\d+)(\s+)(repositories|repos|exist|missing|synced|failed|blocked|errors)",
-                bygroups(Number.Integer, Whitespace, Name.Label),  # type: ignore[no-untyped-call]
+                _groups(Number.Integer, Whitespace, Name.Label),
             ),
             # Numbers
             (r"\d+", Number.Integer),

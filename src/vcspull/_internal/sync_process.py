@@ -453,8 +453,11 @@ def _main() -> None:
             logger.setLevel(logging.DEBUG)
             logger.propagate = False
         request = json.load(sys.stdin)
+        sync_failure_type: type[SyncFailedError] | None = None
         try:
             from vcspull.cli.sync import SyncFailedError, guess_vcs, update_repo
+
+            sync_failure_type = SyncFailedError
 
             if request["operation"] == "worktree":
                 from vcspull._internal.worktree_sync import (
@@ -527,7 +530,12 @@ def _main() -> None:
         except KeyboardInterrupt:
             send({"event": "interrupted"})
         except BaseException as error:  # noqa: BLE001 - report failures across the process boundary
-            result = error.result if isinstance(error, SyncFailedError) else None
+            result = (
+                error.result
+                if sync_failure_type is not None
+                and isinstance(error, sync_failure_type)
+                else None
+            )
             send(
                 {
                     "event": "result",

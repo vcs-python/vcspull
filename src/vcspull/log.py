@@ -334,7 +334,13 @@ class RepoLogFormatter(LogFormatter):
         record.message = (
             f"{Fore.MAGENTA}{Style.BRIGHT}{record.message}{Fore.RESET}{Style.RESET_ALL}"
         )
-        return f"{Fore.GREEN + Style.DIM}|{record.bin_name}| {Fore.YELLOW}({record.keyword}) {Fore.RESET}"  # type:ignore # noqa: E501
+        if not hasattr(record, "bin_name") or not hasattr(record, "keyword"):
+            msg = "A repository log record requires bin_name and keyword"
+            raise AttributeError(msg)
+        return (
+            f"{Fore.GREEN + Style.DIM}|{record.bin_name}| "
+            f"{Fore.YELLOW}({record.keyword}) {Fore.RESET}"
+        )
 
 
 class SimpleLogFormatter(logging.Formatter):

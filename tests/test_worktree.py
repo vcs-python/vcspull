@@ -25,7 +25,8 @@ from vcspull._internal.worktree_sync import (
     validate_worktree_config,
 )
 from vcspull.cli.discover import is_git_worktree
-from vcspull.types import RawConfigDict, WorktreeConfigDict
+from vcspull.types import WorktreeConfigDict
+from vcspull.validator import is_valid_config
 
 if t.TYPE_CHECKING:
     from libvcs.sync.git import GitSync
@@ -132,9 +133,9 @@ def test_worktree_config_parsing(
     }
 
     if expected_error:
-        typed_config = t.cast("RawConfigDict", full_config)
+        assert is_valid_config(full_config)
         with pytest.raises(exc.VCSPullError, match=expected_error):
-            vcspull_config.extract_repos(typed_config, cwd=tmp_path)
+            vcspull_config.extract_repos(full_config, cwd=tmp_path)
     else:
         # Validate each worktree individually
         for wt in worktrees_raw:
@@ -1011,8 +1012,8 @@ def test_extract_repos_with_worktrees(tmp_path: pathlib.Path) -> None:
         },
     }
 
-    typed_config = t.cast("RawConfigDict", raw_config)
-    repos = vcspull_config.extract_repos(typed_config, cwd=tmp_path)
+    assert is_valid_config(raw_config)
+    repos = vcspull_config.extract_repos(raw_config, cwd=tmp_path)
 
     assert len(repos) == 1
     repo = repos[0]
@@ -1037,9 +1038,9 @@ def test_extract_repos_worktrees_validation_error(tmp_path: pathlib.Path) -> Non
         },
     }
 
-    typed_config = t.cast("RawConfigDict", raw_config)
+    assert is_valid_config(raw_config)
     with pytest.raises(exc.VCSPullError, match="must specify one of"):
-        vcspull_config.extract_repos(typed_config, cwd=tmp_path)
+        vcspull_config.extract_repos(raw_config, cwd=tmp_path)
 
 
 # ---------------------------------------------------------------------------
@@ -1395,7 +1396,7 @@ def test_validate_worktree_config_empty_dir() -> None:
     from vcspull._internal.worktree_sync import validate_worktree_config
 
     with pytest.raises(exc.WorktreeConfigError, match="missing required 'dir' field"):
-        validate_worktree_config(t.cast(WorktreeConfigDict, {"dir": "", "tag": "v1"}))
+        validate_worktree_config({"dir": "", "tag": "v1"})
 
 
 def test_plan_worktree_sync_invalid_config_error(
@@ -2051,9 +2052,7 @@ def test_validate_empty_string_refs() -> None:
 
     # validate_worktree_config should raise with "empty ref value" message
     with pytest.raises(exc.WorktreeConfigError, match="empty ref value"):
-        validate_worktree_config(
-            t.cast(WorktreeConfigDict, {"dir": "../wt", "tag": ""})
-        )
+        validate_worktree_config({"dir": "../wt", "tag": ""})
 
     # config-level validation should also reject empty refs
     with pytest.raises(exc.VCSPullError, match="empty ref value"):

@@ -7,6 +7,7 @@ import math
 import pathlib
 import re
 import typing as t
+from collections.abc import Mapping
 
 from libvcs import GitOptions, HgOptions, SvnOptions
 from libvcs._internal.types import VCSLiteral
@@ -14,7 +15,6 @@ from libvcs.sync.git import GitRemote
 from libvcs.url import registry as url_tools
 
 from vcspull import exc
-from vcspull.types import RawConfigDict
 
 
 def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
@@ -479,8 +479,19 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
                 fail(f"remotes.{name}.{min(map(str, unknown_remote))}", "unknown key")
 
 
-def is_valid_config(config: dict[str, object]) -> t.TypeGuard[RawConfigDict]:
-    """Return true and upcast if vcspull configuration file is valid.
+_InputKeyT = t.TypeVar("_InputKeyT")
+_InputValueT = t.TypeVar("_InputValueT")
+
+
+def is_valid_config(
+    config: Mapping[_InputKeyT, _InputValueT],
+) -> t.TypeGuard[Mapping[str | pathlib.Path, _InputValueT]]:
+    """Recognize workspace mappings before validating individual entry fields.
+
+    The guard preserves each workspace's value type and narrows its root key
+    to a string or path. A repository mapping must contain ``url`` or ``repo``.
+    During extraction, :func:`validate_repo_entry` checks field values and
+    reports their location.
 
     Examples
     --------
@@ -488,6 +499,8 @@ def is_valid_config(config: dict[str, object]) -> t.TypeGuard[RawConfigDict]:
     True
     >>> is_valid_config({"~/code/": {"flask": {}}})
     False
+    >>> is_valid_config({pathlib.Path("work"): {"flask": {"url": None}}})
+    True
     """
     if not isinstance(config, dict):
         return False

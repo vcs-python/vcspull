@@ -507,6 +507,7 @@ def test_handle_http_error(
     """Test HTTPClient._handle_http_error with various response bodies."""
     import io
     import urllib.error
+    from email.message import Message
 
     from vcspull._internal.remotes.base import (
         AuthenticationError,
@@ -528,7 +529,7 @@ def test_handle_http_error(
         url="https://api.example.com/test",
         code=status_code,
         msg="Error",
-        hdrs=None,  # type: ignore[arg-type]
+        hdrs=Message(),
         fp=io.BytesIO(response_body.encode()),
     )
 
