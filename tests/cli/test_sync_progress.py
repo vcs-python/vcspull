@@ -637,3 +637,252 @@ def test_render_tty_skips_stale_tick_when_active_repo_changed() -> None:
     after = stream.getvalue()
     # Stale tick: nothing should land on the stream.
     assert after == before
+
+
+def test_multirow_compacted_active_rows_and_overflow() -> None:
+    """Multi-row mode renders header + active slots only, collapsing overflow."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        slots=6,
+        total_repos=16,
+        size_provider=lambda: (100, 9),  # max_rows = min(8, 9 - 3) = 6
+    )
+    now = time.monotonic() - 0.2
+    indicator._batch_started_at = now
+    for idx in range(6):
+        from vcspull.cli._progress import _SlotState
+
+        indicator._slots[idx] = _SlotState(
+            name=f"repo-{idx}",
+            started_at=now,
+            last_heartbeat_at=now,
+        )
+
+    indicator._render_multirow_tty("⠹")
+    out = stream.getvalue()
+    assert "⠹ Syncing [0/16] ·" in out
+    assert "repo-0" in out
+    assert "repo-3" in out
+    assert "repo-4" not in out
+    assert "  … +2 more syncing" in out
+    assert len(indicator._prev_row_widths) == 6
+
+    # Completing 3 slots compacts the footer to header + 3 active rows.
+    for idx in (0, 2, 4):
+        assert indicator.finish_slot(idx, final_line=f"✓ Synced repo-{idx}") is True
+    assert len(indicator._prev_row_widths) == 4
+    indicator.close()
+
+
+def test_multirow_grace_suppresses_fast_batch_flicker() -> None:
+    """Fast batches finishing inside 80ms emit permanent lines without footer flash."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        slots=2,
+        total_repos=2,
+        size_provider=lambda: (100, 24),
+    )
+    indicator.start_slot(0, "fast-a")
+    indicator.start_slot(1, "fast-b")
+    assert indicator.finish_slot(0, final_line="✓ Synced fast-a") is True
+    assert indicator.finish_slot(1, final_line="✓ Synced fast-b") is True
+    indicator.close()
+
+    out = stream.getvalue()
+    assert "Syncing [" not in out
+    assert "✓ Synced fast-a" in out
+    assert "✓ Synced fast-b" in out
+
+
+def test_multirow_column_shedding_and_no_double_ellipsis() -> None:
+    """Narrow viewports shed ``last_message`` first and avoid ``… ...``."""
+    from vcspull.cli._progress import _display_width
+
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        slots=2,
+        total_repos=2,
+        size_provider=lambda: (58, 24),  # max_cols = 56
+    )
+    now = time.monotonic() - 0.5
+    from vcspull.cli._progress import _SlotState
+
+    mid_slot = _SlotState(
+        name="opentelemetry-rust-contrib",
+        started_at=now,
+        last_heartbeat_at=now,
+        last_message="Receiving objects: 64% (128/200)",
+    )
+    w_mid, row_mid = indicator._format_slot_row("⠹", mid_slot, now + 0.5, max_cols=56)
+    assert w_mid <= 56
+    assert "Receiving objects" not in row_mid
+
+    long_slot = _SlotState(
+        name="extremely-long-enterprise-monorepo-service-alpha-extra",
+        started_at=now,
+        last_heartbeat_at=now,
+        last_message="Receiving objects: 64% (128/200)",
+    )
+    w_long, row_long = indicator._format_slot_row(
+        "⠹", long_slot, now + 0.5, max_cols=56
+    )
+    assert w_long <= 56
+    assert _display_width(row_long) == w_long
+    assert "…" in row_long
+    assert "… ..." not in row_long
+    indicator.close()
+
+
+def test_multirow_reflow_100_to_58_upward_pre_erase() -> None:
+    r"""Narrowing ``100 -> 58`` pre-erases the exact wrapped physical row count."""
+    from vcspull.cli._progress import _reflow_physical_rows, _SlotState
+
+    dims = [100, 24]
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        slots=3,
+        total_repos=3,
+        size_provider=lambda: (dims[0], dims[1]),
+    )
+    now = time.monotonic() - 0.3
+    indicator._batch_started_at = now
+    for idx in range(3):
+        indicator._slots[idx] = _SlotState(
+            name=f"service-repository-{idx}",
+            started_at=now,
+            last_heartbeat_at=now,
+            last_message="Receiving objects:  64% (1280/2000), 14.20 MiB | 8.10 MiB/s",
+        )
+
+    indicator._render_multirow_tty("⠹")
+    drawn_widths = list(indicator._prev_row_widths)
+    assert len(drawn_widths) == 4
+    assert any(w > 58 for w in drawn_widths)
+
+    # Simulate live terminal narrowing 100 -> 58 before slot 0 finishes.
+    dims[0] = 58
+    expected_phys = _reflow_physical_rows(drawn_widths, 58)
+    assert expected_phys > len(drawn_widths)
+
+    before_len = len(stream.getvalue())
+    assert indicator.finish_slot(0, final_line="✓ Synced service-repository-0") is True
+    delta = stream.getvalue()[before_len:]
+
+    expected_erase = "\r\x1b[2K" + ("\x1b[1A\r\x1b[2K" * (expected_phys - 1))
+    erase_pos = delta.find(expected_erase)
+    perm_pos = delta.find("✓ Synced service-repository-0")
+    assert erase_pos != -1
+    assert perm_pos > erase_pos
+    assert all(w <= 56 for w in indicator._prev_row_widths)
+    indicator.close()
+
+
+def test_multirow_non_tty_heartbeats_and_no_chunk_tearing() -> None:
+    """Non-TTY multi-slot mode emits zero cursor escapes and buffers torn chunks."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=False,
+        slots=2,
+        total_repos=2,
+    )
+    indicator.start_slot(0, "alpha")
+    indicator.start_slot(1, "beta")
+    indicator.update_slot(0, "Cloning into ")
+    indicator.update_slot(1, "Receiving: 10%\rReceiving: 100%\n")
+    indicator.update_slot(0, "'alpha'...\n")
+
+    assert indicator._slots[0] is not None
+    assert indicator._slots[1] is not None
+    indicator._slots[0].last_heartbeat_at -= 60.0
+    indicator._slots[0].started_at -= 60.0
+    indicator._slots[1].last_heartbeat_at -= 45.0
+    indicator._slots[1].started_at -= 45.0
+    indicator.heartbeat()
+
+    assert indicator.finish_slot(0, final_line="✓ Synced alpha") is False
+    assert indicator.finish_slot(1, final_line="✓ Synced beta") is False
+    indicator.close()
+
+    out = stream.getvalue()
+    assert "\x1b[" not in out
+    assert "\r" not in out
+    assert "Cloning into 'alpha'...\n" in out
+    assert "Receiving: 100%\n" in out
+    assert "... still syncing alpha" in out
+    assert "... still syncing beta" in out
+
+
+def test_multirow_grace_defers_cursor_hide_on_warm_batch() -> None:
+    """Fast parallel batches finishing inside 80ms emit zero cursor-hide escapes."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        slots=2,
+        total_repos=2,
+    )
+    indicator.start_slot(0, "alpha")
+    indicator.start_slot(1, "beta")
+    assert indicator.finish_slot(0, final_line="✓ Synced alpha") is True
+    assert indicator.finish_slot(1, final_line="✓ Synced beta") is True
+    indicator.close()
+
+    out = stream.getvalue()
+    assert "\033[?25l" not in out
+    assert "\033[?25h" not in out
+    assert "✓ Synced alpha\n" in out
+    assert "✓ Synced beta\n" in out
+
+
+def test_single_slot_render_tty_clamps_width_and_height_on_narrow_pane() -> None:
+    """Sequential ``_render_tty`` clamps panel lines and spinner width on tiny panes."""
+    from vcspull.cli._progress import _display_width, _reflow_physical_rows
+
+    assert _reflow_physical_rows([23, 72, 65, 31], 58, cur_lines=4) == 4
+
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        output_lines=5,
+        size_provider=lambda: (32, 4),
+    )
+    indicator._active_repo = "very-long-microservice-repository-alpha"
+    for idx in range(5):
+        indicator.add_output_line(
+            f"Receiving objects: {idx}0% (420/627), 12.4 MiB/s, very-long-detail\n"
+        )
+    indicator._render_tty(
+        frame="⠋",
+        name="very-long-microservice-repository-alpha",
+        elapsed=1.2,
+    )
+    assert indicator._panel_visible_lines == 2
+    assert indicator._last_line_len <= 30
+    rendered_lines = (
+        stream.getvalue()
+        .replace("\x1b[?2026h", "")
+        .replace("\x1b[?2026l", "")
+        .replace("\r", "")
+        .replace("\033[2K", "")
+        .split("\n")
+    )
+    assert len(rendered_lines) == 3
+    assert all(_display_width(row) <= 30 for row in rendered_lines)
+    indicator.close()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import collections.abc
+import contextlib
 import json
 import sys
 import typing as t
@@ -330,6 +332,30 @@ class OutputFormatter:
         """
         self.mode = mode
         self._json_buffer: list[OutputPayload] = []
+        self._text_sink: collections.abc.Callable[[str], None] | None = None
+
+    @contextlib.contextmanager
+    def redirect_text(
+        self,
+        sink: collections.abc.Callable[[str], None] | None,
+    ) -> collections.abc.Iterator[None]:
+        r"""Route human-mode ``emit_text`` writes through ``sink`` while active.
+
+        Examples
+        --------
+        >>> seen: list[str] = []
+        >>> fmt = OutputFormatter(OutputMode.HUMAN)
+        >>> with fmt.redirect_text(seen.append):
+        ...     fmt.emit_text("hello")
+        >>> seen
+        ['hello\n']
+        """
+        previous = self._text_sink
+        self._text_sink = sink
+        try:
+            yield
+        finally:
+            self._text_sink = previous
 
     def emit(self, data: OutputPayload | PlanEntry | PlanSummary) -> None:
         """Emit a data event.
@@ -364,8 +390,11 @@ class OutputFormatter:
             Text to output
         """
         if self.mode == OutputMode.HUMAN:
-            sys.stdout.write(text + "\n")
-            sys.stdout.flush()
+            if self._text_sink is not None:
+                self._text_sink(text + "\n")
+            else:
+                sys.stdout.write(text + "\n")
+                sys.stdout.flush()
 
     def finalize(self) -> None:
         """Finalize output (flush JSON buffer if needed)."""
