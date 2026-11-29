@@ -70,6 +70,20 @@ names.
 
 ### What's new
 
+#### Parallel batch synchronization via `vcspull sync --jobs` (#546)
+
+{ref}`cli-sync` now updates multiple matched repositories concurrently by
+default (`min(8, (os.cpu_count() or 4) * 2)` workers). Tune worker count with
+`--jobs N` (`-j N`) or `VCSPULL_JOBS`, or pass `--jobs 1` to synchronize
+repositories sequentially in configuration order.
+
+Interactive terminals render a `[done/total] · elapsed` header above active
+worker rows while completed lines, errors, recovery hints, and worktree updates
+scroll above the footer; `--json` and `--ndjson` emit repository events in
+completion order. `--exit-on-error` stops queued dispatches while draining
+in-flight workers cleanly, and Ctrl-C stops all active worker process groups
+and preserves exit status `130`.
+
 #### Config output styles in `vcspull fmt --style` (#516)
 
 {ref}`cli-fmt` accepts `--style {concise,standard,verbose}` (backed by

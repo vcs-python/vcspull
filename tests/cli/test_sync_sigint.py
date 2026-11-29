@@ -19,9 +19,11 @@ import pytest
 if t.TYPE_CHECKING:
     from libvcs.sync.git import GitSync
 
+    from vcspull.types import RepoEntryDict
+
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
-@pytest.mark.parametrize("mode", ["main", "included", "worktree"])
+@pytest.mark.parametrize("mode", ["main", "parallel_main", "included", "worktree"])
 def test_sync_interrupt_stops_worker(
     git_repo: GitSync, tmp_path: pathlib.Path, mode: str
 ) -> None:
@@ -31,7 +33,7 @@ def test_sync_interrupt_stops_worker(
     from libvcs import GitSync
 
     checkout = git_repo
-    entry: dict[str, t.Any] = {
+    entry: RepoEntryDict = {
         "repo": f"git+{git_repo.url}",
         "working_copy": {
             "tag": "before-update",
@@ -39,7 +41,19 @@ def test_sync_interrupt_stops_worker(
         },
     }
     arguments = ["sync", "--all", "--no-log-file", "--timeout", "30"]
-    if mode != "main":
+    workspace_entries: dict[str, RepoEntryDict] = {git_repo.path.name: entry}
+    if mode == "parallel_main":
+        sibling_path = git_repo.path.parent / "sibling_repo"
+        subprocess.run(
+            ["git", "clone", str(git_repo.url), str(sibling_path)],
+            check=True,
+            capture_output=True,
+        )
+        workspace_entries["sibling_repo"] = {
+            "repo": f"git+{git_repo.url}",
+        }
+        arguments.extend(["--jobs", "2"])
+    elif mode != "main":
         path = tmp_path / "linked"
         git_repo.run(["worktree", "add", "--detach", str(path), "HEAD"])
         checkout = GitSync(url=git_repo.url, path=path)
@@ -70,9 +84,7 @@ def test_sync_interrupt_stops_worker(
     )
     hook.chmod(0o700)
     config = tmp_path / "repos.json"
-    config.write_text(
-        json.dumps({str(git_repo.path.parent): {git_repo.path.name: entry}})
-    )
+    config.write_text(json.dumps({str(git_repo.path.parent): workspace_entries}))
     spec = importlib.util.find_spec("vcspull")
     assert spec is not None
     assert spec.origin is not None
@@ -113,7 +125,7 @@ def test_sync_interrupt_stops_worker(
             events = [json.loads(line) for line in output.splitlines()]
             event = next(item for item in events if item.get("status") == "interrupted")
             assert event["update_state"] == "unknown"
-            if mode != "main":
+            if mode not in {"main", "parallel_main"}:
                 assert event["exists"] is None
                 assert event["is_dirty"] is None
             retained = event["retained_recoveries"]

@@ -8,14 +8,17 @@ import collections.abc
 import copy
 import dataclasses
 import datetime as dt
+import functools
 import logging
 import os
 import pathlib
+import queue
 import re
 import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 import typing as t
 
@@ -66,7 +69,7 @@ from ._output import (
     PlanSummary,
     get_output_mode,
 )
-from ._progress import SyncStatusIndicator, build_indicator
+from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
 from ._workspaces import filter_by_workspace
 from .status import StatusResult, check_repo_status
 from .worktree import _emit_worktree_entry
@@ -763,10 +766,23 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         default=None,
         metavar="N",
         help=(
-            "live-trail panel height for streaming subprocess output "
-            "above the spinner (default: 3; 0 hides; -1 unbounded; env: "
-            "VCSPULL_PROGRESS_LINES). The panel collapses when each repo "
-            "finishes, leaving only the permanent ✓ Synced line."
+            "live-trail panel height for sequential sync output above the "
+            "spinner (default: 3; 0 streams plain lines in --jobs 1 and hides "
+            "per-row snippets in parallel runs; -1 unbounded; env: "
+            "VCSPULL_PROGRESS_LINES)"
+        ),
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        dest="jobs",
+        type=_positive_int_arg,
+        default=None,
+        metavar="N",
+        help=(
+            "number of repositories to synchronize concurrently "
+            f"(default: {_DEFAULT_SYNC_JOBS}; env: VCSPULL_JOBS; "
+            "pass -j 1 for sequential sync)"
         ),
     )
     parser.add_argument(
@@ -802,14 +818,7 @@ class _TimedOutRepo:
 
 
 def _positive_int_arg(value: str) -> int:
-    """Validate ``--timeout`` accepts only positive integers.
-
-    A timeout of zero or negative seconds is meaningless: the watchdog
-    would either return immediately (timed out) or never (logically
-    invalid). The earlier permissive ``_resolve_repo_timeout`` silently
-    fell back to the default on these inputs, which masked typos like
-    ``--timeout -10`` (intended ``10``) where the user assumed the
-    flag had taken effect.
+    """Validate CLI integer flags accept only positive integers.
 
     Examples
     --------
@@ -818,23 +827,23 @@ def _positive_int_arg(value: str) -> int:
     >>> _positive_int_arg("0")
     Traceback (most recent call last):
     ...
-    argparse.ArgumentTypeError: --timeout must be a positive integer (got 0)
+    argparse.ArgumentTypeError: must be a positive integer (got 0)
     >>> _positive_int_arg("-5")
     Traceback (most recent call last):
     ...
-    argparse.ArgumentTypeError: --timeout must be a positive integer (got -5)
+    argparse.ArgumentTypeError: must be a positive integer (got -5)
     >>> _positive_int_arg("abc")
     Traceback (most recent call last):
     ...
-    argparse.ArgumentTypeError: --timeout must be an integer (got 'abc')
+    argparse.ArgumentTypeError: must be an integer (got 'abc')
     """
     try:
         parsed = int(value)
     except ValueError:
-        msg = f"--timeout must be an integer (got {value!r})"
+        msg = f"must be an integer (got {value!r})"
         raise argparse.ArgumentTypeError(msg) from None
     if parsed <= 0:
-        msg = f"--timeout must be a positive integer (got {parsed})"
+        msg = f"must be a positive integer (got {parsed})"
         raise argparse.ArgumentTypeError(msg)
     return parsed
 
@@ -955,6 +964,42 @@ def _resolve_panel_lines(cli_value: int | None) -> int:
     return _DEFAULT_PANEL_LINES
 
 
+_DEFAULT_SYNC_JOBS = min(8, (os.cpu_count() or 4) * 2)
+
+
+def _resolve_jobs(cli_jobs: int | None) -> int:
+    """Resolve worker concurrency from ``--jobs``, ``VCSPULL_JOBS``, or default.
+
+    Examples
+    --------
+    >>> import os
+    >>> _ = os.environ.pop("VCSPULL_JOBS", None)
+    >>> _resolve_jobs(4)
+    4
+    >>> _resolve_jobs(None) >= 1
+    True
+    """
+    if cli_jobs is not None and cli_jobs > 0:
+        return cli_jobs
+    env_value = os.environ.get("VCSPULL_JOBS")
+    if env_value:
+        try:
+            parsed = int(env_value)
+        except ValueError:
+            log.warning(
+                "Ignoring non-integer VCSPULL_JOBS=%s",
+                env_value,
+            )
+        else:
+            if parsed > 0:
+                return parsed
+            log.warning(
+                "Ignoring non-positive VCSPULL_JOBS=%s",
+                env_value,
+            )
+    return min(8, (os.cpu_count() or 4) * 2)
+
+
 class _SyncInterruptedAfterSummary(KeyboardInterrupt):
     """Internal marker: ``_sync_impl`` already emitted the interrupt summary.
 
@@ -1016,29 +1061,24 @@ def _exit_on_sigint() -> t.NoReturn:
 
 
 class _IndicatorStreamProxy:
-    r"""File-like adapter that routes writes through a ``SyncStatusIndicator``.
+    r"""File-like adapter routing logger writes through a synchronized sink."""
 
-    Installed on the ``libvcs`` / ``vcspull`` logger ``StreamHandler`` while
-    the spinner is active so logged lines clear the spinner before they
-    print, instead of appending to its in-flight ``\r``-redrawn line.
-    """
-
-    def __init__(self, indicator: SyncStatusIndicator) -> None:
-        self._indicator = indicator
+    def __init__(
+        self,
+        target: SyncStatusIndicator | collections.abc.Callable[[str], None],
+    ) -> None:
+        self._write = target if callable(target) else target.write
 
     def write(self, text: str) -> int:
-        self._indicator.write(text)
+        self._write(text)
         return len(text)
 
     def flush(self) -> None:
-        # ``SyncStatusIndicator.write`` flushes on every call; nothing extra
-        # to do here, but ``logging.StreamHandler.emit`` calls ``flush()``
-        # unconditionally so we must accept the no-op.
         return
 
 
 def _install_indicator_log_diverter(
-    indicator: SyncStatusIndicator,
+    indicator: SyncStatusIndicator | collections.abc.Callable[[str], None],
 ) -> collections.abc.Callable[[], None]:
     """Rebind the ``libvcs`` / ``vcspull`` stream handlers through ``indicator``.
 
@@ -1111,6 +1151,7 @@ def _sync_repo_with_watchdog(
     timeout: float,
     is_human: bool,
     yes: bool = False,
+    cancel_event: threading.Event | None = None,
 ) -> _SyncOutcome:
     """Run sync in an owned process and stop its descendants before returning."""
     return run_sync_process(
@@ -1119,6 +1160,7 @@ def _sync_repo_with_watchdog(
         timeout=timeout,
         is_human=is_human,
         yes=yes,
+        cancel_event=cancel_event,
     )
 
 
@@ -1373,6 +1415,7 @@ def sync(
     log_file: str | pathlib.Path | None = None,
     no_log_file: bool = False,
     panel_lines: int | None = None,
+    jobs: int | None = None,
     yes: bool = False,
     include_project: bool = True,
     trust_project: bool = False,
@@ -1383,6 +1426,7 @@ def sync(
 
     repo_timeout = _resolve_repo_timeout(timeout)
     resolved_panel_lines = _resolve_panel_lines(panel_lines)
+    resolved_jobs = _resolve_jobs(jobs)
 
     # Set up the debug log file early so libvcs's per-repo activity is also
     # captured. The path is surfaced to the user only when something failed
@@ -1429,6 +1473,7 @@ def sync(
             log_file_path=log_file_path,
             dry_run=dry_run,
             panel_lines=resolved_panel_lines,
+            jobs=resolved_jobs,
             yes=yes,
             include_project=include_project,
             trust_project=trust_project,
@@ -1486,6 +1531,7 @@ def _sync_impl(
     repo_timeout: int,
     log_file_path: pathlib.Path | None,
     panel_lines: int,
+    jobs: int = 1,
     yes: bool = False,
     include_project: bool = True,
     trust_project: bool = False,
@@ -1642,6 +1688,7 @@ def _sync_impl(
         return
 
     is_human = formatter.mode == OutputMode.HUMAN
+    effective_jobs = 1 if jobs <= 1 else min(jobs, len(found_repos))
 
     summary = {
         "total": 0,
@@ -1658,6 +1705,8 @@ def _sync_impl(
         color=color,
         colors=colors,
         output_lines=panel_lines,
+        slots=effective_jobs,
+        total_repos=total_repos,
     )
 
     progress_callback: ProgressCallback
@@ -1682,29 +1731,61 @@ def _sync_impl(
 
         progress_callback = silent_progress
 
+    plain_lock = threading.Lock()
+
+    def _locked_stdout_write(text: str) -> None:
+        with plain_lock:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+
     restore_log_streams: collections.abc.Callable[[], None] | None = None
+    text_sink: collections.abc.Callable[[str], None] | None = None
     if indicator.enabled:
         restore_log_streams = _install_indicator_log_diverter(indicator)
+        if effective_jobs > 1:
+            text_sink = indicator.write
+    elif effective_jobs > 1 and is_human:
+        restore_log_streams = _install_indicator_log_diverter(_locked_stdout_write)
+        text_sink = _locked_stdout_write
 
     interrupted = False
     try:
-        _run_sync_loop(
-            found_repos=found_repos,
-            formatter=formatter,
-            colors=colors,
-            summary=summary,
-            timed_out_repos=timed_out_repos,
-            progress_callback=progress_callback,
-            is_human=is_human,
-            repo_timeout=repo_timeout,
-            exit_on_error=exit_on_error,
-            include_worktrees=include_worktrees,
-            dry_run=dry_run,
-            parser=parser,
-            log_file_path=log_file_path,
-            indicator=indicator,
-            yes=yes,
-        )
+        with formatter.redirect_text(text_sink):
+            if effective_jobs == 1:
+                _run_sync_loop(
+                    found_repos=found_repos,
+                    formatter=formatter,
+                    colors=colors,
+                    summary=summary,
+                    timed_out_repos=timed_out_repos,
+                    progress_callback=progress_callback,
+                    is_human=is_human,
+                    repo_timeout=repo_timeout,
+                    exit_on_error=exit_on_error,
+                    include_worktrees=include_worktrees,
+                    dry_run=dry_run,
+                    parser=parser,
+                    log_file_path=log_file_path,
+                    indicator=indicator,
+                    yes=yes,
+                )
+            else:
+                _run_sync_parallel(
+                    found_repos=found_repos,
+                    effective_jobs=effective_jobs,
+                    formatter=formatter,
+                    colors=colors,
+                    summary=summary,
+                    timed_out_repos=timed_out_repos,
+                    is_human=is_human,
+                    repo_timeout=repo_timeout,
+                    exit_on_error=exit_on_error,
+                    include_worktrees=include_worktrees,
+                    dry_run=dry_run,
+                    indicator=indicator,
+                    plain_write=_locked_stdout_write if is_human else None,
+                    yes=yes,
+                )
     except KeyboardInterrupt:
         # Ctrl-C during the loop: stop the indicator cleanly, print a
         # partial summary via the formatter, then hand termination
@@ -1756,13 +1837,222 @@ def _sync_impl(
             f"{colors.info('→')} Full debug log: {colors.muted(str(log_file_path))}",
         )
 
-    if exit_on_error and unmatched_count > 0:
+    if exit_on_error and (unmatched_count > 0 or summary.get("failed", 0) > 0):
         formatter.finalize()
         if parser is not None:
             parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
         raise SystemExit(EXIT_ON_ERROR_MSG)
 
     formatter.finalize()
+
+
+@dataclasses.dataclass(slots=True)
+class _WorkerDone:
+    """Completion payload delivered from a parallel sync worker thread.
+
+    Attributes
+    ----------
+    slot_id : int
+        Worker slot index in ``0 .. effective_jobs - 1``.
+    repo : ConfigDict
+        Repository entry that completed or was interrupted.
+    outcome : _SyncOutcome | None
+        Watchdog synchronization outcome.
+    interrupted : bool
+        Whether execution stopped on ``SIGINT`` or cancellation.
+    fatal_exc : BaseException | None
+        Unexpected exception raised inside the worker thread.
+    """
+
+    slot_id: int
+    repo: ConfigDict
+    outcome: _SyncOutcome | None = None
+    interrupted: bool = False
+    fatal_exc: BaseException | None = None
+
+
+def _make_sync_event(
+    repo: ConfigDict,
+) -> tuple[str, str, str, str, dict[str, JsonValue]]:
+    repo_name = str(repo.get("name", "unknown"))
+    repo_path = str(repo.get("path", "unknown"))
+    workspace_label = str(repo.get("workspace_root", ""))
+    display_repo_path = str(PrivatePath(repo_path))
+    event: dict[str, JsonValue] = {
+        "reason": "sync",
+        "name": repo_name,
+        "path": display_repo_path,
+        "workspace_root": workspace_label,
+    }
+    return repo_name, repo_path, workspace_label, display_repo_path, event
+
+
+def _record_interrupted_repo(
+    *,
+    formatter: OutputFormatter,
+    summary: dict[str, int],
+    event: dict[str, JsonValue],
+    outcome: _SyncOutcome,
+) -> None:
+    summary["interrupted"] = summary.get("interrupted", 0) + 1
+    event["status"] = "interrupted"
+    if outcome.result is not None:
+        event.update(sync_result_data(outcome.result))
+    event["retained_recoveries"] = [
+        sync_result_data(result) for result in outcome.retained_recoveries
+    ]
+    formatter.emit(event)
+    _emit_recoveries(formatter, outcome)
+
+
+def _record_repo_outcome(
+    *,
+    repo: ConfigDict,
+    repo_name: str,
+    repo_path: str,
+    workspace_label: str,
+    display_repo_path: str,
+    event: dict[str, JsonValue],
+    outcome: _SyncOutcome,
+    formatter: OutputFormatter,
+    colors: Colors,
+    summary: dict[str, int],
+    timed_out_repos: list[_TimedOutRepo],
+    is_human: bool,
+    finish_indicator: collections.abc.Callable[[str | None], bool],
+) -> bool:
+    """Emit a completed repository's event and output; return ``True`` on failure."""
+    if outcome.result is not None:
+        event.update(sync_result_data(outcome.result))
+    if outcome.retained_recoveries:
+        event["retained_recoveries"] = [
+            sync_result_data(result) for result in outcome.retained_recoveries
+        ]
+
+    if outcome.status == "timed_out":
+        summary["timed_out"] += 1
+        summary["failed"] += 1
+        timed_out_repos.append(
+            _TimedOutRepo(
+                name=repo_name,
+                path=repo_path,
+                workspace_root=workspace_label,
+                duration=outcome.duration,
+            ),
+        )
+        event["status"] = "timed_out"
+        event["duration_ms"] = int(outcome.duration * 1000)
+        if outcome.captured_output:
+            event["details"] = outcome.captured_output.strip()
+        permanent = (
+            f"{colors.warning('-')} Timed out {colors.info(repo_name)} "
+            f"after {colors.warning(f'{outcome.duration:.1f}s')} "
+            f"{colors.muted('→')} {display_repo_path}"
+        )
+        wrote_final = finish_indicator(permanent if is_human else None)
+        formatter.emit(event)
+        if not wrote_final:
+            formatter.emit_text(permanent)
+        _emit_recoveries(formatter, outcome)
+        return True
+
+    if outcome.status == "failed":
+        summary["failed"] += 1
+        err = outcome.error
+        raw_err = (str(err).strip() if err is not None else "") or "unknown error"
+        err_msg = raw_err.removeprefix(f"Sync failed for {repo_name}: ")
+        event["status"] = "error"
+        event["error"] = err_msg
+        if outcome.captured_output:
+            event["details"] = outcome.captured_output.strip()
+        permanent = (
+            f"{colors.error('✗')} Failed syncing {colors.info(repo_name)}: "
+            f"{colors.error(err_msg)}"
+        )
+        wrote_final = finish_indicator(permanent if is_human else None)
+        formatter.emit(event)
+        if is_human:
+            log.debug("Failed syncing %s", repo_name)
+        if log.isEnabledFor(logging.DEBUG) and err is not None:
+            import traceback
+
+            traceback.print_exception(type(err), err, err.__traceback__)
+        if not wrote_final:
+            formatter.emit_text(permanent)
+        _emit_recoveries(formatter, outcome)
+        if is_human:
+            _emit_branch_error_guidance(
+                formatter,
+                colors,
+                repo=repo,
+                err_msg=err_msg,
+            )
+        return True
+
+    summary["synced"] += 1
+    event["status"] = "synced"
+    permanent = (
+        f"{colors.success('✓')} Synced {colors.info(repo_name)} "
+        f"{colors.muted('→')} {display_repo_path}"
+    )
+    wrote_final = finish_indicator(permanent if is_human else None)
+    formatter.emit(event)
+    if not wrote_final:
+        formatter.emit_text(permanent)
+    _emit_recoveries(formatter, outcome)
+    return False
+
+
+def _sync_repo_worktrees(
+    *,
+    repo: ConfigDict,
+    repo_path: str,
+    workspace_label: str,
+    formatter: OutputFormatter,
+    colors: Colors,
+    summary: dict[str, int],
+    dry_run: bool,
+    yes: bool,
+    repo_timeout: int,
+    cancel_event: threading.Event | None = None,
+) -> tuple[bool, bool]:
+    """Synchronize a repository's worktrees; return ``(failed, interrupted)``."""
+    worktrees_config = repo.get("worktrees")
+    if not worktrees_config:
+        return False, False
+
+    workspace_path = expand_dir(pathlib.Path(workspace_label))
+    repo_path_obj = pathlib.Path(repo_path)
+
+    interrupted = False
+    try:
+        wt_result = sync_all_worktrees(
+            repo_path_obj,
+            worktrees_config,
+            workspace_path,
+            dry_run=dry_run,
+            allow_discard=yes,
+            repo_config=repo,
+            timeout=repo_timeout,
+            cancel_event=cancel_event,
+        )
+    except WorktreeInterrupted as error:
+        wt_result = error.result
+        interrupted = True
+
+    for entry in wt_result.entries:
+        _emit_worktree_entry(entry, formatter, colors)
+
+    summary["worktree_created"] = summary.get("worktree_created", 0) + wt_result.created
+    summary["worktree_updated"] = summary.get("worktree_updated", 0) + wt_result.updated
+    summary["worktree_failed"] = (
+        summary.get("worktree_failed", 0) + wt_result.errors + wt_result.blocked
+    )
+    summary["failed"] += wt_result.errors + wt_result.blocked
+
+    if interrupted:
+        summary["interrupted"] = summary.get("interrupted", 0) + 1
+    return bool(wt_result.errors or wt_result.blocked), interrupted
 
 
 def _run_sync_loop(
@@ -1783,32 +2073,13 @@ def _run_sync_loop(
     indicator: SyncStatusIndicator,
     yes: bool = False,
 ) -> None:
-    """Iterate the repositories and drive the watchdog + indicator."""
+    """Iterate the repositories sequentially and drive the watchdog + indicator."""
     for repo in found_repos:
-        repo_name = repo.get("name", "unknown")
-        repo_path = repo.get("path", "unknown")
-        workspace_label = repo.get("workspace_root", "")
-        display_repo_path = str(PrivatePath(repo_path))
-
+        repo_name, repo_path, workspace_label, display_repo_path, event = (
+            _make_sync_event(repo)
+        )
         summary["total"] += 1
         indicator.heartbeat()
-
-        event: dict[str, JsonValue] = {
-            "reason": "sync",
-            "name": repo_name,
-            "path": display_repo_path,
-            "workspace_root": str(workspace_label),
-        }
-
-        # Manual ``start_repo`` / ``stop_repo`` instead of the
-        # ``with indicator.repo(...)`` context manager: we want
-        # ``stop_repo`` to receive the permanent line so the spinner
-        # collapse + completion print happen as ONE atomic ANSI write
-        # under the lock. The ``with`` form fires ``stop_repo()`` (no
-        # args) on exit, before we know the outcome -- which means the
-        # spinner clears, then the formatter writes the permanent line
-        # in a separate stream call. That two-step is the source of the
-        # flicker reporters have called out.
         indicator.start_repo(repo_name)
         try:
             if include_worktrees:
@@ -1824,70 +2095,45 @@ def _run_sync_loop(
             )
         except SyncInterrupted as error:
             indicator.stop_repo()
-            summary["interrupted"] = summary.get("interrupted", 0) + 1
-            event["status"] = "interrupted"
-            if error.outcome.result is not None:
-                event.update(sync_result_data(error.outcome.result))
-            event["retained_recoveries"] = [
-                sync_result_data(result) for result in error.outcome.retained_recoveries
-            ]
-            formatter.emit(event)
-            _emit_recoveries(formatter, error.outcome)
+            _record_interrupted_repo(
+                formatter=formatter,
+                summary=summary,
+                event=event,
+                outcome=error.outcome,
+            )
             raise
         except exc.VCSPullError as error:
             outcome = _SyncOutcome(status="failed", error=error)
         except BaseException:
-            # Any exception (KeyboardInterrupt, runtime crash) tears the
-            # indicator down with no replacement line; the surrounding
-            # ``except KeyboardInterrupt`` in ``_sync_impl`` still owns
-            # the partial-summary print.
             indicator.stop_repo()
             raise
 
-        if outcome.result is not None:
-            event.update(sync_result_data(outcome.result))
-
-        if outcome.retained_recoveries:
-            event["retained_recoveries"] = [
-                sync_result_data(result) for result in outcome.retained_recoveries
-            ]
-
-        if outcome.status == "timed_out":
-            summary["timed_out"] += 1
-            summary["failed"] += 1
-            timed_out_repos.append(
-                _TimedOutRepo(
-                    name=repo_name,
-                    path=str(repo_path),
-                    workspace_root=str(workspace_label),
-                    duration=outcome.duration,
-                ),
-            )
-            event["status"] = "timed_out"
-            event["duration_ms"] = int(outcome.duration * 1000)
-            if outcome.captured_output:
-                event["details"] = outcome.captured_output.strip()
-            permanent = (
-                f"{colors.warning('-')} Timed out {colors.info(repo_name)} "
-                f"after {colors.warning(f'{outcome.duration:.1f}s')} "
-                f"{colors.muted('→')} {display_repo_path}"
-            )
-            wrote_final = indicator.stop_repo(
-                final_line=permanent if is_human else None,
-            )
-            formatter.emit(event)
-            if not wrote_final:
-                formatter.emit_text(permanent)
-            _emit_recoveries(formatter, outcome)
+        repo_failed = _record_repo_outcome(
+            repo=repo,
+            repo_name=repo_name,
+            repo_path=repo_path,
+            workspace_label=workspace_label,
+            display_repo_path=display_repo_path,
+            event=event,
+            outcome=outcome,
+            formatter=formatter,
+            colors=colors,
+            summary=summary,
+            timed_out_repos=timed_out_repos,
+            is_human=is_human,
+            finish_indicator=indicator.stop_repo,
+        )
+        if repo_failed:
             if exit_on_error:
-                _emit_rerun_recipe(
-                    formatter,
-                    colors,
-                    timed_out_repos=timed_out_repos,
-                    timeout=repo_timeout,
-                )
+                if outcome.status == "timed_out":
+                    _emit_rerun_recipe(
+                        formatter,
+                        colors,
+                        timed_out_repos=timed_out_repos,
+                        timeout=repo_timeout,
+                    )
                 _emit_summary(formatter, colors, summary)
-                if log_file_path is not None:
+                if outcome.status == "timed_out" and log_file_path is not None:
                     formatter.emit_text(
                         f"{colors.info('→')} Full debug log: "
                         f"{colors.muted(str(log_file_path))}",
@@ -1895,110 +2141,309 @@ def _run_sync_loop(
                 formatter.finalize()
                 if parser is not None:
                     parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-                raise SystemExit(EXIT_ON_ERROR_MSG)
+                raise SystemExit(EXIT_ON_ERROR_MSG) from outcome.error
             continue
 
-        if outcome.status == "failed":
-            summary["failed"] += 1
-            err = outcome.error
-            err_msg = str(err) if err is not None else "unknown error"
-            event["status"] = "error"
-            event["error"] = err_msg
-            if outcome.captured_output:
-                event["details"] = outcome.captured_output.strip()
-            permanent = (
-                f"{colors.error('✗')} Failed syncing {colors.info(repo_name)}: "
-                f"{colors.error(err_msg)}"
+        if include_worktrees:
+            wt_failed, wt_interrupted = _sync_repo_worktrees(
+                repo=repo,
+                repo_path=repo_path,
+                workspace_label=workspace_label,
+                formatter=formatter,
+                colors=colors,
+                summary=summary,
+                dry_run=dry_run,
+                yes=yes,
+                repo_timeout=repo_timeout,
             )
-            wrote_final = indicator.stop_repo(
-                final_line=permanent if is_human else None,
-            )
-            formatter.emit(event)
-            if is_human:
-                log.debug("Failed syncing %s", repo_name)
-            if log.isEnabledFor(logging.DEBUG) and err is not None:
-                import traceback
-
-                traceback.print_exception(type(err), err, err.__traceback__)
-            if not wrote_final:
-                formatter.emit_text(permanent)
-            _emit_recoveries(formatter, outcome)
-            if is_human:
-                _emit_branch_error_guidance(
-                    formatter,
-                    colors,
-                    repo=repo,
-                    err_msg=err_msg,
-                )
-            if exit_on_error:
-                _emit_summary(formatter, colors, summary)
-                formatter.finalize()
-                if parser is not None:
-                    parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-                raise SystemExit(EXIT_ON_ERROR_MSG) from err
-            continue
-
-        summary["synced"] += 1
-        event["status"] = "synced"
-        permanent = (
-            f"{colors.success('✓')} Synced {colors.info(repo_name)} "
-            f"{colors.muted('→')} {display_repo_path}"
-        )
-        wrote_final = indicator.stop_repo(
-            final_line=permanent if is_human else None,
-        )
-        formatter.emit(event)
-        if not wrote_final:
-            formatter.emit_text(permanent)
-
-        _emit_recoveries(formatter, outcome)
-
-        # Sync worktrees if enabled and configured
-        worktrees_config = repo.get("worktrees")
-        if include_worktrees and worktrees_config:
-            workspace_path = expand_dir(pathlib.Path(str(workspace_label)))
-            repo_path_obj = pathlib.Path(str(repo_path))
-
-            interrupted = False
-            try:
-                wt_result = sync_all_worktrees(
-                    repo_path_obj,
-                    worktrees_config,
-                    workspace_path,
-                    dry_run=dry_run,
-                    allow_discard=yes,
-                    repo_config=repo,
-                    timeout=repo_timeout,
-                )
-            except WorktreeInterrupted as error:
-                wt_result = error.result
-                interrupted = True
-            for entry in wt_result.entries:
-                _emit_worktree_entry(entry, formatter, colors)
-
-            # Tally worktree results into summary
-            summary["worktree_created"] = (
-                summary.get("worktree_created", 0) + wt_result.created
-            )
-            summary["worktree_updated"] = (
-                summary.get("worktree_updated", 0) + wt_result.updated
-            )
-            summary["worktree_failed"] = (
-                summary.get("worktree_failed", 0) + wt_result.errors + wt_result.blocked
-            )
-            # Count worktree errors as failures for exit code
-            summary["failed"] += wt_result.errors + wt_result.blocked
-
-            if interrupted:
-                summary["interrupted"] = summary.get("interrupted", 0) + 1
+            if wt_interrupted:
                 raise KeyboardInterrupt
-
-            if exit_on_error and (wt_result.errors or wt_result.blocked):
+            if exit_on_error and wt_failed:
                 _emit_summary(formatter, colors, summary)
                 formatter.finalize()
                 if parser is not None:
                     parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
                 raise SystemExit(EXIT_ON_ERROR_MSG)
+
+
+def _run_sync_parallel(
+    *,
+    found_repos: list[ConfigDict],
+    effective_jobs: int,
+    formatter: OutputFormatter,
+    colors: Colors,
+    summary: dict[str, int],
+    timed_out_repos: list[_TimedOutRepo],
+    is_human: bool,
+    repo_timeout: int,
+    exit_on_error: bool,
+    include_worktrees: bool,
+    dry_run: bool,
+    indicator: SyncStatusIndicator,
+    plain_write: collections.abc.Callable[[str], None] | None,
+    yes: bool = False,
+) -> None:
+    """Synchronize repositories concurrently using a ``SimpleQueue`` worker pool."""
+    task_queue: queue.SimpleQueue[tuple[int, ConfigDict] | None] = queue.SimpleQueue()
+    done_queue: queue.SimpleQueue[_WorkerDone] = queue.SimpleQueue()
+    cancel_event = threading.Event()
+    plain_buf_lock = threading.Lock()
+    plain_bufs = [""] * effective_jobs
+
+    def _make_slot_progress(slot_id: int) -> ProgressCallback:
+        if is_human and indicator.enabled:
+            return lambda output, _ts: indicator.update_slot(slot_id, output)
+        if is_human:
+
+            def _plain_progress(output: str, _ts: dt.datetime) -> None:
+                if not output:
+                    return
+                with plain_buf_lock:
+                    plain_bufs[slot_id], lines = drain_complete_lines(
+                        plain_bufs[slot_id], output, strip_ansi=True
+                    )
+                if lines and plain_write is not None:
+                    plain_write("".join(line + "\n" for line in lines))
+
+            return _plain_progress
+        return lambda _out, _ts: None
+
+    def _flush_plain_slot(slot_id: int) -> None:
+        if not is_human or indicator.enabled or plain_write is None:
+            return
+        with plain_buf_lock:
+            if not plain_bufs[slot_id]:
+                return
+            plain_bufs[slot_id], trailing = drain_complete_lines(
+                plain_bufs[slot_id], "", flush_all=True, strip_ansi=True
+            )
+        if trailing:
+            plain_write("".join(line + "\n" for line in trailing))
+
+    def _worker() -> None:
+        while True:
+            item = task_queue.get()
+            if item is None:
+                return
+            slot_id, repo = item
+            try:
+                if include_worktrees:
+                    require_worktree_authorization(
+                        repo.get("worktrees") or [], allow_discard=yes
+                    )
+                outcome = _sync_repo_with_watchdog(
+                    repo,
+                    progress_callback=_make_slot_progress(slot_id),
+                    timeout=repo_timeout,
+                    is_human=is_human,
+                    yes=yes,
+                    cancel_event=cancel_event,
+                )
+            except SyncInterrupted as err:
+                done_queue.put(
+                    _WorkerDone(
+                        slot_id=slot_id,
+                        repo=repo,
+                        outcome=err.outcome,
+                        interrupted=True,
+                    )
+                )
+            except exc.VCSPullError as err:
+                done_queue.put(
+                    _WorkerDone(
+                        slot_id=slot_id,
+                        repo=repo,
+                        outcome=_SyncOutcome(status="failed", error=err),
+                    )
+                )
+            except BaseException as err:
+                done_queue.put(
+                    _WorkerDone(
+                        slot_id=slot_id,
+                        repo=repo,
+                        fatal_exc=err,
+                    )
+                )
+            else:
+                done_queue.put(
+                    _WorkerDone(
+                        slot_id=slot_id,
+                        repo=repo,
+                        outcome=outcome,
+                    )
+                )
+
+    threads = [
+        threading.Thread(
+            target=_worker,
+            daemon=True,
+            name=f"vcspull-sync-worker-{idx}",
+        )
+        for idx in range(effective_jobs)
+    ]
+    for thread in threads:
+        thread.start()
+
+    repo_iter = iter(found_repos)
+    in_flight = 0
+    stop_dispatch = False
+
+    def _dispatch_next(slot_id: int) -> bool:
+        nonlocal in_flight
+        repo = next(repo_iter, None)
+        if repo is None:
+            return False
+        repo_name = str(repo.get("name", "unknown"))
+        summary["total"] += 1
+        indicator.heartbeat()
+        indicator.start_slot(slot_id, repo_name)
+        task_queue.put((slot_id, repo))
+        in_flight += 1
+        return True
+
+    interrupted = False
+    pending_fatal: BaseException | None = None
+    try:
+        for slot_id in range(effective_jobs):
+            if not _dispatch_next(slot_id):
+                break
+
+        while in_flight > 0:
+            while True:
+                try:
+                    done = done_queue.get(timeout=0.2)
+                    break
+                except queue.Empty:
+                    indicator.heartbeat()
+
+            in_flight -= 1
+            _flush_plain_slot(done.slot_id)
+
+            if done.fatal_exc is not None:
+                indicator.finish_slot(done.slot_id)
+                if isinstance(done.fatal_exc, KeyboardInterrupt):
+                    interrupted = True
+                    break
+                pending_fatal = done.fatal_exc
+                break
+
+            assert done.outcome is not None
+            repo_name, repo_path, workspace_label, display_repo_path, event = (
+                _make_sync_event(done.repo)
+            )
+
+            if done.interrupted:
+                indicator.finish_slot(done.slot_id)
+                _record_interrupted_repo(
+                    formatter=formatter,
+                    summary=summary,
+                    event=event,
+                    outcome=done.outcome,
+                )
+                interrupted = True
+                break
+
+            repo_failed = _record_repo_outcome(
+                repo=done.repo,
+                repo_name=repo_name,
+                repo_path=repo_path,
+                workspace_label=workspace_label,
+                display_repo_path=display_repo_path,
+                event=event,
+                outcome=done.outcome,
+                formatter=formatter,
+                colors=colors,
+                summary=summary,
+                timed_out_repos=timed_out_repos,
+                is_human=is_human,
+                finish_indicator=functools.partial(indicator.finish_slot, done.slot_id),
+            )
+            if repo_failed and exit_on_error:
+                stop_dispatch = True
+
+            if (
+                not repo_failed
+                and include_worktrees
+                and not (exit_on_error and stop_dispatch)
+            ):
+                wt_failed, wt_interrupted = _sync_repo_worktrees(
+                    repo=done.repo,
+                    repo_path=repo_path,
+                    workspace_label=workspace_label,
+                    formatter=formatter,
+                    colors=colors,
+                    summary=summary,
+                    dry_run=dry_run,
+                    yes=yes,
+                    repo_timeout=repo_timeout,
+                    cancel_event=cancel_event,
+                )
+                if wt_interrupted:
+                    interrupted = True
+                    break
+                if wt_failed and exit_on_error:
+                    stop_dispatch = True
+
+            if not stop_dispatch:
+                _dispatch_next(done.slot_id)
+    except KeyboardInterrupt:
+        interrupted = True
+    finally:
+        if interrupted or pending_fatal is not None:
+            cancel_event.set()
+            indicator.close()
+            while in_flight > 0:
+                try:
+                    done = done_queue.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                except KeyboardInterrupt:
+                    continue
+                in_flight -= 1
+                _flush_plain_slot(done.slot_id)
+                indicator.finish_slot(done.slot_id)
+                if done.fatal_exc is not None:
+                    if pending_fatal is None and not isinstance(
+                        done.fatal_exc, KeyboardInterrupt
+                    ):
+                        pending_fatal = done.fatal_exc
+                    continue
+                assert done.outcome is not None
+                repo_name, repo_path, workspace_label, display_repo_path, event = (
+                    _make_sync_event(done.repo)
+                )
+                if done.interrupted:
+                    _record_interrupted_repo(
+                        formatter=formatter,
+                        summary=summary,
+                        event=event,
+                        outcome=done.outcome,
+                    )
+                else:
+                    _record_repo_outcome(
+                        repo=done.repo,
+                        repo_name=repo_name,
+                        repo_path=repo_path,
+                        workspace_label=workspace_label,
+                        display_repo_path=display_repo_path,
+                        event=event,
+                        outcome=done.outcome,
+                        formatter=formatter,
+                        colors=colors,
+                        summary=summary,
+                        timed_out_repos=timed_out_repos,
+                        is_human=is_human,
+                        finish_indicator=lambda _line: False,
+                    )
+        for _ in threads:
+            task_queue.put(None)
+        for thread in threads:
+            thread.join(timeout=1.0)
+
+    if pending_fatal is not None:
+        raise pending_fatal
+    if interrupted:
+        raise KeyboardInterrupt
 
 
 def _emit_recoveries(formatter: OutputFormatter, outcome: _SyncOutcome) -> None:

@@ -31,10 +31,17 @@ from vcspull.cli.sync import (
 sync_module = importlib.import_module("vcspull.cli.sync")
 
 if t.TYPE_CHECKING:
+    import collections.abc
+    import datetime as dt
     import pathlib
+    import queue
+    import threading
 
     from libvcs.sync.git import GitSync
     from libvcs.sync.svn import SvnSync
+
+    from vcspull.cli.sync import ProgressCallback, _WorkerDone
+    from vcspull.types import ConfigDict, WorktreeConfigDict
 
 
 def _noop_progress(output: str, timestamp: t.Any) -> None:
@@ -867,3 +874,588 @@ def test_watchdog_does_not_pollute_child_pythonpath(
 
     assert outcome.status == "synced", (outcome.error, outcome.captured_output)
     assert probe.read_text(encoding="utf-8") == "<unset>"
+
+
+def test_resolve_jobs_precedence_and_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``--jobs`` overrides ``VCSPULL_JOBS``; invalid env values warn and fall back."""
+    import logging
+    import os
+
+    from vcspull.cli.sync import _resolve_jobs
+
+    expected_default = min(8, (os.cpu_count() or 4) * 2)
+    monkeypatch.setenv("VCSPULL_JOBS", "6")
+    assert _resolve_jobs(3) == 3
+    assert _resolve_jobs(None) == 6
+
+    monkeypatch.delenv("VCSPULL_JOBS", raising=False)
+    assert _resolve_jobs(None) == expected_default
+
+    for bad in ("0", "-4", "many"):
+        caplog.clear()
+        monkeypatch.setenv("VCSPULL_JOBS", bad)
+        with caplog.at_level(logging.WARNING, logger="vcspull.cli.sync"):
+            assert _resolve_jobs(None) == expected_default
+        assert "VCSPULL_JOBS" in caplog.text
+
+
+@pytest.mark.parametrize("bad_jobs", ["0", "-2", "abc"])
+def test_cli_rejects_invalid_jobs_values(bad_jobs: str) -> None:
+    """``-j`` / ``--jobs`` rejects zero, negative, and non-integer inputs at parse."""
+    from vcspull.cli import create_parser
+
+    parser = create_parser(return_subparsers=False)
+    with pytest.raises(SystemExit) as excinfo:
+        parser.parse_args(["sync", "--all", "--jobs", bad_jobs])
+    assert excinfo.value.code == 2
+
+
+def _run_sync_all(
+    *,
+    color: str = "never",
+    exit_on_error: bool = False,
+    output_ndjson: bool = False,
+    include_worktrees: bool = False,
+    timeout: int | None = None,
+    jobs: int | None = None,
+    yes: bool = False,
+) -> None:
+    """Invoke ``vcspull.cli.sync.sync`` with ``--all --no-log-file`` defaults."""
+    from vcspull.cli.sync import sync as sync_fn
+
+    sync_fn(
+        repo_patterns=[],
+        config=None,
+        workspace_root=None,
+        dry_run=False,
+        output_json=False,
+        output_ndjson=output_ndjson,
+        color=color,
+        exit_on_error=exit_on_error,
+        show_unchanged=False,
+        summary_only=False,
+        long_view=False,
+        relative_paths=False,
+        fetch=False,
+        offline=False,
+        verbosity=0,
+        sync_all=True,
+        no_log_file=True,
+        include_worktrees=include_worktrees,
+        timeout=timeout,
+        jobs=jobs,
+        yes=yes,
+    )
+
+
+def test_parallel_human_mode_six_repos_jobs_two(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """``jobs=2`` across 6 repos bounds peak concurrency to 2 and syncs all 6."""
+    import threading
+
+    from libvcs import SyncResult
+
+    repos = [
+        {
+            "name": f"repo-{idx}",
+            "path": str(tmp_path / f"repo-{idx}"),
+            "url": f"git+https://example.com/repo-{idx}.git",
+            "workspace_root": str(tmp_path),
+        }
+        for idx in range(6)
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+
+    state_lock = threading.Lock()
+    active = 0
+    peak = 0
+    both_entered = threading.Event()
+
+    def _fake_watchdog(
+        repo: ConfigDict,
+        *,
+        progress_callback: collections.abc.Callable[[str, dt.datetime | None], None],
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        del timeout, is_human, yes, cancel_event
+        nonlocal active, peak
+        with state_lock:
+            active += 1
+            peak = max(peak, active)
+            if active >= 2:
+                both_entered.set()
+        both_entered.wait(timeout=0.2)
+        progress_callback(f"Cloning {repo['name']}\n", None)
+        time.sleep(0.02)
+        with state_lock:
+            active -= 1
+        return sync_process.SyncOutcome(status="synced", result=SyncResult())
+
+    monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _fake_watchdog)
+    _run_sync_all(color="auto", jobs=2)
+
+    out = capsys.readouterr().out
+    assert peak == 2
+    for idx in range(6):
+        assert f"Synced repo-{idx}" in out
+    assert "Summary: 6 repos, 6 synced, 0 failed" in out
+
+
+def test_parallel_exit_on_error_stops_dispatch_and_skips_post_failure_worktrees(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """``--exit-on-error`` stops dispatching, drains in-flight, and skips worktrees."""
+    import threading
+
+    from libvcs import SyncResult
+
+    from vcspull.cli.sync import SyncFailedError
+
+    repos = [
+        {
+            "name": f"repo-{idx}",
+            "path": str(tmp_path / f"repo-{idx}"),
+            "url": f"git+https://example.com/repo-{idx}.git",
+            "workspace_root": str(tmp_path),
+            "worktrees": [{"dir": f"../wt-{idx}", "branch": "main"}],
+        }
+        for idx in range(5)
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+    monkeypatch.setattr(
+        sync_module, "require_worktree_authorization", lambda *_a, **_kw: None
+    )
+
+    wt_calls: list[str] = []
+    monkeypatch.setattr(
+        sync_module,
+        "sync_all_worktrees",
+        lambda repo_path, *_a, **_kw: wt_calls.append(str(repo_path)),
+    )
+
+    attempted: list[str] = []
+    attempted_lock = threading.Lock()
+    both_started = threading.Event()
+    repo0_done = threading.Event()
+
+    def _fake_watchdog(
+        repo: ConfigDict,
+        *,
+        progress_callback: ProgressCallback,
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        del progress_callback, timeout, is_human, yes, cancel_event
+        name = str(repo["name"])
+        with attempted_lock:
+            attempted.append(name)
+            if len(attempted) >= 2:
+                both_started.set()
+        both_started.wait(timeout=1.0)
+        if name == "repo-0":
+            res = SyncResult()
+            res.add_error("dirty", "working copy has local changes")
+            repo0_done.set()
+            return sync_process.SyncOutcome(
+                status="failed",
+                result=res,
+                error=SyncFailedError(name, res),
+            )
+        repo0_done.wait(timeout=1.0)
+        time.sleep(0.03)
+        return sync_process.SyncOutcome(status="synced", result=SyncResult())
+
+    monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _fake_watchdog)
+
+    with pytest.raises(SystemExit, match="exit-on-error"):
+        _run_sync_all(exit_on_error=True, include_worktrees=True, jobs=2)
+
+    out = capsys.readouterr().out
+    assert set(attempted) == {"repo-0", "repo-1"}
+    assert wt_calls == []
+    assert "✗ Failed syncing repo-0: dirty: working copy has local changes" in out
+    assert "Sync failed for repo-0" not in out
+
+
+def test_parallel_include_worktrees_syncs_worktrees(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """``--include-worktrees`` runs worktree sync with ``cancel_event`` in parallel."""
+    from libvcs import SyncResult
+
+    from vcspull._internal.worktree_sync import (
+        WorktreeAction,
+        WorktreePlanEntry,
+        WorktreeSyncResult,
+    )
+
+    repos = [
+        {
+            "name": f"repo-{idx}",
+            "path": str(tmp_path / f"repo-{idx}"),
+            "url": f"git+https://example.com/repo-{idx}.git",
+            "workspace_root": str(tmp_path),
+            "worktrees": [{"dir": f"../wt-{idx}", "branch": "main"}],
+        }
+        for idx in range(3)
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+    monkeypatch.setattr(
+        sync_module, "require_worktree_authorization", lambda *_a, **_kw: None
+    )
+    monkeypatch.setattr(
+        sync_module,
+        "_sync_repo_with_watchdog",
+        lambda *_a, **_kw: sync_process.SyncOutcome(
+            status="synced", result=SyncResult()
+        ),
+    )
+
+    seen_cancel_events: list[threading.Event | None] = []
+
+    def _fake_wt(
+        repo_path: pathlib.Path,
+        worktrees_config: list[WorktreeConfigDict],
+        workspace_root: pathlib.Path,
+        *,
+        dry_run: bool = False,
+        allow_discard: bool = False,
+        repo_config: ConfigDict | None = None,
+        timeout: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> WorktreeSyncResult:
+        del (
+            worktrees_config,
+            workspace_root,
+            dry_run,
+            allow_discard,
+            repo_config,
+            timeout,
+        )
+        seen_cancel_events.append(cancel_event)
+        entry = WorktreePlanEntry(
+            worktree_path=repo_path.parent / f"wt-{repo_path.name}",
+            ref_type="branch",
+            ref_value="main",
+            action=WorktreeAction.CREATE,
+            detail="created configured worktree",
+        )
+        return WorktreeSyncResult(entries=[entry], created=1)
+
+    monkeypatch.setattr(sync_module, "sync_all_worktrees", _fake_wt)
+    _run_sync_all(include_worktrees=True, jobs=2)
+
+    out = capsys.readouterr().out
+    assert len(seen_cancel_events) == 3
+    assert all(ev is not None for ev in seen_cancel_events)
+    assert "worktrees: 3 created" in out
+
+
+@pytest.mark.usefixtures("_fake_sigint_escalation")
+def test_parallel_sigint_drains_workers_via_exchange_wakeup(
+    worker_command: collections.abc.Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """``SIGINT`` sets ``cancel_event``, wakes ``_exchange`` in 50ms, and exits 130."""
+    import threading
+
+    worker_command("""
+send({'event': 'progress', 'text': 'ready\\n',
+      'time': datetime.datetime.now().isoformat()})
+signal.pause()
+""")
+    repos = [
+        {
+            "name": f"hang-{idx}",
+            "path": str(tmp_path / f"hang-{idx}"),
+            "url": f"git+https://example.com/hang-{idx}.git",
+            "workspace_root": str(tmp_path),
+        }
+        for idx in range(4)
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+
+    ready_count = 0
+    ready_lock = threading.Lock()
+    both_ready = threading.Event()
+    orig_watchdog = sync_module._sync_repo_with_watchdog
+
+    def _counting_watchdog(
+        repo: ConfigDict,
+        *,
+        progress_callback: ProgressCallback,
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        def _wrapped_cb(text: str, ts: dt.datetime) -> None:
+            nonlocal ready_count
+            with ready_lock:
+                ready_count += 1
+                if ready_count >= 2:
+                    both_ready.set()
+            progress_callback(text, ts)
+
+        return orig_watchdog(
+            repo,
+            progress_callback=_wrapped_cb,
+            timeout=timeout,
+            is_human=is_human,
+            yes=yes,
+            cancel_event=cancel_event,
+        )
+
+    monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _counting_watchdog)
+
+    orig_simple_queue = sync_module.queue.SimpleQueue
+
+    class _InterruptingDoneQueue:
+        def __init__(self) -> None:
+            self._inner: queue.SimpleQueue[_WorkerDone] = orig_simple_queue()
+            self._raised = False
+
+        def put(self, item: _WorkerDone) -> None:
+            self._inner.put(item)
+
+        def get(self, timeout: float | None = None) -> _WorkerDone:
+            if not self._raised and both_ready.wait(timeout=0.05):
+                self._raised = True
+                raise KeyboardInterrupt
+            return self._inner.get(timeout=timeout)
+
+    call_idx = 0
+
+    def _make_queue() -> (
+        queue.SimpleQueue[tuple[int, ConfigDict] | None] | _InterruptingDoneQueue
+    ):
+        nonlocal call_idx
+        call_idx += 1
+        if call_idx == 2:
+            return _InterruptingDoneQueue()
+        return orig_simple_queue()
+
+    monkeypatch.setattr(sync_module.queue, "SimpleQueue", _make_queue)
+
+    started = time.monotonic()
+    with pytest.raises(SystemExit) as excinfo:
+        _run_sync_all(output_ndjson=True, timeout=30, jobs=2)
+    elapsed = time.monotonic() - started
+    assert excinfo.value.code == 130
+    assert elapsed < 4.0
+
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    interrupted_events = [e for e in events if e.get("status") == "interrupted"]
+    assert len(interrupted_events) == 2
+    summary_event = next(e for e in events if e.get("reason") == "summary")
+    assert summary_event["interrupted"] == 2
+    assert summary_event["total"] == 2
+
+
+def test_parallel_color_never_streams_buffered_lines_and_timeouts(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """``--color never`` parallel mode buffers partial lines and records timeouts."""
+    from libvcs import SyncResult
+
+    repos = [
+        {
+            "name": "repo-ok",
+            "path": str(tmp_path / "repo-ok"),
+            "url": "git+https://example.com/repo-ok.git",
+            "workspace_root": str(tmp_path),
+        },
+        {
+            "name": "repo-slow",
+            "path": str(tmp_path / "repo-slow"),
+            "url": "git+https://example.com/repo-slow.git",
+            "workspace_root": str(tmp_path),
+        },
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+
+    def _fake_watchdog(
+        repo: ConfigDict,
+        *,
+        progress_callback: collections.abc.Callable[[str, dt.datetime | None], None],
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        del timeout, is_human, yes, cancel_event
+        progress_callback("", None)
+        if repo["name"] == "repo-ok":
+            progress_callback("\x1b[32mCloning ", None)
+            progress_callback("repo-ok\x1b[0m\nTrailing partial", None)
+            return sync_process.SyncOutcome(status="synced", result=SyncResult())
+        return sync_process.SyncOutcome(
+            status="timed_out",
+            duration=2.5,
+            captured_output="hanging on remote",
+        )
+
+    monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _fake_watchdog)
+    _run_sync_all(color="never", jobs=2, timeout=2)
+
+    out = capsys.readouterr().out
+    assert "Cloning repo-ok\n" in out
+    assert "Trailing partial\n" in out
+    assert "Timed out repo-slow after 2.5s" in out
+    assert "--timeout" in out
+
+
+def test_parallel_worker_vcspull_error_and_fatal_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Parallel workers record ``VCSPullError`` failures and re-raise bugs."""
+    from libvcs import SyncResult
+
+    from vcspull import exc
+
+    repos = [
+        {
+            "name": "bad-auth",
+            "path": str(tmp_path / "bad-auth"),
+            "url": "git+https://example.com/bad-auth.git",
+            "workspace_root": str(tmp_path),
+            "worktrees": [
+                {"dir": "../wt", "branch": "main", "sync": {"dirty": "discard"}}
+            ],
+        },
+        {
+            "name": "good-repo",
+            "path": str(tmp_path / "good-repo"),
+            "url": "git+https://example.com/good-repo.git",
+            "workspace_root": str(tmp_path),
+        },
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+    monkeypatch.setattr(
+        sync_module,
+        "_sync_repo_with_watchdog",
+        lambda *_a, **_kw: sync_process.SyncOutcome(
+            status="synced", result=SyncResult()
+        ),
+    )
+
+    def _auth_check(wts: list[WorktreeConfigDict], *, allow_discard: bool) -> None:
+        if wts and not allow_discard:
+            msg = "worktree discard requires --yes"
+            raise exc.VCSPullError(msg)
+
+    monkeypatch.setattr(sync_module, "require_worktree_authorization", _auth_check)
+    _run_sync_all(include_worktrees=True, jobs=2, yes=False)
+    out = capsys.readouterr().out
+    assert "Failed syncing bad-auth: worktree discard requires --yes" in out
+    assert "Synced good-repo" in out
+
+    def _boom(
+        repo: ConfigDict,
+        *,
+        progress_callback: ProgressCallback,
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        del repo, progress_callback, timeout, is_human, yes, cancel_event
+        msg = "unexpected bug"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _boom)
+    monkeypatch.setattr(
+        sync_module, "require_worktree_authorization", lambda *_a, **_kw: None
+    )
+    with pytest.raises(RuntimeError, match="unexpected bug"):
+        _run_sync_all(jobs=2)
+
+
+@pytest.mark.usefixtures("_fake_sigint_escalation")
+def test_parallel_worktree_failure_and_interrupt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Parallel worktree errors honor ``--exit-on-error`` and ``SIGINT``."""
+    from libvcs import SyncResult
+
+    from vcspull._internal.worktree_sync import WorktreeInterrupted, WorktreeSyncResult
+
+    repos = [
+        {
+            "name": f"repo-{idx}",
+            "path": str(tmp_path / f"repo-{idx}"),
+            "url": f"git+https://example.com/repo-{idx}.git",
+            "workspace_root": str(tmp_path),
+            "worktrees": [{"dir": f"../wt-{idx}", "branch": "main"}],
+        }
+        for idx in range(3)
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+    monkeypatch.setattr(
+        sync_module, "require_worktree_authorization", lambda *_a, **_kw: None
+    )
+    monkeypatch.setattr(
+        sync_module,
+        "_sync_repo_with_watchdog",
+        lambda *_a, **_kw: sync_process.SyncOutcome(
+            status="synced", result=SyncResult()
+        ),
+    )
+
+    monkeypatch.setattr(
+        sync_module,
+        "sync_all_worktrees",
+        lambda *_a, **_kw: WorktreeSyncResult(entries=[], errors=1),
+    )
+    with pytest.raises(SystemExit, match="exit-on-error"):
+        _run_sync_all(include_worktrees=True, exit_on_error=True, jobs=2)
+
+    def _interrupt_wt(
+        repo_path: pathlib.Path,
+        worktrees_config: list[WorktreeConfigDict],
+        workspace_root: pathlib.Path,
+        *,
+        dry_run: bool = False,
+        allow_discard: bool = False,
+        repo_config: ConfigDict | None = None,
+        timeout: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> WorktreeSyncResult:
+        del (
+            repo_path,
+            worktrees_config,
+            workspace_root,
+            dry_run,
+            allow_discard,
+            repo_config,
+            timeout,
+            cancel_event,
+        )
+        raise WorktreeInterrupted(WorktreeSyncResult(entries=[]))
+
+    monkeypatch.setattr(sync_module, "sync_all_worktrees", _interrupt_wt)
+    with pytest.raises(SystemExit) as excinfo:
+        _run_sync_all(include_worktrees=True, jobs=2)
+    assert excinfo.value.code == 130
