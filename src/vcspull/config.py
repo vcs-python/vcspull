@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import typing as t
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 
 import yaml
 from libvcs.cmd.git_filter import Combine, parse_filter
@@ -35,7 +35,7 @@ from ._internal.config_reader import (
     config_format_from_path,
 )
 from ._internal.private_path import PrivatePath
-from .types import ConfigDict, RawConfigDict, WorktreeConfigDict
+from .types import ConfigDict, WorktreeConfigDict
 from .util import get_config_dir
 
 log = logging.getLogger(__name__)
@@ -243,8 +243,17 @@ def _validate_worktrees_config(
     return validated
 
 
+_WorkspacePath = t.TypeVar("_WorkspacePath", bound=str | pathlib.Path)
+_RepoKey = t.TypeVar("_RepoKey", bound=Hashable)
+_FieldKey = t.TypeVar("_FieldKey", bound=Hashable)
+_FieldValue = t.TypeVar("_FieldValue")
+
+
 def extract_repos(
-    config: RawConfigDict,
+    config: Mapping[
+        _WorkspacePath,
+        Mapping[_RepoKey, str | pathlib.Path | Mapping[_FieldKey, _FieldValue]],
+    ],
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
 ) -> list[ConfigDict]:
     """Return expanded configuration.
@@ -255,7 +264,7 @@ def extract_repos(
     Parameters
     ----------
     config : dict
-        the repo config in :py:class:`dict` format.
+        Workspace paths mapped to their raw repository entries.
     cwd : pathlib.Path
         current working dir (for deciphering relative paths)
 
@@ -269,8 +278,6 @@ def extract_repos(
     for directory, repos in config.items():
         assert isinstance(repos, dict)
         for repo, repo_data in repos.items():
-            conf: dict[str, t.Any] = {}
-
             """
             repo_name: http://myrepo.com/repo.git
 
@@ -281,18 +288,20 @@ def extract_repos(
             also assures the repo is a :py:class:`dict`.
             """
 
-            if isinstance(repo_data, str):
-                conf["url"] = repo_data
-            else:
-                conf = copy.deepcopy(repo_data)
+            entry = (
+                {"url": repo_data}
+                if isinstance(repo_data, str)
+                else copy.deepcopy(repo_data)
+            )
 
             location = f"{directory!r} -> {repo!r}"
             try:
-                _, conf = migrate_repo_entry(conf, normalize_filters=False)
+                _, conf = migrate_repo_entry(entry, normalize_filters=False)
             except (TypeError, ValueError) as error:
                 msg = f"{location}.{error}"
                 raise exc.VCSPullError(msg) from error
             validate_repo_entry(conf, location=location)
+            assert isinstance(conf, dict)
 
             if "repo" in conf:
                 if "url" not in conf:

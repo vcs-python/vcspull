@@ -15,7 +15,7 @@ from vcspull.config import expand_dir, extract_repos
 from vcspull.validator import is_valid_config
 
 from .fixtures import example as fixtures
-from .helpers import EnvironmentVarGuard, load_raw, write_config
+from .helpers import EnvironmentVarGuard, write_config
 
 
 class WorkingCopyErrorFixture(t.NamedTuple):
@@ -211,8 +211,8 @@ def test_expand_shell_command_after() -> None:
 
 def test_expandenv_and_homevars() -> None:
     """Ensure ~ tildes and environment template vars are resolved."""
-    config1 = load_raw(
-        """\
+    config1 = ConfigReader._load(
+        content="""\
                 '~/study/':
                   sphinx: hg+file://{hg_repo_path}
                   docutils: svn+file://{svn_repo_path}
@@ -230,8 +230,8 @@ def test_expandenv_and_homevars() -> None:
                 """,
         fmt="yaml",
     )
-    config2 = load_raw(
-        """\
+    config2 = ConfigReader._load(
+        content="""\
                 {
                   "~/study/": {
                     "sphinx": "hg+file://${hg_repo_path}",

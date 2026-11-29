@@ -8,9 +8,9 @@ import typing as t
 from libvcs.sync.git import GitRemote
 
 if t.TYPE_CHECKING:
-    from vcspull.types import ConfigDict
+    from vcspull.types import ConfigDict, RepoEntryDict
 
-config_dict = {
+config_dict: dict[str, dict[str, str | RepoEntryDict]] = {
     "/home/me/myproject/study/": {
         "linux": "git+git://git.kernel.org/linux/torvalds/linux.git",
         "freebsd": "git+https://github.com/freebsd/freebsd.git",

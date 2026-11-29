@@ -21,13 +21,14 @@ from vcspull.config import (
     resolve_clone_depth,
 )
 from vcspull.exc import VCSPullError
+from vcspull.validator import is_valid_config
 
 if t.TYPE_CHECKING:
     import pathlib
 
     from libvcs.pytest_plugin import CreateRepoFn
 
-    from vcspull.types import ConfigDict, RawConfigDict
+    from vcspull.types import ConfigDict
 
 
 class LoadYAMLFn(t.Protocol):
@@ -278,8 +279,8 @@ def test_extract_repos_injects_workspace_root(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
 
-    typed_raw_config = t.cast("RawConfigDict", raw_config)
-    repos = config.extract_repos(typed_raw_config, cwd=tmp_path)
+    assert is_valid_config(raw_config)
+    repos = config.extract_repos(raw_config, cwd=tmp_path)
 
     assert len(repos) == len(expected_roots)
 
@@ -597,8 +598,8 @@ def test_extract_repos_normalizes_options_sync_keys(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
 
-    typed_raw_config = t.cast("RawConfigDict", raw_config)
-    repos = config.extract_repos(typed_raw_config, cwd=tmp_path)
+    assert is_valid_config(raw_config)
+    repos = config.extract_repos(raw_config, cwd=tmp_path)
 
     assert len(repos) == 1
     repo = t.cast("dict[str, t.Any]", repos[0])
@@ -1011,17 +1012,15 @@ def test_load_rejects_recursive_metadata(
             config.load_configs([path])
         assert str(path) in str(error.value)
     else:
-        raw = t.cast(
-            "RawConfigDict",
-            {
-                "./": {
-                    "project": {
-                        "repo": "git+https://example.com/r.git",
-                        "metadata": metadata,
-                    }
+        raw = {
+            "./": {
+                "project": {
+                    "repo": "git+https://example.com/r.git",
+                    "metadata": metadata,
                 }
-            },
-        )
+            }
+        }
+        assert is_valid_config(raw)
         with pytest.raises(VCSPullError, match="metadata") as error:
             config.extract_repos(raw)
     assert "project" in str(error.value)
