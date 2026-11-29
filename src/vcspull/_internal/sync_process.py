@@ -15,6 +15,7 @@ import selectors
 import signal
 import subprocess
 import sys
+import threading
 import time
 import typing as t
 
@@ -147,6 +148,7 @@ def _exchange(
     timeout: float,
     progress_callback: collections.abc.Callable[[str, dt.datetime], None],
     is_human: bool,
+    cancel_event: threading.Event | None = None,
 ) -> _Exchange:
     payload = memoryview(json.dumps(request, default=_json_default).encode())
     read_fd, write_fd = os.pipe()
@@ -232,6 +234,9 @@ def _exchange(
                     name,
                 )
             while selector.get_map():
+                if cancel_event is not None and cancel_event.is_set():
+                    interrupted = True
+                    break
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     if stopped:
@@ -244,7 +249,10 @@ def _exchange(
                     stopped = True
                     deadline = time.monotonic() + 0.2
                     remaining = 0.2
-                for key, _ in selector.select(remaining):
+                wait_time = (
+                    min(remaining, 0.05) if cancel_event is not None else remaining
+                )
+                for key, _ in selector.select(wait_time):
                     name = key.data
                     if name == "request":
                         try:
@@ -283,7 +291,7 @@ def _exchange(
                             captured.append(output)
                             if is_human:
                                 progress_callback(output, dt.datetime.now(dt.UTC))
-            if not stopped:
+            if not stopped and not interrupted:
                 try:
                     process.wait(timeout=max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
@@ -317,6 +325,7 @@ def run_sync_process(
     is_human: bool,
     yes: bool = False,
     worktree: collections.abc.Mapping[str, t.Any] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> SyncOutcome:
     """Run one owned mutation process; inspect retained records after a timeout."""
     if os.name != "posix":
@@ -333,6 +342,7 @@ def run_sync_process(
         timeout=timeout,
         progress_callback=progress_callback,
         is_human=is_human,
+        cancel_event=cancel_event,
     )
     terminal = exchange.terminal or {}
     interrupted = exchange.interrupted or terminal.get("event") == "interrupted"

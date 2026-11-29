@@ -681,6 +681,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             log_file=getattr(args, "log_file", None),
             no_log_file=getattr(args, "no_log_file", False),
             panel_lines=getattr(args, "panel_lines", None),
+            jobs=getattr(args, "jobs", None),
             yes=getattr(args, "yes", False),
             include_project=not getattr(args, "no_project", False),
             trust_project=getattr(args, "trust_project", False),

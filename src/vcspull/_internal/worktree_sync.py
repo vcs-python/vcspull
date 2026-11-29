@@ -8,6 +8,7 @@ import enum
 import logging
 import pathlib
 import subprocess
+import threading
 import typing as t
 
 from libvcs import (
@@ -274,6 +275,7 @@ def _sync_worktree_process(
     allow_discard: bool,
     repo_config: collections.abc.Mapping[str, t.Any] | None,
     timeout: float,
+    cancel_event: threading.Event | None = None,
 ) -> WorktreePlanEntry:
     """Stop one owned worktree process before reporting results or recovery."""
     from vcspull._internal.sync_process import SyncInterrupted, run_sync_process
@@ -295,6 +297,7 @@ def _sync_worktree_process(
                 "config": wt_config,
                 "repo_config": dict(repo_config) if repo_config is not None else None,
             },
+            cancel_event=cancel_event,
         )
     except SyncInterrupted as error:
         interrupted = True
@@ -962,6 +965,7 @@ def sync_all_worktrees(
     allow_discard: bool = False,
     repo_config: collections.abc.Mapping[str, t.Any] | None = None,
     timeout: float | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> WorktreeSyncResult:
     """Synchronize all worktrees for a repository.
 
@@ -1000,6 +1004,8 @@ def sync_all_worktrees(
     result = WorktreeSyncResult()
 
     for wt_config in worktrees_config:
+        if cancel_event is not None and cancel_event.is_set():
+            raise WorktreeInterrupted(result)
         if timeout is not None and not dry_run:
             entry = _sync_worktree_process(
                 repo_path,
@@ -1008,6 +1014,7 @@ def sync_all_worktrees(
                 allow_discard=allow_discard,
                 repo_config=repo_config,
                 timeout=timeout,
+                cancel_event=cancel_event,
             )
         else:
             entry = sync_worktree(

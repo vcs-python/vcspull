@@ -30,3 +30,9 @@ def snapshot_json(snapshot: SnapshotAssertion) -> SnapshotAssertion:
 def snapshot_yaml(snapshot: SnapshotAssertion) -> SnapshotAssertion:
     """YAML-formatted snapshot assertions."""
     return snapshot.with_defaults(extension_class=YamlSnapshotExtension)
+
+
+@pytest.fixture(autouse=True)
+def _default_serial_sync_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default ``VCSPULL_JOBS=1`` so sequential CLI tests stay deterministic."""
+    monkeypatch.setenv("VCSPULL_JOBS", "1")
