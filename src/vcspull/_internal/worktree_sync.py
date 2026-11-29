@@ -979,11 +979,26 @@ def sync_all_worktrees(
         The workspace root directory.
     dry_run : bool
         If True, only plan without executing.
+    allow_discard : bool
+        If True, authorize configured ``dirty: discard`` worktree policies.
+    repo_config : collections.abc.Mapping[str, Any] | None
+        Optional parent repository configuration entry for worker execution.
+    timeout : float | None
+        Optional per-worktree wall-clock deadline in seconds.
+    cancel_event : threading.Event | None
+        Optional cooperative cancellation flag for parallel ``SIGINT`` stops.
 
     Returns
     -------
     WorktreeSyncResult
         Summary of all sync operations.
+
+    Raises
+    ------
+    WorktreeInterrupted
+        Raised when synchronization is stopped by ``SIGINT`` or ``cancel_event``.
+    VCSPullError
+        Raised when an unapproved ``dirty: discard`` policy is configured.
 
     Examples
     --------

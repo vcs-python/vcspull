@@ -201,16 +201,18 @@ duplicate roots reported, not rewritten.
 
 ```console
 $ vcspull sync --all
+$ vcspull sync --jobs 4 --all
 ```
 
-Preview planned work with Terraform-style plan output or emit structured data
-for CI/CD:
+Multiple matched repositories update concurrently by default (`--jobs` /
+`VCSPULL_JOBS`, or `--jobs 1` for sequential order). Preview planned work with
+Terraform-style plan output or emit structured data for CI/CD:
 
 ```console
-$ vcspull sync --dry-run "*"
-$ vcspull sync --dry-run --show-unchanged "workspace-*"
-$ vcspull sync --dry-run --json "*" | jq '.summary'
-$ vcspull sync --dry-run --ndjson "*" \
+$ vcspull sync --dry-run --all
+$ vcspull sync --dry-run --all --show-unchanged
+$ vcspull sync --dry-run --json --all | jq '.[] | select(.type == "summary")'
+$ vcspull sync --dry-run --ndjson --all \
     | jq --slurp 'map(select(.type == "summary"))'
 ```
 

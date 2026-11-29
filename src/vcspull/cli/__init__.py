@@ -83,7 +83,9 @@ CLI_DESCRIPTION = build_description(
             "sync",
             [
                 "vcspull sync --all",
+                "vcspull sync --jobs 4 --all",
                 'vcspull sync "django-*"',
+                "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
                 "vcspull sync -f ./myrepos.yaml --all",
                 "vcspull sync -w ~/code myproject",
@@ -156,7 +158,9 @@ SYNC_DESCRIPTION = build_description(
             None,
             [
                 "vcspull sync --all",
+                "vcspull sync --jobs 4 --all",
                 'vcspull sync "django-*"',
+                "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
                 "vcspull sync -f ./myrepos.yaml --all",
                 "vcspull sync -w ~/code myproject",

@@ -766,10 +766,10 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         default=None,
         metavar="N",
         help=(
-            "live-trail panel height for streaming subprocess output "
-            "above the spinner (default: 3; 0 hides; -1 unbounded; env: "
-            "VCSPULL_PROGRESS_LINES). The panel collapses when each repo "
-            "finishes, leaving only the permanent ✓ Synced line."
+            "live-trail panel height for sequential sync output above the "
+            "spinner (default: 3; 0 streams plain lines in --jobs 1 and hides "
+            "per-row snippets in parallel runs; -1 unbounded; env: "
+            "VCSPULL_PROGRESS_LINES)"
         ),
     )
     parser.add_argument(

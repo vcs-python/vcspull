@@ -4,9 +4,8 @@
 
 # vcspull sync
 
-The `vcspull sync` command clones and updates repositories defined in your
-vcspull {ref}`configuration <configuration>`. It's the primary command for keeping your local workspace
-synchronized with remote repositories.
+`vcspull sync` clones missing repositories and updates existing checkouts
+defined in your vcspull {ref}`configuration <configuration>`.
 
 ## Command
 
@@ -21,155 +20,240 @@ synchronized with remote repositories.
 ## Parallel synchronization
 
 When more than one repository matches, `vcspull sync` updates them concurrently
-using a bounded worker pool. Most workspaces need no configuration; the default
-pool size scales up to eight workers based on CPU count.
+using a bounded worker pool (`min(8, (os.cpu_count() or 4) * 2)` workers by
+default). Most workspaces need no extra flags. When a single repository
+matches, `vcspull sync` runs sequentially automatically.
 
 Tune the worker count for a slow network or a rate-limited forge with `--jobs`
 (`-j`) or `VCSPULL_JOBS`:
 
 ```console
-$ vcspull sync --jobs 4 '*'
+$ vcspull sync --jobs 4 --all
 ```
 
 Pass `--jobs 1` when you want repositories updated one at a time in
 configuration order:
 
 ```console
-$ vcspull sync --jobs 1 '*'
+$ vcspull sync --jobs 1 --all
 ```
 
-On a terminal, a live footer shows the batch counter and active repositories
-while completed results, errors, recovery hints, and `--include-worktrees`
-updates scroll above it. Parallel runs emit human lines, `--json`, and
-`--ndjson` events in completion order rather than configuration order.
+### Live terminal output and progress panels
 
-## Timeouts and interruption
+On an interactive terminal, parallel runs render a `[done/total] · elapsed`
+header above one row per active worker, ordered by start time, while completed
+results, errors, recovery hints, and worktree updates scroll above the footer.
+Parallel runs emit human lines, `--json`, and `--ndjson` events in completion
+order rather than configuration order.
 
-`--timeout` bounds each main checkout and each included worktree separately.
-On timeout or Ctrl-C, vcspull stops
-its worker and native process group before continuing or exiting. Progress
-and output are streamed to the parent process, which owns the terminal and
-JSON output. CLI synchronization requires POSIX process groups.
+When running sequentially (`--jobs 1` or a single matched repository), a
+rolling panel above the spinner shows the last three streamed subprocess lines
+and collapses when the repository finishes. Adjust the sequential panel height
+with `--panel-lines` (`VCSPULL_PROGRESS_LINES`):
+
+```console
+$ vcspull sync --jobs 1 --panel-lines 5 --all
+```
+
+Pass `--panel-lines 0` (`VCSPULL_PROGRESS_LINES=0`) to stream plain lines
+without a collapsible panel in sequential mode and to hide inline per-row
+progress snippets in parallel mode; `-1` makes the sequential panel unbounded.
+
+When stdout is piped or redirected (for example in CI logs), `vcspull sync`
+emits no ANSI cursor escapes: each repository prints `Syncing <name>` when it
+starts, line-buffered subprocess progress, and a `... still syncing <name>`
+heartbeat every 30 seconds until it finishes.
+
+## Timeouts, interruption, and debug logs
+
+`--timeout` (`VCSPULL_SYNC_TIMEOUT_SECONDS`, default `10` seconds) bounds each
+main checkout and each included worktree separately. In parallel runs, each
+worker starts its own independent per-repository timer only when that
+repository begins executing. When a repository exceeds the deadline, vcspull
+stops that worker's process group, records a timeout, and continues with the
+rest of the batch; at the end of the run, vcspull prints a targeted
+`vcspull sync --timeout …` rerun command for any timed-out repositories:
+
+```console
+$ vcspull sync --timeout 60 --all
+```
+
 An included worktree timeout skips the remaining worktrees for that repository.
+CLI synchronization requires POSIX process groups; termination covers
+descendants that remain in the owned process group (detached hook daemons and
+uninterruptible kernel I/O sit outside that scope).
 
-A stopped update can leave partially changed files. Its result remains
-unknown unless the worker returned a complete native result. Retained
-preservation material is inspected separately with a one-second deadline;
-inspection errors remain visible. JSON and NDJSON include
-`retained_recoveries` with exact tokens and native outcomes. These records
-can include earlier runs. Recovery material remains until explicitly released
-through libvcs; retrying does not resume an interrupted preservation operation.
+Pressing Ctrl-C (`SIGINT`) stops all active worker process groups within 50 ms,
+prints a partial summary, and re-raises `SIGINT` on POSIX (`WIFSIGNALED`, exit
+status `130`) so shell chains (`vcspull sync --all && next-cmd`) halt cleanly.
 
-Termination covers descendants that remain in the owned process group.
-Detached hook daemons and uninterruptible kernel I/O are outside that scope.
-If the worker cannot be stopped, the batch stops with an error.
+A stopped update can leave partially changed files; its `update_state` remains
+`unknown` unless the worker returned a complete native result. Retained
+preservation material is inspected with a one-second deadline and stays
+available until released through libvcs.
+
+### Debug logs and verbosity
+
+Every live `vcspull sync` run writes a full `DEBUG`-level trace to
+`$TMPDIR/vcspull/debug-<timestamp>-<pid>.log` automatically, regardless of
+terminal verbosity. On a clean run the path stays silent; when any repository
+fails, times out, or is interrupted, vcspull prints `→ Full debug log: <path>`
+below the summary.
+
+Choose an explicit path with `--log-file`, or disable file logging with
+`--no-log-file`:
+
+```console
+$ vcspull sync --log-file ./sync-debug.log --all
+```
+
+```console
+$ vcspull sync --no-log-file --all
+```
+
+Terminal verbosity defaults to `WARNING` on `libvcs`. Pass `-v` (`--verbose`)
+to surface `libvcs` `INFO` lines (and inline `--dry-run` details), or `-vv` for
+full `DEBUG` output and multi-line `--dry-run` details (`url`, `ahead/behind`,
+and `error`).
 
 ## Filtering repos
 
-Running `vcspull sync` with no patterns syncs nothing and prints the generated
-help text. You always say which repositories to touch, with patterns or
-`--all`.
+Running `vcspull sync` with no patterns and without `--all` syncs nothing and
+prints the help text. Select repositories explicitly with `--all` (`-a`) or one
+or more `fnmatch(3)` patterns (`--all` cannot be combined with positional
+patterns).
 
 ### Sync all repos
 
-Sync everything with the `*` pattern:
+Synchronize every configured repository with `--all` (`-a`):
+
+```console
+$ vcspull sync --all
+```
+
+A quoted `'*'` pattern matches every repository name as well, though in
+`--dry-run` mode explicit patterns also display unchanged (`✓`) rows (see
+[Dry run mode](#dry-run-mode)):
 
 ```console
 $ vcspull sync '*'
 ```
 
-Depending on how your shell expands the [wild card / asterisk], you may not
-need to quote `*`.
+### Name, path, and URL patterns
 
-[wild card / asterisk]: https://tldp.org/LDP/abs/html/special-chars.html#:~:text=wild%20card%20%5Basterisk%5D.
-
-### Filtering
-
-Filter repos starting with "django-":
+Patterns starting with `./`, `/`, `~`, or `$HOME` match checkout directory
+paths (both parent workspace directories and full repository paths); patterns
+starting with `http`, `git`, `svn`, or `hg` match configured VCS URLs; all
+other patterns match repository names:
 
 ```console
 $ vcspull sync 'django-*'
 ```
 
-### Multiple terms
-
-Name several repositories exactly:
-
 ```console
 $ vcspull sync 'django-anymail' 'django-guardian'
 ```
 
-## Configuration file selection
-
-Specify a custom config file with `-f/--file`:
-
 ```console
-$ vcspull sync --file ~/projects/.vcspull.yaml '*'
+$ vcspull sync '~/code/*'
 ```
 
-By default, vcspull searches for config files in:
-1. Current directory (`.vcspull.yaml`)
-2. Home directory (`~/.vcspull.yaml`)
-3. [XDG](https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html)
-   config directory (`~/.config/vcspull/`)
+```console
+$ vcspull sync 'git+*github.com*'
+```
+
+## Configuration file selection and scopes
+
+Without `-f`/`--file`, `vcspull sync` merges the {ref}`configuration scope
+stack <config-scopes>` from weakest to strongest: system (`/etc/vcspull/`),
+user config directory (`$VCSPULL_CONFIGDIR` or `$XDG_CONFIG_HOME/vcspull/`),
+home dotfile (`~/.vcspull.yaml` or `~/.vcspull.json`), and ancestor project
+configs (`.vcspull.{yaml,yml,json}` up to `$HOME` or `VCSPULL_CEILING_PATHS`).
+
+Replace the entire scope stack with a single file via `-f`/`--file`:
+
+```console
+$ vcspull sync --file ~/projects/.vcspull.yaml --all
+```
+
+Ignore ancestor project configs for one run with `--no-project`
+(`VCSPULL_NO_PROJECT=1`), or pre-authorize an escaping project config in CI
+with `--trust-project` (`VCSPULL_YES=1`; see {ref}`cli-trust` — this never
+authorizes `dirty: discard`):
+
+```console
+$ vcspull sync --no-project --all
+```
+
+```console
+$ vcspull sync --trust-project --all
+```
 
 ## Workspace filtering
 
-Filter repositories by workspace root with `-w/--workspace` or `--workspace-root`:
+Filter repositories by workspace root with `-w`, `--workspace`, or
+`--workspace-root`:
 
 ```console
-$ vcspull sync --workspace ~/code/ '*'
+$ vcspull sync --workspace ~/code/ --all
 ```
-
-This syncs only repositories in the specified workspace root, useful for:
-- Selective workspace updates
-- Multi-workspace setups
-- Targeted sync operations
-
-The `-w`, `--workspace`, and `--workspace-root` spellings work identically:
 
 ```console
-$ vcspull sync --workspace-root ~/code/ '*'
+$ vcspull sync --workspace-root ~/code/ --all
 ```
+
+## Including worktrees
+
+Synchronize configured Git worktrees alongside each repository's main checkout
+with `--include-worktrees` (see {ref}`cli-worktree-sync` for standalone
+worktree commands):
+
+```console
+$ vcspull sync --include-worktrees --all
+```
+
+Within each repository, its main checkout updates first and its configured
+worktrees run sequentially afterward while other repositories continue
+updating concurrently across worker slots. Worktree counts appear in the final
+summary (`worktrees: N created, M updated, K failed`).
 
 ## Error handling
 
 ### Repos not found in config
 
-If a repo term has no match in your configurations, vcspull shows a warning:
+When a pattern matches no configured repository, vcspull reports an unmatched
+term and still synchronizes any patterns that did match:
 
 ```vcspull-console
 $ vcspull sync non_existent_repo
-No repo found in config(s) for "non_existent_repo"
+✗ No repo found in config(s) for "non_existent_repo"
+
+Summary: 0 repos, 0 synced, 0 failed, 1 unmatched
 ```
 
-```vcspull-console
-$ vcspull sync non_existent_repo existing_repo
-No repo found in config(s) for "non_existent_repo"
-```
+Without `--exit-on-error`, unmatched terms leave the exit status at `0`; with
+`--exit-on-error` (`-x`), any unmatched term exits with status `1` after
+matched repositories finish.
 
-```vcspull-console
-$ vcspull sync non_existent_repo existing_repo another_repo_not_in_config
-No repo found in config(s) for "non_existent_repo"
-No repo found in config(s) for "another_repo_not_in_config"
-```
+### Stopping on errors (`--exit-on-error`)
 
-Sync terms act as a filter rather than a lookup, so the message is a
-warning — it does not stop the run, even with `--exit-on-error`.
+By default, `vcspull sync` continues syncing remaining repositories when one
+fails or times out, reporting all failures in the summary and exiting `0`.
 
-### Continuing past errors
-
-When syncing multiple repositories, vcspull continues to the next repository
-if one fails.
-
-Pass `--exit-on-error` / `-x` to stop the whole run at the first failing
-repository instead:
+Pass `--exit-on-error` (`-x`) to fail the run with exit status `1`:
 
 ```console
 $ vcspull sync --exit-on-error grako django
 ```
 
-Print traceback for errored repos:
+- With `--jobs 1`, `vcspull sync` stops immediately after the failing
+  repository.
+- In parallel mode (`--jobs > 1`), `vcspull sync` stops dispatching queued
+  repositories and skips post-failure `--include-worktrees` updates, waits for
+  already in-flight workers to finish cleanly rather than interrupting healthy
+  checkouts mid-write, and then exits `1`.
+
+Inspect full failure tracebacks on the terminal with `--log-level DEBUG`:
 
 ```console
 $ vcspull --log-level DEBUG sync --exit-on-error grako django
@@ -177,12 +261,12 @@ $ vcspull --log-level DEBUG sync --exit-on-error grako django
 
 ## Dry run mode
 
-Preview what would be synchronized without making changes:
+Preview planned clones and updates without modifying checkouts using
+`--dry-run` (`-n`):
 
 ```vcspull-console
-$ vcspull sync --dry-run '*'
+$ vcspull sync --dry-run --all
 Plan: 2 to clone (+), 0 to update (~), 2 unchanged (✓), 0 blocked (⚠), 0 errors (✗)
-
 ~/code/
   + django-extensions  ~/code/django-extensions  missing
 
@@ -191,11 +275,29 @@ Plan: 2 to clone (+), 0 to update (~), 2 unchanged (✓), 0 blocked (⚠), 0 err
 Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.
 ```
 
-Use `--dry-run` or `-n` to:
-- Verify your configuration before syncing
-- Check which repositories would be updated
-- Test pattern filters
-- Preview operations in CI/CD
+`--dry-run --all` hides unchanged (`✓`) repositories so large workspaces show
+only pending work. Passing explicit repository patterns (such as
+`vcspull sync --dry-run 'django-*'`) includes unchanged rows automatically;
+combine `--all` with `--show-unchanged` when you want every repository listed:
+
+```console
+$ vcspull sync --dry-run --all --show-unchanged
+```
+
+Additional `--dry-run` plan options:
+
+- `--fetch`: fetch remote tracking refs before computing ahead/behind counts.
+- `--offline`: skip all network queries while planning (overrides `--fetch`).
+- `--summary-only`: print only the `Plan:` summary line.
+- `--long`: show extended `url`, `ahead/behind`, and `error` lines beneath each
+  planned entry (also enabled by `-vv`).
+- `--relative-paths`: render checkout paths relative to their workspace root.
+- `--include-worktrees`: append planned worktree actions beneath each
+  repository.
+
+```console
+$ vcspull sync --dry-run --fetch --long --relative-paths --all
+```
 
 ## Checkout policy
 
@@ -216,29 +318,84 @@ Configure the main checkout independently of clone options:
 checkout in place. The default dirty policy is `abort`. Git preservation
 retains staged, unstaged, and untracked changes in an owned stash and restores
 them after updating. Conflicts retain a recovery token instead of discarding
-local state. Keep other editors and VCS writers out of the checkout during sync.
+local state. Keep other editors and VCS writers out of the checkout during
+sync.
 
-A configured `dirty: discard` requires explicit authorization on each call:
+A configured `dirty: discard` requires explicit `--yes` authorization on each
+call:
 
 ```console
 $ vcspull sync project --yes
 ```
 
-`--yes` authorizes an existing discard policy; it does not enable discard for
-other entries. Successful preservation and failures print the retained recovery
-location. JSON and NDJSON events include `update_state`, `preservation_state`,
-`recovery`, `conflicts`, and ordered `errors`. A recovery token stays available
-until explicitly released through libvcs; a failed operation never deletes it.
+`--yes` authorizes an existing `dirty: discard` policy; it does not enable
+discard for other entries. Successful preservation and failures print the
+retained recovery location. A recovery token stays available until explicitly
+released through libvcs; a failed operation never deletes it.
 
-## JSON output
+## JSON and NDJSON output
 
-Export sync operations as JSON for automation:
+`--json` buffers events into a single JSON array written on completion;
+`--ndjson` flushes one JSON object per line as each repository finishes (and
+takes precedence if both flags are passed). Parallel runs emit repository
+events in completion order.
+
+### Live sync events
 
 ```console
-$ vcspull sync --dry-run --json 'flask' 'tiktoken'
+$ vcspull sync --json --all
 ```
 
-Output:
+```console
+$ vcspull sync --ndjson --all
+```
+
+Live runs emit one `"reason": "sync"` object per repository (`"status"` is
+`"synced"`, `"error"`, `"timed_out"`, or `"interrupted"`, accompanied by
+`"name"`, `"path"`, `"workspace_root"`, `"update_state"`,
+`"preservation_state"`, `"recovery"`, `"conflicts"`, `"errors"`, and optional
+`"retained_recoveries"`, `"duration_ms"`, or `"details"`), optional
+`"reason": "worktree-sync"` objects when `--include-worktrees` is active, and a
+closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
+`"failed"`, `"timed_out"`, `"unmatched"`, plus `"interrupted"` and
+`"worktree_*"` counts when non-zero):
+
+```json
+[
+  {
+    "reason": "sync",
+    "name": "flask",
+    "path": "~/code/flask",
+    "workspace_root": "~/code/",
+    "ok": true,
+    "errors": [],
+    "recovery": null,
+    "update_state": "unchanged",
+    "preservation_state": "none",
+    "conflicts": [],
+    "status": "synced"
+  },
+  {
+    "reason": "summary",
+    "total": 1,
+    "synced": 1,
+    "previewed": 0,
+    "failed": 0,
+    "timed_out": 0,
+    "unmatched": 0
+  }
+]
+```
+
+### Dry-run plan events
+
+With `--dry-run`, `--json` and `--ndjson` emit `"type": "operation"` entries
+followed by a `"type": "summary"` object (`--all` omits `"unchanged"` entries
+unless `--show-unchanged` is passed, whereas explicit patterns include them):
+
+```console
+$ vcspull sync --dry-run --json --all
+```
 
 ```json
 [
@@ -266,30 +423,8 @@ Output:
 ]
 ```
 
-Each event emitted during the run includes:
-
-- `format_version`: Schema version of the event stream (currently `"1"`)
-- `type`: `"operation"` for repository events, `"summary"` for the final
-  summary
-- `name`, `path`, `workspace_root`, `url`: Repository metadata from your
-  config
-- `action`: `"clone"`, `"update"`, `"unchanged"`, `"blocked"`, or `"error"`
-- `detail`: Short explanation of the action, when available
-- `branch`, `ahead`, `behind`, `dirty`: Working-tree state for existing
-  checkouts
-- `update_state`, `preservation_state`, `recovery`, `conflicts`, `errors`,
-  `retained_recoveries`: Native synchronization and recovery fields on live
-  `reason: "sync"` events
-
-Use `--json` without `--dry-run` to capture actual sync executions—successful
-and failed repositories are emitted with their final state.
-
-## NDJSON output
-
-Stream sync events line-by-line with `--ndjson`:
-
 ```console
-$ vcspull sync --dry-run --ndjson 'flask' 'tiktoken'
+$ vcspull sync --dry-run --ndjson --all
 ```
 
 ```vcspull-output
@@ -297,18 +432,14 @@ $ vcspull sync --dry-run --ndjson 'flask' 'tiktoken'
 {"format_version": "1", "type": "summary", "clone": 1, "update": 0, "unchanged": 1, "blocked": 0, "errors": 0, "total": 2, "duration_ms": 7}
 ```
 
-Each line is a JSON object representing a sync event, ideal for:
-- Real-time processing
-- Progress monitoring
-- Log aggregation
-
 ## Color output
 
 Control colored output with `--color`:
 
-- `--color auto` (default): Use colors if outputting to a terminal
-- `--color always`: Always use colors
-- `--color never`: Never use colors
+- `--color auto` (default): use colors when outputting to a terminal.
+- `--color always`: keep ANSI colors even when piped.
+- `--color never`: disable ANSI colors and disable the live status indicator
+  (suppressing TTY spinners and non-TTY `Syncing` / heartbeat lines).
 
-The [`NO_COLOR`](https://no-color.org/) environment variable is also
-respected.
+Setting [`NO_COLOR`](https://no-color.org/) strips ANSI colors under
+`--color auto` while keeping the interactive terminal progress indicator active.

@@ -327,7 +327,37 @@ def run_sync_process(
     worktree: collections.abc.Mapping[str, t.Any] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> SyncOutcome:
-    """Run one owned mutation process; inspect retained records after a timeout."""
+    """Run one owned mutation process; inspect retained records after a timeout.
+
+    Parameters
+    ----------
+    repo : collections.abc.Mapping[str, Any]
+        Normalized repository entry to synchronize.
+    progress_callback : collections.abc.Callable[[str, datetime.datetime], None]
+        Callback receiving streamed subprocess output chunks.
+    timeout : float
+        Wall-clock deadline in seconds for this process group.
+    is_human : bool
+        Whether human-facing log and progress routing is active.
+    yes : bool
+        Whether configured ``dirty: discard`` policies are authorized.
+    worktree : collections.abc.Mapping[str, Any] | None
+        Optional single linked worktree entry when running a worktree sync.
+    cancel_event : threading.Event | None
+        Optional cooperative cancellation flag polled every 50 ms on ``SIGINT``.
+
+    Returns
+    -------
+    SyncOutcome
+        Structured status, result, duration, and retained recovery records.
+
+    Raises
+    ------
+    SyncInterrupted
+        Raised when the worker is interrupted by ``SIGINT`` or ``cancel_event``.
+    RuntimeError
+        Raised on non-POSIX platforms or wedged descendant pipes.
+    """
     if os.name != "posix":
         message = "bounded CLI sync requires POSIX process-group ownership"
         raise RuntimeError(message)
