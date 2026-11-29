@@ -981,7 +981,7 @@ def sync_all_worktrees(
         If True, only plan without executing.
     allow_discard : bool
         If True, authorize configured ``dirty: discard`` worktree policies.
-    repo_config : collections.abc.Mapping[str, Any] | None
+    repo_config : ConfigDict | Mapping | None
         Optional parent repository configuration entry for worker execution.
     timeout : float | None
         Optional per-worktree wall-clock deadline in seconds.

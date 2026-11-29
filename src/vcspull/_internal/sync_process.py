@@ -331,7 +331,7 @@ def run_sync_process(
 
     Parameters
     ----------
-    repo : collections.abc.Mapping[str, Any]
+    repo : ConfigDict | Mapping
         Normalized repository entry to synchronize.
     progress_callback : collections.abc.Callable[[str, datetime.datetime], None]
         Callback receiving streamed subprocess output chunks.
@@ -341,7 +341,7 @@ def run_sync_process(
         Whether human-facing log and progress routing is active.
     yes : bool
         Whether configured ``dirty: discard`` policies are authorized.
-    worktree : collections.abc.Mapping[str, Any] | None
+    worktree : WorktreeConfigDict | Mapping | None
         Optional single linked worktree entry when running a worktree sync.
     cancel_event : threading.Event | None
         Optional cooperative cancellation flag polled every 50 ms on ``SIGINT``.

@@ -338,7 +338,7 @@ class OutputFormatter:
     def redirect_text(
         self,
         sink: collections.abc.Callable[[str], None] | None,
-    ) -> collections.abc.Iterator[None]:
+    ) -> collections.abc.Generator[None]:
         r"""Route human-mode ``emit_text`` writes through ``sink`` while active.
 
         Examples

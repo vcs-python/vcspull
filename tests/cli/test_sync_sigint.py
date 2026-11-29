@@ -19,6 +19,8 @@ import pytest
 if t.TYPE_CHECKING:
     from libvcs.sync.git import GitSync
 
+    from vcspull.types import RepoEntryDict
+
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
 @pytest.mark.parametrize("mode", ["main", "parallel_main", "included", "worktree"])
@@ -31,7 +33,7 @@ def test_sync_interrupt_stops_worker(
     from libvcs import GitSync
 
     checkout = git_repo
-    entry: dict[str, t.Any] = {
+    entry: RepoEntryDict = {
         "repo": f"git+{git_repo.url}",
         "working_copy": {
             "tag": "before-update",
@@ -39,7 +41,7 @@ def test_sync_interrupt_stops_worker(
         },
     }
     arguments = ["sync", "--all", "--no-log-file", "--timeout", "30"]
-    workspace_entries: dict[str, t.Any] = {git_repo.path.name: entry}
+    workspace_entries: dict[str, RepoEntryDict] = {git_repo.path.name: entry}
     if mode == "parallel_main":
         sibling_path = git_repo.path.parent / "sibling_repo"
         subprocess.run(

@@ -31,10 +31,17 @@ from vcspull.cli.sync import (
 sync_module = importlib.import_module("vcspull.cli.sync")
 
 if t.TYPE_CHECKING:
+    import collections.abc
+    import datetime as dt
     import pathlib
+    import queue
+    import threading
 
     from libvcs.sync.git import GitSync
     from libvcs.sync.svn import SvnSync
+
+    from vcspull.cli.sync import ProgressCallback, _WorkerDone
+    from vcspull.types import ConfigDict, WorktreeConfigDict
 
 
 def _noop_progress(output: str, timestamp: t.Any) -> None:
@@ -906,31 +913,42 @@ def test_cli_rejects_invalid_jobs_values(bad_jobs: str) -> None:
     assert excinfo.value.code == 2
 
 
-def _run_sync_all(**overrides: t.Any) -> None:
+def _run_sync_all(
+    *,
+    color: str = "never",
+    exit_on_error: bool = False,
+    output_ndjson: bool = False,
+    include_worktrees: bool = False,
+    timeout: int | None = None,
+    jobs: int | None = None,
+    yes: bool = False,
+) -> None:
     """Invoke ``vcspull.cli.sync.sync`` with ``--all --no-log-file`` defaults."""
     from vcspull.cli.sync import sync as sync_fn
 
-    defaults: dict[str, t.Any] = {
-        "repo_patterns": [],
-        "config": None,
-        "workspace_root": None,
-        "dry_run": False,
-        "output_json": False,
-        "output_ndjson": False,
-        "color": "never",
-        "exit_on_error": False,
-        "show_unchanged": False,
-        "summary_only": False,
-        "long_view": False,
-        "relative_paths": False,
-        "fetch": False,
-        "offline": False,
-        "verbosity": 0,
-        "sync_all": True,
-        "no_log_file": True,
-    }
-    defaults.update(overrides)
-    sync_fn(**defaults)
+    sync_fn(
+        repo_patterns=[],
+        config=None,
+        workspace_root=None,
+        dry_run=False,
+        output_json=False,
+        output_ndjson=output_ndjson,
+        color=color,
+        exit_on_error=exit_on_error,
+        show_unchanged=False,
+        summary_only=False,
+        long_view=False,
+        relative_paths=False,
+        fetch=False,
+        offline=False,
+        verbosity=0,
+        sync_all=True,
+        no_log_file=True,
+        include_worktrees=include_worktrees,
+        timeout=timeout,
+        jobs=jobs,
+        yes=yes,
+    )
 
 
 def test_parallel_human_mode_six_repos_jobs_two(
@@ -960,11 +978,15 @@ def test_parallel_human_mode_six_repos_jobs_two(
     both_entered = threading.Event()
 
     def _fake_watchdog(
-        repo: t.Any,
+        repo: ConfigDict,
         *,
-        progress_callback: t.Any,
-        **_kwargs: t.Any,
+        progress_callback: collections.abc.Callable[[str, dt.datetime | None], None],
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
     ) -> sync_process.SyncOutcome:
+        del timeout, is_human, yes, cancel_event
         nonlocal active, peak
         with state_lock:
             active += 1
@@ -1027,7 +1049,16 @@ def test_parallel_exit_on_error_stops_dispatch_and_skips_post_failure_worktrees(
     both_started = threading.Event()
     repo0_done = threading.Event()
 
-    def _fake_watchdog(repo: t.Any, **_kwargs: t.Any) -> sync_process.SyncOutcome:
+    def _fake_watchdog(
+        repo: ConfigDict,
+        *,
+        progress_callback: ProgressCallback,
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        del progress_callback, timeout, is_human, yes, cancel_event
         name = str(repo["name"])
         with attempted_lock:
             attempted.append(name)
@@ -1095,14 +1126,27 @@ def test_parallel_include_worktrees_syncs_worktrees(
         ),
     )
 
-    seen_cancel_events: list[t.Any] = []
+    seen_cancel_events: list[threading.Event | None] = []
 
     def _fake_wt(
         repo_path: pathlib.Path,
-        *_args: t.Any,
-        cancel_event: t.Any = None,
-        **_kwargs: t.Any,
+        worktrees_config: list[WorktreeConfigDict],
+        workspace_root: pathlib.Path,
+        *,
+        dry_run: bool = False,
+        allow_discard: bool = False,
+        repo_config: ConfigDict | None = None,
+        timeout: float | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> WorktreeSyncResult:
+        del (
+            worktrees_config,
+            workspace_root,
+            dry_run,
+            allow_discard,
+            repo_config,
+            timeout,
+        )
         seen_cancel_events.append(cancel_event)
         entry = WorktreePlanEntry(
             worktree_path=repo_path.parent / f"wt-{repo_path.name}",
@@ -1124,7 +1168,7 @@ def test_parallel_include_worktrees_syncs_worktrees(
 
 @pytest.mark.usefixtures("_fake_sigint_escalation")
 def test_parallel_sigint_drains_workers_via_exchange_wakeup(
-    worker_command: t.Any,
+    worker_command: collections.abc.Callable[[str], None],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: pathlib.Path,
@@ -1154,12 +1198,15 @@ signal.pause()
     orig_watchdog = sync_module._sync_repo_with_watchdog
 
     def _counting_watchdog(
-        repo: t.Any,
+        repo: ConfigDict,
         *,
-        progress_callback: t.Any,
-        **kwargs: t.Any,
+        progress_callback: ProgressCallback,
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
     ) -> sync_process.SyncOutcome:
-        def _wrapped_cb(text: str, ts: t.Any) -> None:
+        def _wrapped_cb(text: str, ts: dt.datetime) -> None:
             nonlocal ready_count
             with ready_lock:
                 ready_count += 1
@@ -1167,9 +1214,13 @@ signal.pause()
                     both_ready.set()
             progress_callback(text, ts)
 
-        return t.cast(
-            "sync_process.SyncOutcome",
-            orig_watchdog(repo, progress_callback=_wrapped_cb, **kwargs),
+        return orig_watchdog(
+            repo,
+            progress_callback=_wrapped_cb,
+            timeout=timeout,
+            is_human=is_human,
+            yes=yes,
+            cancel_event=cancel_event,
         )
 
     monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _counting_watchdog)
@@ -1178,13 +1229,13 @@ signal.pause()
 
     class _InterruptingDoneQueue:
         def __init__(self) -> None:
-            self._inner: t.Any = orig_simple_queue()
+            self._inner: queue.SimpleQueue[_WorkerDone] = orig_simple_queue()
             self._raised = False
 
-        def put(self, item: t.Any) -> None:
+        def put(self, item: _WorkerDone) -> None:
             self._inner.put(item)
 
-        def get(self, timeout: float | None = None) -> t.Any:
+        def get(self, timeout: float | None = None) -> _WorkerDone:
             if not self._raised and both_ready.wait(timeout=0.05):
                 self._raised = True
                 raise KeyboardInterrupt
@@ -1192,7 +1243,9 @@ signal.pause()
 
     call_idx = 0
 
-    def _make_queue() -> t.Any:
+    def _make_queue() -> (
+        queue.SimpleQueue[tuple[int, ConfigDict] | None] | _InterruptingDoneQueue
+    ):
         nonlocal call_idx
         call_idx += 1
         if call_idx == 2:
@@ -1241,11 +1294,15 @@ def test_parallel_color_never_streams_buffered_lines_and_timeouts(
     monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
 
     def _fake_watchdog(
-        repo: t.Any,
+        repo: ConfigDict,
         *,
-        progress_callback: t.Any,
-        **_kwargs: t.Any,
+        progress_callback: collections.abc.Callable[[str, dt.datetime | None], None],
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
     ) -> sync_process.SyncOutcome:
+        del timeout, is_human, yes, cancel_event
         progress_callback("", None)
         if repo["name"] == "repo-ok":
             progress_callback("\x1b[32mCloning ", None)
@@ -1303,7 +1360,7 @@ def test_parallel_worker_vcspull_error_and_fatal_exception(
         ),
     )
 
-    def _auth_check(wts: t.Any, *, allow_discard: bool) -> None:
+    def _auth_check(wts: list[WorktreeConfigDict], *, allow_discard: bool) -> None:
         if wts and not allow_discard:
             msg = "worktree discard requires --yes"
             raise exc.VCSPullError(msg)
@@ -1314,7 +1371,16 @@ def test_parallel_worker_vcspull_error_and_fatal_exception(
     assert "Failed syncing bad-auth: worktree discard requires --yes" in out
     assert "Synced good-repo" in out
 
-    def _boom(*_a: t.Any, **_kw: t.Any) -> sync_process.SyncOutcome:
+    def _boom(
+        repo: ConfigDict,
+        *,
+        progress_callback: ProgressCallback,
+        timeout: float,
+        is_human: bool,
+        yes: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> sync_process.SyncOutcome:
+        del repo, progress_callback, timeout, is_human, yes, cancel_event
         msg = "unexpected bug"
         raise RuntimeError(msg)
 
@@ -1366,7 +1432,27 @@ def test_parallel_worktree_failure_and_interrupt(
     with pytest.raises(SystemExit, match="exit-on-error"):
         _run_sync_all(include_worktrees=True, exit_on_error=True, jobs=2)
 
-    def _interrupt_wt(*_a: t.Any, **_kw: t.Any) -> WorktreeSyncResult:
+    def _interrupt_wt(
+        repo_path: pathlib.Path,
+        worktrees_config: list[WorktreeConfigDict],
+        workspace_root: pathlib.Path,
+        *,
+        dry_run: bool = False,
+        allow_discard: bool = False,
+        repo_config: ConfigDict | None = None,
+        timeout: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> WorktreeSyncResult:
+        del (
+            repo_path,
+            worktrees_config,
+            workspace_root,
+            dry_run,
+            allow_discard,
+            repo_config,
+            timeout,
+            cancel_event,
+        )
         raise WorktreeInterrupted(WorktreeSyncResult(entries=[]))
 
     monkeypatch.setattr(sync_module, "sync_all_worktrees", _interrupt_wt)
