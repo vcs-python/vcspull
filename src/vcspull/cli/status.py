@@ -24,13 +24,59 @@ from vcspull.types import ConfigDict
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
-from ._output import OutputFormatter, get_output_mode
+from ._output import JsonObject, OutputFormatter, get_output_mode
 from ._workspaces import filter_by_workspace
 
 log = logging.getLogger(__name__)
 
 DEFAULT_STATUS_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class PositionDict(t.TypedDict):
+    """Serialized checkout position from ``libvcs.WorkingCopyPosition``."""
+
+    revision: str
+    ref_name: str
+    ref_kind: t.Literal["branch", "bookmark", "tag", "commit", "url"]
+    follows: bool
+    mixed: bool
+    switched: bool
+
+
+class StatusPolicyDict(t.TypedDict):
+    """Serialized synchronization policy from ``libvcs.SyncPolicy``."""
+
+    drift: t.Literal["keep", "follow", "warn"]
+    dirty: t.Literal["abort", "preserve", "discard"]
+
+
+class StatusError(t.TypedDict):
+    """Structured error recorded while inspecting repository status."""
+
+    step: str
+    message: str
+
+
+class StatusResult(t.TypedDict):
+    """Typed status payload for a single repository."""
+
+    name: str
+    path: str
+    workspace_root: str
+    exists: bool
+    is_git: bool
+    vcs: VCSLiteral | None
+    position: PositionDict | None
+    target_position: PositionDict | None
+    configured_target: bool
+    policy: StatusPolicyDict | None
+    drifted: bool | None
+    errors: list[StatusError]
+    clean: bool | None
+    branch: str | None
+    ahead: int | None
+    behind: int | None
 
 
 @dataclasses.dataclass
@@ -190,7 +236,7 @@ async def _check_repos_status_async(
     *,
     config: StatusCheckConfig,
     progress: StatusProgressPrinter | None,
-) -> list[dict[str, t.Any]]:
+) -> list[StatusResult]:
     """Check repository status concurrently using asyncio.
 
     Parameters
@@ -204,18 +250,18 @@ async def _check_repos_status_async(
 
     Returns
     -------
-    list[dict[str, t.Any]]
+    list[StatusResult]
         List of status dictionaries in completion order
     """
     if not repos:
         return []
 
     semaphore = asyncio.Semaphore(min(config.max_concurrent, len(repos)))
-    results: list[dict[str, t.Any]] = []
+    results: list[StatusResult] = []
     exists_count = 0
     missing_count = 0
 
-    async def check_with_limit(repo: ConfigDict) -> dict[str, t.Any]:
+    async def check_with_limit(repo: ConfigDict) -> StatusResult:
         async with semaphore:
             return await asyncio.to_thread(
                 check_repo_status,
@@ -230,7 +276,7 @@ async def _check_repos_status_async(
         results.append(status)
 
         # Update counts for progress
-        if status.get("exists"):
+        if status["exists"]:
             exists_count += 1
         else:
             missing_count += 1
@@ -267,7 +313,7 @@ def _run_git_command(
         return None
 
 
-def check_repo_status(repo: ConfigDict, detailed: bool = False) -> dict[str, t.Any]:
+def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
     """Check the status of a single repository.
 
     Parameters
@@ -286,7 +332,7 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> dict[str, t.A
     repo_name = repo.get("name", "unknown")
     workspace_root = repo.get("workspace_root", "")
 
-    status: dict[str, t.Any] = {
+    status: StatusResult = {
         "name": repo_name,
         "path": str(PrivatePath(repo_path)),
         "workspace_root": workspace_root,
@@ -320,7 +366,10 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> dict[str, t.A
     step = "configuration"
     try:
         target, policy = checkout_settings(repo.get("working_copy"))
-        status["policy"] = dataclasses.asdict(policy)
+        status["policy"] = {
+            "drift": policy.drift,
+            "dirty": policy.dirty,
+        }
         expected = repo.get("vcs")
         if expected is None and (url := repo.get("url", repo.get("pip_url"))):
             matches = match_vcs_url(str(url))
@@ -333,22 +382,26 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> dict[str, t.A
         status["clean"] = not project.is_dirty()
         step = "position"
         position = project.get_position()
-        status["position"] = dataclasses.asdict(position)
+        status["position"] = t.cast("PositionDict", dataclasses.asdict(position))
         if detailed:
             status["branch"] = position.ref_name
         step = "target"
         resolved = project.resolve_target(target)
-        status["target_position"] = dataclasses.asdict(resolved)
-        status["drifted"] = position.revision != resolved.revision
+        status["target_position"] = t.cast("PositionDict", dataclasses.asdict(resolved))
+        drifted = position.revision != resolved.revision
         if vcs == "svn":
-            status["drifted"] = status["drifted"] or (
+            drifted = drifted or (
                 position.ref_name != resolved.ref_name or position.switched
             )
-            if position.mixed and not status["drifted"]:
+            if position.mixed and not drifted:
                 status["drifted"] = None
                 status["errors"].append(
                     {"step": "target", "message": "mixed working-copy revisions"}
                 )
+            else:
+                status["drifted"] = drifted
+        else:
+            status["drifted"] = drifted
     except (
         OSError,
         ValueError,
@@ -490,25 +543,28 @@ def status_repos(
             summary["missing"] += 1
 
         # Emit status
-        formatter.emit(
+        status_payload = t.cast(
+            "JsonObject",
             {
                 "reason": "status",
                 **status,
             },
         )
+        formatter.emit(status_payload)
 
         # Human output
         _format_status_line(status, formatter, colors, detailed)
 
     # Emit summary
-    summary_data: dict[str, t.Any] = {
-        "reason": "summary",
-        **summary,
-    }
-    if duration_ms is not None:
-        summary_data["duration_ms"] = duration_ms
-
-    formatter.emit(summary_data)
+    summary_payload = t.cast(
+        "JsonObject",
+        {
+            "reason": "summary",
+            **summary,
+            **({"duration_ms": duration_ms} if duration_ms is not None else {}),
+        },
+    )
+    formatter.emit(summary_payload)
 
     # Human summary
     formatter.emit_text(
@@ -521,7 +577,7 @@ def status_repos(
 
 
 def _format_status_line(
-    status: dict[str, t.Any],
+    status: StatusResult,
     formatter: OutputFormatter,
     colors: Colors,
     detailed: bool,

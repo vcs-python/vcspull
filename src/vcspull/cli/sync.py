@@ -56,6 +56,8 @@ from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
 from ._output import (
+    JsonObject,
+    JsonValue,
     OutputFormatter,
     OutputMode,
     PlanAction,
@@ -67,7 +69,7 @@ from ._output import (
 )
 from ._progress import SyncStatusIndicator, build_indicator
 from ._workspaces import filter_by_workspace
-from .status import check_repo_status
+from .status import StatusResult, check_repo_status
 from .worktree import _emit_worktree_entry
 
 log = logging.getLogger(__name__)
@@ -251,7 +253,7 @@ def _maybe_fetch(
 
 
 def _determine_plan_action(
-    status: dict[str, t.Any],
+    status: StatusResult,
     *,
     config: SyncPlanConfig,
 ) -> tuple[PlanAction, str | None]:
@@ -364,6 +366,8 @@ def _build_plan_entry(
     else:
         action, detail = _determine_plan_action(status, config=config)
 
+    position = status.get("position")
+    target_position = status.get("target_position")
     return PlanEntry(
         name=str(repo.get("name", "unknown")),
         path=str(PrivatePath(repo_path)),
@@ -373,8 +377,8 @@ def _build_plan_entry(
         url=_extract_repo_url(repo),
         branch=status.get("branch"),
         remote_branch=None,
-        current_rev=(status.get("position") or {}).get("revision"),
-        target_rev=(status.get("target_position") or {}).get("revision"),
+        current_rev=position["revision"] if position is not None else None,
+        target_rev=target_position["revision"] if target_position is not None else None,
         ahead=status.get("ahead"),
         behind=status.get("behind"),
         dirty=status.get("clean") is False if status.get("clean") is not None else None,
@@ -1776,7 +1780,7 @@ def _run_sync_loop(
         summary["total"] += 1
         indicator.heartbeat()
 
-        event: dict[str, t.Any] = {
+        event: dict[str, JsonValue] = {
             "reason": "sync",
             "name": repo_name,
             "path": display_repo_path,
@@ -2002,7 +2006,7 @@ def _emit_summary(
     summary: dict[str, int],
 ) -> None:
     """Emit the structured summary event and optional human-readable text."""
-    formatter.emit({"reason": "summary", **summary})
+    formatter.emit(t.cast("JsonObject", {"reason": "summary", **summary}))
     if formatter.mode == OutputMode.HUMAN:
         previewed = summary.get("previewed", 0)
         unmatched = summary.get("unmatched", 0)
@@ -2067,7 +2071,7 @@ def guess_vcs(url: str) -> VCSLiteral | None:
 class CouldNotGuessVCSFromURL(exc.VCSPullException):
     """Raised when no VCS could be guessed from a URL."""
 
-    def __init__(self, repo_url: str, *args: object, **kwargs: object) -> None:
+    def __init__(self, repo_url: str) -> None:
         super().__init__(f"Could not automatically determine VCS for {repo_url}")
 
 
