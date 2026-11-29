@@ -24,7 +24,10 @@ named by more than one scope comes from the strongest.
 | project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | gated |
 
 Passing `-f/--file` replaces that entire stack with the one file you name, so
-existing scripts and CI jobs behave exactly as they always have.
+existing scripts and CI jobs behave exactly as they always have. When write
+commands classify a target path, files under `/etc/vcspull` or
+`$XDG_CONFIG_DIRS/vcspull` (`/etc/xdg/vcspull` when `XDG_CONFIG_DIRS` is unset)
+are also treated as `system` scope.
 
 To see what applies where you are standing:
 
@@ -116,7 +119,8 @@ A config that escapes its own directory asks once:
 
 Answering `always` records the project *directory*, not the file, so adding a
 second config to a project you already trust does not ask again. The record
-lives in `$XDG_STATE_HOME/vcspull/trusted`.
+lives in `$XDG_STATE_HOME/vcspull/trusted` (`~/.local/state/vcspull/trusted`
+when `XDG_STATE_HOME` is unset).
 
 Without a terminal there is no prompt — vcspull fails with the whole remedy in
 one line, because a sync in CI must never block on a question nobody can see:
@@ -142,7 +146,12 @@ your writes deserves the same question as one redirecting your clones. Naming
 a file with `-f/--file` is consent and skips the gate, the same way `--file`
 skips the scope stack on the read side.
 
-Manage the record directly with {ref}`vcspull trust <cli-trust>`:
+Manage the record directly with {ref}`vcspull trust <cli-trust>` (omitting
+`DIR` trusts the current directory):
+
+```console
+$ vcspull trust
+```
 
 ```console
 $ vcspull trust ~/work/api
