@@ -40,10 +40,10 @@ $ uv run ruff check . --fix --show-fixes
 Type-check:
 
 ```console
-$ uv run mypy .
+$ uv run ty check --error-on-warning .
 ```
 
-`mypy` runs in strict mode (`[tool.mypy]` in `pyproject.toml`).
+ty checks every maintained Python file. Ruff checks function annotations.
 
 Test:
 

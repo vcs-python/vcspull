@@ -132,7 +132,7 @@ NumPy docstrings and doctests on any new or changed functions.
 Verify types and tests before committing `src/` changes:
 
 ```console
-$ uv run mypy .
+$ uv run ty check --error-on-warning .
 ```
 
 ```console
@@ -222,7 +222,7 @@ $ uv run ruff check . --fix --show-fixes
 ```
 
 ```console
-$ uv run mypy .
+$ uv run ty check --error-on-warning .
 ```
 
 ```console

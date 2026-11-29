@@ -89,7 +89,9 @@ dev = [
   "pytest-cov",
   # Lint
   "ruff>=0.17.3",
-  "mypy",
+  "ty==0.0.113",
+  # Exercise optional shell completion during development.
+  "shtab",
   # Annotations
   "types-docutils",
   "types-Pygments",
@@ -126,7 +128,7 @@ coverage =[
 ]
 lint = [
   "ruff>=0.17.3",
-  "mypy",
+  "ty==0.0.113",
 ]
 typings = [
   "types-docutils",
@@ -153,6 +155,7 @@ gp-libs = false
 gp-furo-theme = false
 gp-sphinx = false
 libvcs = false
+ty = false
 sphinx-autodoc-api-style = false
 sphinx-autodoc-argparse = false
 sphinx-autodoc-docutils = false
@@ -168,23 +171,15 @@ sphinx-gp-theme = false
 sphinx-ux-autodoc-layout = false
 sphinx-ux-badges = false
 
-[tool.mypy]
-python_version = "3.11"
-warn_unused_configs = true
-files = [
-  "src",
-  "tests",
-  "docs/_ext",
-]
-strict = true
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["docs/_ext"]
 
-[[tool.mypy.overrides]]
-module = [
-  "shtab",
-  "pygments",
-  "pygments.*",
-]
-ignore_missing_imports = true
+[tool.ty.rules]
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "warn"
+unsound-return = "error"
 
 [tool.coverage.run]
 branch = true
@@ -220,6 +215,8 @@ target-version = "py311"
 # set, and an explicit `select` would replace it rather than extend it.
 # `extend-select` layers this project's additional linters on top.
 extend-select = [
+  "ANN001", "ANN002", "ANN003",
+  "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
   "E", # pycodestyle
   "F", # pyflakes
   "I", # isort
