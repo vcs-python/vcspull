@@ -57,6 +57,8 @@ class VcspullOutputLexer(RegexLexer):
     (Token.Comment, '•')
     >>> tokens[2]
     (Token.Name.Function, 'flask')
+    >>> [tok for tok in lexer.get_tokens("vcspull trust") if tok[1].strip()]
+    [(Token.Name.Builtin, 'vcspull'), (Token.Name.Builtin, 'trust')]
     """
 
     name = "vcspull Output"
@@ -134,7 +136,13 @@ class VcspullOutputLexer(RegexLexer):
             ),
             # vcspull command and subcommands (for pretty docs)
             (r"\bvcspull\b", Name.Builtin),
-            (r"\b(sync|list|add|status|search|discover|fmt)\b(?=\s|$)", Name.Builtin),
+            (
+                (
+                    r"\b(sync|list|add|status|search|discover|fmt|"
+                    r"migrate|import|worktree|config|trust)\b(?=\s|$)"
+                ),
+                Name.Builtin,
+            ),
             # Git URLs (with git+ prefix)
             (r"git\+https?://[^\s]+", Name.Tag),
             # Plain HTTPS/HTTP URLs (without git+ prefix)
