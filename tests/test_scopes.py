@@ -17,9 +17,6 @@ from vcspull.types import ConfigDict
 
 from .helpers import write_config
 
-if t.TYPE_CHECKING:
-    from collections.abc import Iterator
-
 
 class WalkFixture(t.NamedTuple):
     """Fixture for the bounded upward walk."""
@@ -101,10 +98,10 @@ def scoped_tree(
     tmp_path: pathlib.Path,
     config_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[pathlib.Path]:
+) -> pathlib.Path:
     """Build a user config plus project configs at two depths, and chdir deep.
 
-    Yields the deep working directory. ``shared`` is declared by both the user
+    Return the deep working directory. ``shared`` is declared by both the user
     config and the outer project config, which is what makes the override
     observable.
     """
@@ -154,7 +151,7 @@ def scoped_tree(
 
     monkeypatch.setenv("VCSPULL_CEILING_PATHS", str(tmp_path))
     monkeypatch.chdir(deep)
-    yield deep
+    return deep
 
 
 def _by_name(repos: list[ConfigDict]) -> dict[str, ConfigDict]:
@@ -210,7 +207,7 @@ def test_escaping_project_config_errors_without_a_tty(
         "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
     )
 
-    with pytest.raises(exc.VCSPullException, match="vcspull trust"):
+    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
         config.load_scoped_configs(cwd=scoped_tree)
 
 
@@ -444,7 +441,7 @@ def test_path_override_cannot_smuggle_a_destination_out(
         ),
     )
 
-    with pytest.raises(exc.VCSPullException, match="vcspull trust"):
+    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
         config.load_scoped_configs(cwd=scoped_tree)
 
 
@@ -486,7 +483,7 @@ def test_both_home_dotfiles_still_raise(
     write_config(home / ".vcspull.yaml", "{}\n")
     write_config(home / ".vcspull.json", "{}\n")
 
-    with pytest.raises(exc.MultipleConfigWarning):
+    with pytest.raises(exc.MultipleConfigError):
         scopes.resolve_sources(cwd=home / "work")
 
 

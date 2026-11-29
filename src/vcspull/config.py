@@ -663,7 +663,7 @@ def load_scoped_configs(
 
     Raises
     ------
-    exc.VCSPullException
+    exc.VCSPullError
         When an escaping project config cannot be confirmed because there is no
         terminal to ask on.
     """
@@ -758,7 +758,7 @@ def source_escapes(
         ValueError,
         NotImplementedError,
         yaml.YAMLError,
-        exc.VCSPullException,
+        exc.VCSPullError,
     ):
         # An unreadable config declares no destinations, so it cannot escape.
         # Let the caller's own load report the real parse error.
@@ -844,7 +844,7 @@ def _authorize_config(
 
     Raises
     ------
-    exc.VCSPullException
+    exc.VCSPullError
         When there is no terminal to prompt on. A sync must never block on a
         hidden prompt, so this is a hard error rather than a silent skip.
     """
@@ -863,7 +863,7 @@ def _authorize_config(
             f"Run 'vcspull trust {directory}' to allow it, pass "
             "--trust-project, or use --no-project to skip project configs."
         )
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
 
     print(
         f"! {config} would check repositories out outside its directory:",
