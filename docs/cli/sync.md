@@ -18,6 +18,31 @@ synchronized with remote repositories.
     :path: sync
 ```
 
+## Parallel synchronization
+
+When more than one repository matches, `vcspull sync` updates them concurrently
+using a bounded worker pool. Most workspaces need no configuration; the default
+pool size scales up to eight workers based on CPU count.
+
+Tune the worker count for a slow network or a rate-limited forge with `--jobs`
+(`-j`) or `VCSPULL_JOBS`:
+
+```console
+$ vcspull sync --jobs 4 '*'
+```
+
+Pass `--jobs 1` when you want repositories updated one at a time in
+configuration order:
+
+```console
+$ vcspull sync --jobs 1 '*'
+```
+
+On a terminal, a live footer shows the batch counter and active repositories
+while completed results, errors, recovery hints, and `--include-worktrees`
+updates scroll above it. Parallel runs emit human lines, `--json`, and
+`--ndjson` events in completion order rather than configuration order.
+
 ## Timeouts and interruption
 
 `--timeout` bounds each main checkout and each included worktree separately.

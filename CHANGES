@@ -70,6 +70,18 @@ names.
 
 ### What's new
 
+#### Parallel batch synchronization via `vcspull sync --jobs` (#546)
+
+{ref}`cli-sync` updates matched repositories concurrently when `--jobs N`
+(`-j N`) or `VCSPULL_JOBS` is set, and defaults to a bounded worker pool up to
+eight workers. Pass `--jobs 1` to update repositories sequentially in
+configuration order.
+
+Interactive terminals render a compacted active-repository footer with a batch
+progress header while completed lines, errors, recovery hints, and worktree
+updates scroll above it; `--json` and `--ndjson` emit repository events as each
+worker finishes.
+
 #### Config output styles in `vcspull fmt --style` (#516)
 
 {ref}`cli-fmt` accepts `--style {concise,standard,verbose}` (backed by
