@@ -16,7 +16,7 @@ from vcspull._internal.config_style import (
     format_repo_entry,
     restyle_repo_entry,
 )
-from vcspull.types import ConfigStyle, RawRepoEntry
+from vcspull.types import ConfigStyle, RawRepoEntry, RepoEntryDict
 
 if t.TYPE_CHECKING:
     import pathlib
@@ -707,7 +707,7 @@ def test_apply_config_style_no_changes_when_already_styled() -> None:
 
 def test_apply_config_style_non_dict_section_passthrough() -> None:
     """Non-dict workspace sections should pass through unchanged."""
-    config: dict[str, t.Any] = {
+    config: dict[str, dict[str, dict[str, str]] | str] = {
         "~/code/": {
             "flask": {"repo": "url"},
         },
@@ -735,7 +735,7 @@ def test_restyle_bidirectional_roundtrip_preserves_extra_blocks() -> None:
         assert warns == []
         assert concise == url
 
-    rich_standard: dict[str, t.Any] = {
+    rich_standard: RepoEntryDict = {
         "repo": "git+https://github.com/u/r.git",
         "working_copy": {"branch": "main", "sync": {"drift": "keep", "dirty": "abort"}},
         "worktrees": [{"dir": "../r-v1", "tag": "v1.0.0"}],

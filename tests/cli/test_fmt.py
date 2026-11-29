@@ -18,7 +18,7 @@ from vcspull.config import (
     normalize_workspace_roots,
     workspace_root_label,
 )
-from vcspull.types import ConfigStyle
+from vcspull.types import ConfigStyle, RawRepoEntry, RepoEntryDict
 
 if t.TYPE_CHECKING:
     from _pytest.logging import LogCaptureFixture
@@ -654,7 +654,7 @@ class FmtStyleFixture(t.NamedTuple):
 
     test_id: str
     style: ConfigStyle
-    expected_entry: object
+    expected_entry: RawRepoEntry
 
 
 FMT_STYLE_FIXTURES: list[FmtStyleFixture] = [
@@ -679,7 +679,7 @@ FMT_STYLE_FIXTURES: list[FmtStyleFixture] = [
 def test_format_config_applies_style(
     test_id: str,
     style: ConfigStyle,
-    expected_entry: object,
+    expected_entry: RawRepoEntry,
 ) -> None:
     """format_config(style=...) restyles entries to the requested form."""
     del test_id
@@ -710,7 +710,7 @@ def test_format_config_style_migrates_legacy_and_respects_pin(
     caplog: LogCaptureFixture,
 ) -> None:
     """Style restyling composes with canonical v1.69 migration and entry-level pin."""
-    config_data: dict[str, dict[str, object]] = {
+    config_data: dict[str, dict[str, RepoEntryDict]] = {
         "~/code/": {
             "legacy": {
                 "repo": "git+https://github.com/pallets/flask.git",

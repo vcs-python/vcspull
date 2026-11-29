@@ -259,16 +259,14 @@ def format_config(
 
     if style is not None:
         unpinned = {
-            directory: (
-                {
-                    repo_name: repo_val
-                    for repo_name, repo_val in repos.items()
-                    if (directory, repo_name) not in pinned_keys
-                }
-                if isinstance(repos, dict)
-                else repos
-            )
+            directory: {
+                repo_name: repo_val
+                for repo_name, repo_val in repos.items()
+                if (directory, repo_name) not in pinned_keys
+                and isinstance(repo_val, (str, collections.abc.Mapping))
+            }
             for directory, repos in formatted.items()
+            if isinstance(repos, dict)
         }
         restyled, _style_changes, style_warnings = apply_config_style(
             unpinned,
@@ -282,8 +280,12 @@ def format_config(
             ):
                 continue
             restyled_dir = restyled[directory]
+            assert isinstance(restyled_dir, dict)
             for repo_name in list(repos.keys()):
-                if (directory, repo_name) in pinned_keys:
+                if (
+                    directory,
+                    repo_name,
+                ) in pinned_keys or repo_name not in restyled_dir:
                     continue
                 repos[repo_name] = restyled_dir[repo_name]
                 if repos[repo_name] != orig_dir[repo_name]:

@@ -29,6 +29,7 @@ When the configuration is parsed we preserve the original key string, but
 
 from __future__ import annotations
 
+import collections.abc
 import enum
 import pathlib
 import typing as t
@@ -55,7 +56,14 @@ class ConfigStyle(enum.Enum):
     VERBOSE = "verbose"
 
 
-RawRepoEntry: t.TypeAlias = str | dict[str, t.Any]
+YamlScalar: t.TypeAlias = str | int | float | bool | pathlib.Path | None
+YamlValue: t.TypeAlias = (
+    YamlScalar
+    | collections.abc.Mapping[str, "YamlValue"]
+    | list["YamlValue"]
+    | list[str]
+)
+RawRepoEntry: t.TypeAlias = str | dict[str, YamlValue]
 
 
 class GitFilterBlobNoneDict(t.TypedDict):
