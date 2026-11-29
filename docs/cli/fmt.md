@@ -65,6 +65,47 @@ keeps its original `url` key and field order:
 
 See {ref}`config-pin` for full pin configuration.
 
+### Output styles
+
+Without `--style`, `vcspull fmt` normalizes entries to `{repo: ...}` mappings.
+Reach for `--style` when you want to convert repository entries between
+{class}`~vcspull.types.ConfigStyle` forms (`concise`, `standard`, and
+`verbose`). Pinned entries stay untouched in every style.
+
+Collapse plain entries to bare URL strings:
+
+```console
+$ vcspull fmt \
+    --file ~/.vcspull.yaml \
+    --style concise \
+    --write
+```
+
+Entries carrying extra configuration (`working_copy`, `git`/`hg`/`svn` blocks,
+`shell_command_after`, custom remotes, or a `vcs` declaration on an unprefixed
+URL) emit a warning and stay in mapping form so fields are never discarded.
+
+Expand entries with `vcs` and `remotes` (reading local Git remotes when the
+checkout exists on disk, and omitting `remotes` on Subversion entries):
+
+```console
+$ vcspull fmt \
+    --file ~/.vcspull.yaml \
+    --style verbose \
+    --write
+```
+
+Convert verbose or concise entries back to `{repo: ...}` while stripping
+redundant `vcs` and matching single-`origin` `remotes` boilerplate and
+preserving custom blocks or additional remotes:
+
+```console
+$ vcspull fmt \
+    --file ~/.vcspull.yaml \
+    --style standard \
+    --write
+```
+
 For example:
 
 ```yaml

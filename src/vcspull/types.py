@@ -29,12 +29,41 @@ When the configuration is parsed we preserve the original key string, but
 
 from __future__ import annotations
 
+import collections.abc
+import enum
 import pathlib
 import typing as t
 
 if t.TYPE_CHECKING:
     from libvcs._internal.types import StrPath, VCSLiteral
     from libvcs.sync.git import GitSyncRemoteDict
+
+
+class ConfigStyle(enum.Enum):
+    """Output style for repository entries in vcspull configuration files.
+
+    Examples
+    --------
+    >>> from vcspull.types import ConfigStyle
+    >>> ConfigStyle("concise")
+    <ConfigStyle.CONCISE: 'concise'>
+    >>> ConfigStyle.STANDARD.value
+    'standard'
+    """
+
+    CONCISE = "concise"
+    STANDARD = "standard"
+    VERBOSE = "verbose"
+
+
+YamlScalar: t.TypeAlias = str | int | float | bool | pathlib.Path | None
+YamlValue: t.TypeAlias = (
+    YamlScalar
+    | collections.abc.Mapping[str, "YamlValue"]
+    | list["YamlValue"]
+    | list[str]
+)
+RawRepoEntry: t.TypeAlias = str | dict[str, YamlValue]
 
 
 class GitFilterBlobNoneDict(t.TypedDict):

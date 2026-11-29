@@ -15,8 +15,10 @@ from colorama import Fore, Style
 
 from vcspull._internal import scopes
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
+from vcspull._internal.config_style import apply_config_style
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    canonicalize_workspace_path,
     ensure_config_trusted,
     find_home_config_files,
     is_pinned_for_op,
@@ -26,6 +28,7 @@ from vcspull.config import (
     normalize_workspace_roots,
     save_config,
 )
+from vcspull.types import ConfigStyle
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +70,13 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
         dest="merge_roots",
         action="store_false",
         help="Do not merge duplicate workspace roots when formatting",
+    )
+    parser.add_argument(
+        "--style",
+        dest="style",
+        choices=["concise", "standard", "verbose"],
+        default=None,
+        help="Convert repo entries to the given style (concise, standard, verbose)",
     )
     parser.set_defaults(merge_roots=True)
 
@@ -189,6 +199,9 @@ def _classify_fmt_action(repo_data: object) -> tuple[FmtAction, object]:
 
 def format_config(
     config_data: t.Mapping[str, object],
+    style: ConfigStyle | None = None,
+    *,
+    base_dirs: collections.abc.Mapping[str, pathlib.Path] | None = None,
 ) -> tuple[dict[str, object], int]:
     """Format vcspull configuration for consistency.
 
@@ -196,6 +209,11 @@ def format_config(
     ----------
     config_data : dict
         Raw configuration data
+    style : ConfigStyle | None
+        When set, convert all repo entries to this style after sorting.
+    base_dirs : Mapping[str, pathlib.Path] | None
+        Mapping of workspace labels to resolved directories for reading local
+        checkout remotes under :attr:`~vcspull.types.ConfigStyle.VERBOSE`.
 
     Returns
     -------
@@ -204,6 +222,7 @@ def format_config(
     """
     changes = 0
     formatted: dict[str, object] = {}
+    pinned_keys: set[tuple[str, str]] = set()
 
     for directory in sorted(config_data.keys()):
         repos = config_data[directory]
@@ -223,9 +242,10 @@ def format_config(
                 msg = f"{directory!r} -> {repo_name!r} -> {error}"
                 raise ValueError(msg) from error
             if action == FmtAction.SKIP_PINNED:
+                pinned_keys.add((directory, repo_name))
                 formatted_dir[repo_name] = copy.deepcopy(result)
             else:
-                if result != repo_data:
+                if style is None and result != repo_data:
                     changes += 1
                 formatted_dir[repo_name] = result
 
@@ -237,6 +257,47 @@ def format_config(
     if list(config_data.keys()) != sorted(config_data.keys()):
         changes += 1
 
+    if style is not None:
+        unpinned = {
+            directory: {
+                repo_name: repo_val
+                for repo_name, repo_val in repos.items()
+                if (directory, repo_name) not in pinned_keys
+                and isinstance(repo_val, (str, collections.abc.Mapping))
+            }
+            for directory, repos in formatted.items()
+            if isinstance(repos, dict)
+        }
+        restyled, _style_changes, style_warnings = apply_config_style(
+            unpinned,
+            style=style,
+            base_dirs=base_dirs,
+        )
+        for directory, repos in formatted.items():
+            orig_dir = config_data[directory]
+            if not isinstance(repos, dict) or not isinstance(
+                orig_dir, collections.abc.Mapping
+            ):
+                continue
+            restyled_dir = restyled[directory]
+            assert isinstance(restyled_dir, dict)
+            for repo_name in list(repos.keys()):
+                if (
+                    directory,
+                    repo_name,
+                ) in pinned_keys or repo_name not in restyled_dir:
+                    continue
+                repos[repo_name] = restyled_dir[repo_name]
+                if repos[repo_name] != orig_dir[repo_name]:
+                    changes += 1
+        for warning in style_warnings:
+            log.warning(
+                "%s•%s %s",
+                Fore.YELLOW,
+                Style.RESET_ALL,
+                warning,
+            )
+
     return formatted, changes
 
 
@@ -245,6 +306,7 @@ def format_single_config(
     write: bool,
     *,
     merge_roots: bool,
+    style: ConfigStyle | None = None,
     trust_project: bool = False,
     explicit: bool = True,
 ) -> bool:
@@ -354,14 +416,19 @@ def format_single_config(
         )
         (
             normalized_config,
-            _workspace_map,
+            workspace_map,
             merge_conflicts,
             normalization_changes,
         ) = normalization_result
+        base_dirs = {label: path for path, label in workspace_map.items()}
     else:
         normalized_config = working_config
         merge_conflicts = []
         normalization_changes = 0
+        base_dirs = {
+            label: canonicalize_workspace_path(label, cwd=cwd)
+            for label in normalized_config
+        }
 
     for message in merge_conflicts:
         log.warning(message)
@@ -369,7 +436,11 @@ def format_single_config(
         log.warning(message)
 
     try:
-        formatted_config, change_count = format_config(normalized_config)
+        formatted_config, change_count = format_config(
+            normalized_config,
+            style=style,
+            base_dirs=base_dirs,
+        )
     except ValueError as error:
         log.error("%s: %s", display_config_path, error)  # noqa: TRY400
         return False
@@ -429,7 +500,7 @@ def format_single_config(
     for repos in normalized_config.values():
         if isinstance(repos, dict):
             for repo_data in repos.values():
-                if isinstance(repo_data, str):
+                if style is not ConfigStyle.CONCISE and isinstance(repo_data, str):
                     compact_to_verbose += 1
                 elif (
                     isinstance(repo_data, dict)
@@ -514,6 +585,7 @@ def format_config_file(
     format_all: bool = False,
     *,
     merge_roots: bool = True,
+    style: ConfigStyle | None = None,
     include_project: bool = True,
     trust_project: bool = False,
 ) -> int:
@@ -529,6 +601,8 @@ def format_config_file(
         If True, format all discovered config files
     merge_roots : bool
         Merge duplicate workspace roots when True (default)
+    style : ConfigStyle | None
+        Optional target output style for repository entries
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory.
     trust_project : bool
@@ -587,6 +661,7 @@ def format_config_file(
                 config_file,
                 write,
                 merge_roots=merge_roots,
+                style=style,
                 trust_project=trust_project,
                 explicit=False,
             ):
@@ -644,6 +719,7 @@ def format_config_file(
                 config_file_path,
                 write,
                 merge_roots=merge_roots,
+                style=style,
                 trust_project=trust_project,
                 explicit=bool(config_file_path_str),
             )

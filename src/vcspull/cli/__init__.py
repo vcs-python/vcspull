@@ -15,6 +15,7 @@ from libvcs.__about__ import __version__ as libvcs_version
 from vcspull import exc
 from vcspull.__about__ import __version__
 from vcspull.log import setup_logger
+from vcspull.types import ConfigStyle
 
 from ._formatter import VcspullHelpFormatter
 from .add import add_repo, create_add_subparser, handle_add_command
@@ -761,6 +762,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             args.write,
             args.all,
             merge_roots=args.merge_roots,
+            style=ConfigStyle(args.style) if args.style else None,
             include_project=not getattr(args, "no_project", False),
             trust_project=getattr(args, "trust_project", False),
         )

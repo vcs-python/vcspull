@@ -70,6 +70,18 @@ names.
 
 ### What's new
 
+#### Config output styles in `vcspull fmt --style` (#516)
+
+{ref}`cli-fmt` accepts `--style {concise,standard,verbose}` (backed by
+{class}`~vcspull.types.ConfigStyle`) to convert repository entries across
+formats. `concise` collapses plain entries to URL strings while warning and
+keeping entries with extra configuration; `standard` writes `{repo: ...}` and
+strips redundant `vcs` and matching single-`origin` `remotes` while preserving
+custom blocks and additional remotes; `verbose` expands entries with `vcs` and
+`remotes` from local Git checkouts on disk while omitting `remotes` on
+Subversion entries. Plain `vcspull fmt` and pinned entries stay unchanged when
+`--style` is omitted.
+
 #### Configuration scopes, project trust, and vcspull config / trust (#564)
 
 vcspull resolves configuration across `system`
