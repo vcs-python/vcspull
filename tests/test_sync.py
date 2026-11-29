@@ -740,6 +740,35 @@ def test_load_configs_legacy_warning_separates_names(
     assert "Affected: '~/code' -> 'flask'" in legacy_records[0].getMessage()
 
 
+def test_load_configs_legacy_warning_caps_large_affected_list(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Cap legacy-option warning preview at five entries while keeping full count."""
+    config_file = tmp_path / ".vcspull.yaml"
+    repos = {
+        f"repo-{idx:02d}": {"repo": _REPO, "options": {"shallow": True}}
+        for idx in range(8)
+    }
+    save_config_yaml(config_file, {"~/code": repos})
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        load_configs([config_file], warn_legacy_options=True)
+
+    legacy_records = [
+        record for record in caplog.records if hasattr(record, "vcspull_legacy_count")
+    ]
+    assert len(legacy_records) == 1
+    record = legacy_records[0]
+    assert record.vcspull_legacy_count == 8
+    message = record.getMessage()
+    for idx in range(5):
+        assert f"'~/code' -> 'repo-{idx:02d}'" in message
+    for idx in range(5, 8):
+        assert f"repo-{idx:02d}" not in message
+    assert "(+3 more)" in message
+
+
 class BranchErrorDetectionFixture(t.NamedTuple):
     """pytest fixture for _looks_like_branch_error classification."""
 

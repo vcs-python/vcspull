@@ -54,13 +54,23 @@ def create_migrate_subparser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def migrate_config(config_data: dict[str, t.Any]) -> tuple[dict[str, t.Any], int]:
+_MIGRATE_ENTRY_PREVIEW_LIMIT = 10
+
+
+def migrate_config(
+    config_data: dict[str, t.Any],
+    *,
+    dropped_shallow: list[tuple[str, str, str]] | None = None,
+) -> tuple[dict[str, t.Any], int]:
     """Separate legacy checkout, backend, and policy settings in every entry.
 
     Parameters
     ----------
     config_data : dict
         Raw configuration data (workspace root → repo name → entry).
+    dropped_shallow : list[tuple[str, str, str]] | None
+        Optional accumulator receiving ``(workspace, repo_name, backend)``
+        tuples for stripped non-Git ``shallow: True`` settings.
 
     Returns
     -------
@@ -88,11 +98,19 @@ def migrate_config(config_data: dict[str, t.Any]) -> tuple[dict[str, t.Any], int
         if not isinstance(repos, dict):
             continue
         for repo_name, entry in repos.items():
+            entry_dropped: list[str] = []
             try:
-                changed, new_entry = migrate_repo_entry(entry)
+                changed, new_entry = migrate_repo_entry(
+                    entry,
+                    dropped_shallow_backends=entry_dropped,
+                )
             except (TypeError, ValueError) as error:
                 msg = f"workspace {workspace!r}, repository {repo_name!r}: {error}"
                 raise ValueError(msg) from error
+            if entry_dropped and dropped_shallow is not None:
+                dropped_shallow.append(
+                    (str(workspace), str(repo_name), entry_dropped[0])
+                )
             if changed:
                 repos[repo_name] = new_entry
                 change_count += 1
@@ -167,10 +185,14 @@ def migrate_single_config(
     items = top_level_items or list(raw_config.items())
     migrated_items: list[tuple[str, t.Any]] = []
     changed_entries: list[str] = []
+    dropped_shallow: list[tuple[str, str, str]] = []
     change_count = 0
     try:
         for workspace, repos in items:
-            migrated, changes = migrate_config({workspace: repos})
+            migrated, changes = migrate_config(
+                {workspace: repos},
+                dropped_shallow=dropped_shallow,
+            )
             migrated_repos = migrated[workspace]
             migrated_items.append((workspace, migrated_repos))
             change_count += changes
@@ -188,6 +210,18 @@ def migrate_single_config(
             error,
         )
         return False
+
+    for workspace_label, repo_name, backend in dropped_shallow:
+        log.warning(
+            "%s!%s %s: workspace %r, repository %r: dropped unsupported legacy "
+            "'shallow' option for %s repository",
+            Fore.YELLOW,
+            Style.RESET_ALL,
+            display_config_path,
+            workspace_label,
+            repo_name,
+            backend,
+        )
 
     if change_count == 0:
         log.info(
@@ -213,7 +247,7 @@ def migrate_single_config(
         Style.RESET_ALL,
     )
 
-    for repo_name in changed_entries:
+    for repo_name in changed_entries[:_MIGRATE_ENTRY_PREVIEW_LIMIT]:
         log.info(
             "  %s%s %s%s%s: separated checkout, backend, and policy settings",
             Fore.BLUE,
@@ -221,6 +255,17 @@ def migrate_single_config(
             Fore.CYAN,
             repo_name,
             Style.RESET_ALL,
+        )
+    remaining_entries = len(changed_entries) - _MIGRATE_ENTRY_PREVIEW_LIMIT
+    if remaining_entries > 0:
+        log.info(
+            "  %s…%s and %s%d%s more %s",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            Fore.YELLOW,
+            remaining_entries,
+            Style.RESET_ALL,
+            "entry" if remaining_entries == 1 else "entries",
         )
 
     if write:

@@ -16,6 +16,13 @@ from libvcs.url import registry as url_tools
 
 from vcspull import exc
 
+EXTRA_EXPLICIT_URL_PATTERNS: dict[VCSLiteral, tuple[str, ...]] = {
+    "git": (
+        r"^(?:git\+git|git)://(?:[^/:@\u0000\r\n]+@)?[^/:@\u0000\r\n]+(?::[0-9]{1,5})?",
+    ),
+    "svn": (r"^svn://(?:[^/:@\u0000\r\n]+@)?[^/:@\u0000\r\n]+(?::[0-9]{1,5})?",),
+}
+
 
 def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
     """Match explicit backend rules using stable ASCII word/digit semantics.
@@ -25,15 +32,20 @@ def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
 
     >>> match_vcs_url("git@host:project")
     ('git',)
+    >>> match_vcs_url("git://git.example.com/project.git")
+    ('git',)
+    >>> match_vcs_url("svn://svn.example.com/project/trunk")
+    ('svn',)
     >>> match_vcs_url("host:éx")
     ()
     >>> match_vcs_url("git+ssh://host/éx")
     ('git',)
     """
-    matches = []
+    matches: list[VCSLiteral] = []
     for backend, parser in url_tools.registry.parser_map.items():
+        backend_lit = t.cast("VCSLiteral", backend)
         rules = t.cast("t.Any", parser).rule_map
-        if any(
+        matched_registry = any(
             rule.is_explicit
             and re.search(
                 rule.pattern.pattern,
@@ -41,8 +53,13 @@ def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
                 (rule.pattern.flags & ~re.UNICODE) | re.ASCII,
             )
             for rule in rules.values()
-        ):
-            matches.append(t.cast("VCSLiteral", backend))
+        )
+        matched_extra = any(
+            re.search(pattern, url, re.ASCII)
+            for pattern in EXTRA_EXPLICIT_URL_PATTERNS.get(backend_lit, ())
+        )
+        if matched_registry or matched_extra:
+            matches.append(backend_lit)
     return tuple(matches)
 
 
@@ -218,8 +235,24 @@ def validate_legacy_options(value: dict[str, t.Any]) -> None:
             )
         if fields.get("depth") is not None or fields.get("shallow") is True:
             validate_repo_entry(
-                {**context, "git": {}}, location=prefix.rstrip(".") or "repository"
+                dict(context), location=prefix.rstrip(".") or "repository"
             )
+            raw_url = context.get("url", context.get("repo"))
+            matches = match_vcs_url(raw_url) if isinstance(raw_url, str) else ()
+            inferred = matches[0] if len(matches) == 1 else None
+            backend = context.get("vcs") or inferred
+            if fields.get("depth") is not None and backend != "git":
+                msg = (
+                    f"{prefix}depth: options do not match the repository VCS "
+                    f"({backend or 'unknown'})"
+                )
+                raise exc.VCSPullError(msg)
+            if fields.get("shallow") is True and backend not in ("git", "hg", "svn"):
+                msg = (
+                    f"{prefix}shallow: options do not match the repository VCS "
+                    f"({backend or 'unknown'})"
+                )
+                raise exc.VCSPullError(msg)
         if prefix:
             for key in ("pin", "pin_reason", "allow_overwrite"):
                 if key in fields:
