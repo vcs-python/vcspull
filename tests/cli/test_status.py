@@ -915,16 +915,13 @@ async def test_check_repos_status_async_concurrency_limit(
         repo_path = tmp_path / f"repo{i}"
         init_git_repo(repo_path)
         repos_list.append(
-            t.cast(
-                "ConfigDict",
-                {
-                    "vcs": None,
-                    "name": f"repo{i}",
-                    "path": repo_path,
-                    "url": str(repo_path),
-                    "workspace_root": str(tmp_path),
-                },
-            ),
+            {
+                "vcs": None,
+                "name": f"repo{i}",
+                "path": repo_path,
+                "url": str(repo_path),
+                "workspace_root": str(tmp_path),
+            },
         )
 
     repos = repos_list

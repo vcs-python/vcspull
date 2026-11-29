@@ -120,22 +120,29 @@ def test_vcs_url_scheme_to_object(tmp_path: pathlib.Path) -> None:
 
 def test_to_repo_objects(tmp_path: pathlib.Path) -> None:
     """:py:obj:`dict` objects into Project objects."""
-    repo_list = filter_repos(fixtures.config_dict_expanded)
+    repo_list = filter_repos(fixtures.config_dict_expanded, name="*")
+    assert repo_list
     for repo_dict in repo_list:
-        r = create_project(**repo_dict)  # type: ignore
+        path = tmp_path / repo_dict["name"]
+        configured_remotes = repo_dict.get("remotes")
+        project: GitSync | HgSync | SvnSync
+        if configured_remotes:
+            assert repo_dict["vcs"] == "git"
+            project = create_project(
+                vcs="git", url=repo_dict["url"], path=path, remotes=configured_remotes
+            )
+        else:
+            project = create_project(
+                vcs=repo_dict["vcs"], url=repo_dict["url"], path=path
+            )
 
-        assert isinstance(r, BaseSync)
-        assert r.repo_name
-        assert r.repo_name == repo_dict["name"]
-        assert r.path.parent
-        assert r.url
-        assert r.url == repo_dict["url"]
+        assert isinstance(project, BaseSync)
+        assert project.repo_name == repo_dict["name"]
+        assert project.path == path
+        assert project.url == repo_dict["url"].partition("+")[2]
 
-        assert r.path == r.path / r.repo_name
-
-        if hasattr(r, "remotes") and isinstance(r, GitSync):
-            assert isinstance(r.remotes, dict)
-            for remote_dict in r.remotes.values():
-                assert isinstance(remote_dict, dict)
-                assert "fetch_url" in remote_dict
-                assert "push_url" in remote_dict
+        if isinstance(project, GitSync) and configured_remotes:
+            for name, expected in configured_remotes.items():
+                actual = project._remotes[name]
+                assert actual.fetch_url == expected.fetch_url
+                assert actual.push_url == expected.push_url
