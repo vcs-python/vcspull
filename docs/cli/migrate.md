@@ -64,7 +64,7 @@ Preview the rewrite first:
 $ vcspull migrate --file ~/.vcspull.yaml
 ```
 
-Then add `--write` to persist it:
+Then add `--write` (`-w`) to persist it:
 
 ```console
 $ vcspull migrate \
@@ -72,16 +72,26 @@ $ vcspull migrate \
     --write
 ```
 
-Use `--all` to iterate over the default search locations: the current working
-directory, `~/.vcspull.*`, and the
-[XDG](https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html)
-configuration directory.
+Use `--all` to migrate every configuration file across the active
+{ref}`configuration scopes <config-scopes>`, weakest to strongest:
+`/etc/vcspull/*.{yaml,yml,json}`, your user configuration directory,
+`~/.vcspull.{yaml,json}`, and ancestor `.vcspull.{yaml,yml,json}` project
+files:
 
 ```console
 $ vcspull migrate --all --write
 ```
 
-One pass rewrites every legacy location. Repeating migration makes no changes.
+Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) to skip ancestor project files, or
+`--trust-project` (`VCSPULL_YES=1`) to authorize discovered project files whose
+destinations escape their directory without prompting:
+
+```console
+$ vcspull migrate --all --no-project --write
+```
+
+One pass rewrites every legacy location, including entries pinned against `fmt`
+or `import`. Repeating migration makes no changes.
 
 ## See also
 

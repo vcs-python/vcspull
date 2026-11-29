@@ -27,11 +27,17 @@ Each worktree is displayed with a status symbol:
 
 | Symbol | Action | Meaning |
 |--------|--------|---------|
-| `+` | CREATE | Worktree doesn't exist yet, will be created |
-| `~` | UPDATE | Branch worktree exists, will pull latest |
-| `✓` | UNCHANGED | Tag/commit worktree exists, already at target |
-| `⚠` | BLOCKED | Worktree has uncommitted changes |
-| `✗` | ERROR | Operation failed (ref not found, etc.) |
+| `+` | CREATE | Worktree does not exist yet and will be created |
+| `~` | UPDATE | Worktree exists and differs from its configured target |
+| `✓` | UNCHANGED | Worktree exists (`branch`, `tag`, `commit`, or `rev`) and already matches its target |
+| `⚠` | BLOCKED | Worktree has uncommitted changes that block updating |
+| `✗` | ERROR | Inspection or target resolution failed (missing local ref, etc.) |
+
+`vcspull worktree list` resolves {ref}`configuration scopes <config-scopes>`
+unless `--file` (`-f`) is given, and inspects local repository metadata without
+fetching from remotes. Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) or
+`--trust-project` (`VCSPULL_YES=1`) on `vcspull` or `vcspull worktree` to
+control project scope discovery.
 
 ## Filtering
 

@@ -62,6 +62,44 @@ $ vcspull list --tree
   • flask → ~/code/flask
 ```
 
+## Including worktrees
+
+Include configured {ref}`Git worktrees <cli-worktree>` beneath their parent
+repository with `--include-worktrees`:
+
+```vcspull-console
+$ vcspull list --include-worktrees
+• tiktoken → ~/study/ai/tiktoken
+    └─ tag:0.7.0 → ../tiktoken-0.7.0
+• flask → ~/code/flask
+```
+
+Combine with `--tree` to nest worktrees under each workspace root:
+
+```vcspull-console
+$ vcspull list --tree --include-worktrees
+
+~/study/ai/
+  • tiktoken → ~/study/ai/tiktoken
+      └─ tag:0.7.0 → ../tiktoken-0.7.0
+
+~/code/
+  • flask → ~/code/flask
+```
+
+With `--json` or `--ndjson`, each configured worktree emits a structured object
+immediately after its parent repository:
+
+```json
+{
+  "type": "worktree",
+  "parent_repo": "tiktoken",
+  "dir": "../tiktoken-0.7.0",
+  "ref_type": "tag",
+  "ref_value": "0.7.0"
+}
+```
+
 ## JSON output
 
 Export repository information as JSON for automation and tooling:
@@ -126,12 +164,25 @@ By default, `list` unions every configuration scope in effect: system, your
 [XDG](https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html)
 config directory, `~/.vcspull.yaml`, and any `.vcspull.*` file above your
 working directory. See {ref}`config-scopes` for the resolution order, or run
-`vcspull config ls` to see what applies where you are standing.
+{ref}`vcspull config ls <cli-config>` to see what applies where you are
+standing.
 
-Specify a custom config file with `-f/--file`:
+Specify a custom config file with `--file` (`-f`):
 
 ```console
 $ vcspull list --file ~/projects/.vcspull.yaml
+```
+
+Skip ancestor `.vcspull.*` project configs with `--no-project` (or export
+`VCSPULL_NO_PROJECT=1`), and authorize escaping project configs without
+prompting with `--trust-project` (or export `VCSPULL_YES=1`):
+
+```console
+$ vcspull list --no-project
+```
+
+```console
+$ vcspull list --trust-project
 ```
 
 ## Workspace filtering

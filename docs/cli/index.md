@@ -82,7 +82,7 @@
 :::{grid-item-card} Completion
 :link: completion
 :link-type: doc
-Shell completions for bash, zsh, and fish.
+Shell completions for bash, zsh, and tcsh.
 :::
 
 ::::
@@ -111,6 +111,23 @@ trust
 
 completion
 ```
+
+## Global options
+
+Top-level options apply across subcommands:
+
+- `--version` / `-V` prints the `vcspull` and `libvcs` versions and exits.
+- `--log-level LEVEL` sets CLI logging verbosity (`debug`, `info`, `warning`,
+  `error`, or `critical`; default `info`). Actionable
+  {exc}`~vcspull.exc.VCSPullError` failures print a single `vcspull: <message>`
+  line on stderr unless `--log-level debug` is set.
+- `--no-project` (or `VCSPULL_NO_PROJECT=1`) skips ancestor `.vcspull.*` files
+  during {ref}`scope resolution <config-scopes>`. Accepted before or after any
+  subcommand that resolves configuration scopes.
+- `--trust-project` (or `VCSPULL_YES=1`) authorizes project configurations whose
+  checkout destinations resolve outside their own directory without prompting;
+  see {ref}`cli-trust`. Accepted before or after any subcommand that acts on
+  project configurations.
 
 (cli-main)=
 
