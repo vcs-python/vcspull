@@ -47,7 +47,10 @@ def create_migrate_subparser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Migrate all discovered config files (home, config dir, current dir)",
+        help=(
+            "Migrate all discovered config files across system, user, and "
+            "project scopes"
+        ),
     )
 
 

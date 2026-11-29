@@ -58,7 +58,9 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Format all discovered config files (home, config dir, and current dir)",
+        help=(
+            "Format all discovered config files across system, user, and project scopes"
+        ),
     )
     parser.add_argument(
         "--no-merge",

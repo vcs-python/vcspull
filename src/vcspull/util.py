@@ -21,8 +21,8 @@ def get_config_dir() -> pathlib.Path:
 
     Returns
     -------
-    str :
-        absolute path to vcspull config directory
+    pathlib.Path
+        Expanded path to the vcspull configuration directory.
     """
     paths: list[pathlib.Path] = []
     if "VCSPULL_CONFIGDIR" in os.environ:
