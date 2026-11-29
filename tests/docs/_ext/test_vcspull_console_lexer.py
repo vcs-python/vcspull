@@ -154,3 +154,24 @@ def test_command_only_no_output() -> None:
     # Should have prompt and command tokens
     assert (Token.Generic.Prompt, "$ ") in tokens
     assert (Token.Text, "vcspull") in tokens  # BashLexer tokenizes as Text
+
+
+def test_continuation_and_output_offsets() -> None:
+    """Keep shell prompts distinct from output and preserve their source positions."""
+    text = "(env) $ echo \\\n> ok\n\u276f output\n✓ repo: synced\n"
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(text))
+
+    assert "".join(value for _, _, value in tokens) == text
+    assert all(text[start : start + len(value)] == value for start, _, value in tokens)
+    assert [
+        (start, value)
+        for start, kind, value in tokens
+        if kind in (Token.Generic.Prompt, Token.Generic.Prompt.VirtualEnv)
+    ] == [
+        (0, "(env)"),
+        (6, "$ "),
+        (15, "> "),
+    ]
+    assert (20, Token.Text, "\u276f") in tokens
+    assert (29, Token.Generic.Inserted, "✓") in tokens
+    assert (31, Token.Name.Function, "repo") in tokens

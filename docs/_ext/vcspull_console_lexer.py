@@ -9,17 +9,22 @@ from __future__ import annotations
 import re
 import typing as t
 
-from pygments.lexer import Lexer, do_insertions, line_re  # type: ignore[attr-defined]
-from pygments.lexers.shell import BashLexer
-from pygments.token import Generic, Text
+from pygments.lexer import Lexer
+from pygments.lexers.shell import BashSessionLexer
+from pygments.token import Generic
 from vcspull_output_lexer import VcspullOutputLexer
+
+if t.TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+    from pygments.token import _TokenType
 
 
 class VcspullConsoleLexer(Lexer):
     r"""Lexer for vcspull CLI sessions with semantic output highlighting.
 
-    Extends BashSessionLexer pattern but delegates output lines to
-    VcspullOutputLexer for semantic coloring of vcspull command output.
+    BashSessionLexer recognizes shell commands and continuations.
+    VcspullOutputLexer highlights the output between those commands.
 
     Examples
     --------
@@ -34,20 +39,18 @@ class VcspullConsoleLexer(Lexer):
 
     name = "Vcspull Console"
     aliases = ["vcspull-console"]  # noqa: RUF012
-    filenames: t.ClassVar[list[str]] = []
+    filenames: t.ClassVar[Sequence[str]] = []
     mimetypes = ["text/x-vcspull-console"]  # noqa: RUF012
 
-    _venv = re.compile(r"^(\([^)]*\))(\s*)")
     _ps1rgx = re.compile(
         r"^((?:(?:\[.*?\])|(?:\(\S+\))?(?:| |sh\S*?|\w+\S+[@:]\S+(?:\s+\S+)"
         r"?|\[\S+[@:][^\n]+\].+))\s*[$#%]\s*)(.*\n?)"
     )
-    _ps2 = "> "
 
-    def get_tokens_unprocessed(  # type: ignore[no-untyped-def]
+    def get_tokens_unprocessed(
         self,
         text: str,
-    ):
+    ) -> Iterator[tuple[int, _TokenType, str]]:
         """Tokenize text with shell commands and vcspull output.
 
         Parameters
@@ -65,58 +68,13 @@ class VcspullConsoleLexer(Lexer):
         Use the inherited ``get_tokens()`` method for simpler (token, value) tuples.
         This method yields (index, token_type, value) for Pygments internal use.
         """
-        innerlexer = BashLexer(**self.options)
-        outputlexer = VcspullOutputLexer(**self.options)
-
-        pos = 0
-        curcode = ""
-        insertions = []
-        backslash_continuation = False
-
-        for match in line_re.finditer(text):
-            line = match.group()
-
-            venv_match = self._venv.match(line)
-            if venv_match:
-                venv = venv_match.group(1)
-                venv_whitespace = venv_match.group(2)
-                insertions.append(
-                    (len(curcode), [(0, Generic.Prompt.VirtualEnv, venv)])
-                )
-                if venv_whitespace:
-                    insertions.append((len(curcode), [(0, Text, venv_whitespace)]))
-                line = line[venv_match.end() :]
-
-            m = self._ps1rgx.match(line)
-            if m:
-                if not insertions:
-                    pos = match.start()
-
-                insertions.append((len(curcode), [(0, Generic.Prompt, m.group(1))]))
-                curcode += m.group(2)
-                backslash_continuation = curcode.endswith("\\\n")
-            elif backslash_continuation:
-                if line.startswith(self._ps2):
-                    insertions.append(
-                        (len(curcode), [(0, Generic.Prompt, line[: len(self._ps2)])])
-                    )
-                    curcode += line[len(self._ps2) :]
-                else:
-                    curcode += line
-                backslash_continuation = curcode.endswith("\\\n")
+        session = BashSessionLexer(**self.options)
+        session._ps1rgx = self._ps1rgx
+        shell: Lexer = session
+        output = VcspullOutputLexer(**self.options)
+        for start, token, value in shell.get_tokens_unprocessed(text):
+            if token is Generic.Output:
+                for offset, kind, fragment in output.get_tokens_unprocessed(value):
+                    yield start + offset, kind, fragment
             else:
-                if insertions:
-                    toks = innerlexer.get_tokens_unprocessed(curcode)
-                    for i, t, v in do_insertions(insertions, toks):
-                        yield pos + i, t, v
-                # Use VcspullOutputLexer for output lines
-                for i, t, v in outputlexer.get_tokens_unprocessed(line):
-                    yield match.start() + i, t, v
-                insertions = []
-                curcode = ""
-
-        if insertions:
-            for i, t, v in do_insertions(
-                insertions, innerlexer.get_tokens_unprocessed(curcode)
-            ):
-                yield pos + i, t, v
+                yield start, token, value
