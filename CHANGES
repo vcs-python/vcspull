@@ -68,6 +68,10 @@ except vcspull.exc.VCSPullError:
 Other subclasses ({exc}`~vcspull.exc.WorktreeError` and friends) keep their
 names.
 
+### Dependencies
+
+Minimum `libvcs>=0.48.0` (was `>=0.47.0`). Adopts `libvcs` 0.48.0's `get_remotes()` and `get_remote()` getters, parsed Git version and build metadata, descriptive Git command flag parameters, and persistent XDG pytest fixture caching (#597).
+
 ### What's new
 
 #### Parallel batch synchronization via `vcspull sync --jobs` (#546)
