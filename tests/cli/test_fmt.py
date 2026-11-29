@@ -18,9 +18,11 @@ from vcspull.config import (
     normalize_workspace_roots,
     workspace_root_label,
 )
+from vcspull.types import ConfigStyle
 
 if t.TYPE_CHECKING:
     from _pytest.logging import LogCaptureFixture
+    from libvcs.pytest_plugin import CreateRepoFn
     from syrupy.assertion import SnapshotAssertion
 
 
@@ -645,3 +647,271 @@ def test_fmt_rejects_invalid_options_before_writing(
     assert exc_info.value.code == 1
     assert config.read_bytes() == before
     assert any("options.deph" in record.getMessage() for record in caplog.records)
+
+
+class FmtStyleFixture(t.NamedTuple):
+    """Fixture for format_config style conversion."""
+
+    test_id: str
+    style: ConfigStyle
+    expected_entry: object
+
+
+FMT_STYLE_FIXTURES: list[FmtStyleFixture] = [
+    FmtStyleFixture(
+        test_id="concise-collapses-to-string",
+        style=ConfigStyle.CONCISE,
+        expected_entry="git+https://github.com/pallets/flask.git",
+    ),
+    FmtStyleFixture(
+        test_id="standard-uses-repo-dict",
+        style=ConfigStyle.STANDARD,
+        expected_entry={"repo": "git+https://github.com/pallets/flask.git"},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(FmtStyleFixture._fields),
+    FMT_STYLE_FIXTURES,
+    ids=[fixture.test_id for fixture in FMT_STYLE_FIXTURES],
+)
+def test_format_config_applies_style(
+    test_id: str,
+    style: ConfigStyle,
+    expected_entry: object,
+) -> None:
+    """format_config(style=...) restyles entries to the requested form."""
+    del test_id
+    config_data = {
+        "~/code/": {"flask": {"repo": "git+https://github.com/pallets/flask.git"}},
+    }
+
+    formatted, changes = format_config(config_data, style=style)
+
+    assert formatted == {"~/code/": {"flask": expected_entry}}
+    if style is ConfigStyle.CONCISE:
+        assert changes == 1
+    else:
+        assert changes == 0
+
+
+def test_format_config_style_concise_idempotent() -> None:
+    """Already-concise entries report zero changes under ConfigStyle.CONCISE."""
+    config_data = {
+        "~/code/": {"flask": "git+https://github.com/pallets/flask.git"},
+    }
+    formatted, changes = format_config(config_data, style=ConfigStyle.CONCISE)
+    assert formatted == config_data
+    assert changes == 0
+
+
+def test_format_config_style_migrates_legacy_and_respects_pin(
+    caplog: LogCaptureFixture,
+) -> None:
+    """Style restyling composes with canonical v1.69 migration and entry-level pin."""
+    config_data: dict[str, dict[str, object]] = {
+        "~/code/": {
+            "legacy": {
+                "repo": "git+https://github.com/pallets/flask.git",
+                "options": {"rev": "main", "shallow": True},
+            },
+            "pinned": {
+                "url": "git+https://github.com/django/django.git",
+                "pin": {"fmt": True},
+            },
+        },
+    }
+
+    verbose_cfg, verbose_changes = format_config(config_data, style=ConfigStyle.VERBOSE)
+    assert verbose_changes == 1
+    verbose_section = verbose_cfg["~/code/"]
+    assert isinstance(verbose_section, dict)
+    assert verbose_section["legacy"] == {
+        "repo": "git+https://github.com/pallets/flask.git",
+        "vcs": "git",
+        "remotes": {"origin": "https://github.com/pallets/flask.git"},
+        "working_copy": {"rev": "main"},
+        "git": {"depth": 1},
+    }
+    assert verbose_section["pinned"] == config_data["~/code/"]["pinned"]
+
+    with caplog.at_level(logging.WARNING):
+        concise_cfg, concise_changes = format_config(
+            config_data, style=ConfigStyle.CONCISE
+        )
+    assert concise_changes == 1
+    concise_section = concise_cfg["~/code/"]
+    assert isinstance(concise_section, dict)
+    assert concise_section["legacy"] == {
+        "repo": "git+https://github.com/pallets/flask.git",
+        "working_copy": {"rev": "main"},
+        "git": {"depth": 1},
+    }
+    assert concise_section["pinned"] == config_data["~/code/"]["pinned"]
+    assert any("'legacy' has extra keys" in r.getMessage() for r in caplog.records)
+    assert not any("'pinned'" in r.getMessage() for r in caplog.records)
+
+
+def test_fmt_cli_style_bidirectional_roundtrip(
+    tmp_path: pathlib.Path,
+    caplog: LogCaptureFixture,
+) -> None:
+    """CLI --style round-trips across styles without losing extra blocks."""
+    from vcspull.config import save_config_yaml
+
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/code/": {
+                "plain": "git+https://github.com/pallets/flask.git",
+                "configured": {
+                    "repo": "git+https://github.com/django/django.git",
+                    "working_copy": {"branch": "main", "sync": {"dirty": "preserve"}},
+                    "git": {"depth": 1},
+                },
+            },
+        },
+    )
+
+    cli(["fmt", "--file", str(config_file), "--style", "verbose", "--write"])
+    after_verbose = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert after_verbose == {
+        "~/code/": {
+            "configured": {
+                "repo": "git+https://github.com/django/django.git",
+                "vcs": "git",
+                "remotes": {"origin": "https://github.com/django/django.git"},
+                "working_copy": {"branch": "main", "sync": {"dirty": "preserve"}},
+                "git": {"depth": 1},
+            },
+            "plain": {
+                "repo": "git+https://github.com/pallets/flask.git",
+                "vcs": "git",
+                "remotes": {"origin": "https://github.com/pallets/flask.git"},
+            },
+        },
+    }
+
+    cli(["fmt", "--file", str(config_file), "--style", "standard", "--write"])
+    after_standard = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert after_standard == {
+        "~/code/": {
+            "configured": {
+                "repo": "git+https://github.com/django/django.git",
+                "working_copy": {"branch": "main", "sync": {"dirty": "preserve"}},
+                "git": {"depth": 1},
+            },
+            "plain": {"repo": "git+https://github.com/pallets/flask.git"},
+        },
+    }
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        cli(["fmt", "--file", str(config_file), "--style", "concise", "--write"])
+    after_concise = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert after_concise == {
+        "~/code/": {
+            "configured": {
+                "repo": "git+https://github.com/django/django.git",
+                "working_copy": {"branch": "main", "sync": {"dirty": "preserve"}},
+                "git": {"depth": 1},
+            },
+            "plain": "git+https://github.com/pallets/flask.git",
+        },
+    }
+    assert any("'configured' has extra keys" in r.getMessage() for r in caplog.records)
+
+
+def test_fmt_style_verbose_svn_valid_for_sync_project(
+    tmp_path: pathlib.Path,
+) -> None:
+    """--style verbose omits remotes on svn entries so sync backends construct."""
+    from libvcs.sync.svn import SvnSync
+
+    from vcspull._internal.sync import create_sync_project
+    from vcspull.config import extract_repos, load_configs, save_config_yaml
+
+    config_file = tmp_path / "svn.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            str(tmp_path / "ws"): {
+                "mysvn": "svn+https://svn.example.com/repos/project/trunk",
+            },
+        },
+    )
+
+    cli(["fmt", "--file", str(config_file), "--style", "verbose", "--write"])
+
+    raw = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    ws_key = next(iter(raw))
+    assert raw[ws_key]["mysvn"] == {
+        "repo": "svn+https://svn.example.com/repos/project/trunk",
+        "vcs": "svn",
+    }
+
+    loaded = load_configs([config_file])
+    assert len(loaded) == 1
+    assert "remotes" not in loaded[0]
+    extracted = extract_repos(raw)
+    assert len(extracted) == 1
+    assert "remotes" not in extracted[0]
+    project = create_sync_project(loaded[0], vcs="svn")
+    assert isinstance(project, SvnSync)
+
+
+def test_fmt_style_verbose_reads_local_git_remotes_and_concise_preserves_upstream(
+    tmp_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+    caplog: LogCaptureFixture,
+) -> None:
+    """Verbose reads local git remotes and concise preserves upstream."""
+    import subprocess
+
+    from vcspull.config import save_config_yaml
+
+    origin_remote = create_git_remote_repo()
+    upstream_remote = create_git_remote_repo()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    checkout = workspace / "myrepo"
+    origin_url = f"file://{origin_remote}"
+    upstream_url = f"file://{upstream_remote}"
+
+    subprocess.run(
+        ["git", "clone", "-q", origin_url, str(checkout)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(checkout), "remote", "add", "upstream", upstream_url],
+        check=True,
+        capture_output=True,
+    )
+
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {str(workspace): {"myrepo": f"git+{origin_url}"}},
+    )
+
+    cli(["fmt", "--file", str(config_file), "--style", "verbose", "--write"])
+    verbose_data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    ws_key = next(iter(verbose_data))
+    assert verbose_data[ws_key]["myrepo"] == {
+        "repo": f"git+{origin_url}",
+        "vcs": "git",
+        "remotes": {
+            "origin": origin_url,
+            "upstream": upstream_url,
+        },
+    }
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        cli(["fmt", "--file", str(config_file), "--style", "concise", "--write"])
+    concise_data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert concise_data[ws_key]["myrepo"]["remotes"]["upstream"] == upstream_url
+    assert any("'myrepo' has extra keys" in r.getMessage() for r in caplog.records)
