@@ -236,6 +236,7 @@ class PlanRenderOptions:
     """
 
     show_unchanged: bool = False
+    has_explicit_patterns: bool = False
     summary_only: bool = False
     long: bool = False
     verbosity: int = 0
