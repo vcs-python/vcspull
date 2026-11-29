@@ -31,6 +31,12 @@ OPTIONS_EXPECTING_VALUE = {
     "--topics",
     "--min-stars",
     "--limit",
+    "-j",
+    "--jobs",
+    "--timeout",
+    "--panel-lines",
+    "--log-file",
+    "--skip-group",
 }
 
 OPTIONS_FLAG_ONLY = {
@@ -79,6 +85,16 @@ OPTIONS_FLAG_ONLY = {
     "--archived",
     "--forks",
     "--https",
+    "--no-log-file",
+    "--include-worktrees",
+    "--trust-project",
+    "--no-project",
+    "--untrust",
+    "--show",
+    "--sync",
+    "--prune",
+    "--prune-untracked",
+    "--with-shared",
 }
 
 

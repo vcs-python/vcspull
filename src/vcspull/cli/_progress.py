@@ -193,6 +193,24 @@ def _sanitize_progress_snippet(text: str) -> str:
     return " ".join(segments[-1].split())
 
 
+def _consume_progress_frames(buf: str, chunk: str) -> tuple[str, str]:
+    r"""Buffer partial reads up to ``\r`` or ``\n``; return ``(remainder, latest)``.
+
+    Examples
+    --------
+    >>> rem, snippet = _consume_progress_frames("", "Receiving o")
+    >>> (rem, snippet)
+    ('Receiving o', '')
+    >>> _consume_progress_frames(rem, "bjects: 100% (4/4), done.\r")
+    ('', 'Receiving objects: 100% (4/4), done.')
+    """
+    combined = buf + chunk
+    last_sep = max(combined.rfind("\r"), combined.rfind("\n"))
+    if last_sep == -1:
+        return combined, ""
+    return combined[last_sep + 1 :], _sanitize_progress_snippet(combined[:last_sep])
+
+
 def drain_complete_lines(
     buf: str,
     chunk: str,
@@ -592,7 +610,9 @@ class SyncStatusIndicator:
             if slot is None:
                 return
             if self._tty:
-                snippet = _sanitize_progress_snippet(text)
+                if self._output_lines == 0:
+                    return
+                slot.line_buf, snippet = _consume_progress_frames(slot.line_buf, text)
                 if snippet:
                     slot.last_message = snippet
                 return
@@ -902,15 +922,18 @@ class SyncStatusIndicator:
         cols: int,
         term_lines: int,
     ) -> list[tuple[int, str]]:
-        eligible = [
-            s
-            for s in self._slots
-            if s is not None
-            and (
-                self._multirow_drawn_once
-                or (now - s.started_at) >= _MULTIROW_GRACE_SECONDS
-            )
-        ]
+        eligible = sorted(
+            (
+                s
+                for s in self._slots
+                if s is not None
+                and (
+                    self._multirow_drawn_once
+                    or (now - s.started_at) >= _MULTIROW_GRACE_SECONDS
+                )
+            ),
+            key=lambda s: s.started_at,
+        )
         if not eligible:
             return []
 

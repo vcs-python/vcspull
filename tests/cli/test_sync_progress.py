@@ -886,3 +886,49 @@ def test_single_slot_render_tty_clamps_width_and_height_on_narrow_pane() -> None
     assert len(rendered_lines) == 3
     assert all(_display_width(row) <= 30 for row in rendered_lines)
     indicator.close()
+
+
+def test_multirow_reassembles_split_chunks_and_preserves_start_order() -> None:
+    """Split pipe chunks never flash partial words and reused slots append below."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        slots=2,
+        total_repos=3,
+        size_provider=lambda: (100, 24),
+    )
+    indicator.start_slot(0, "alpha")
+    time.sleep(0.002)
+    indicator.start_slot(1, "beta")
+
+    indicator.update_slot(1, "Receiving o")
+    assert indicator._slots[1] is not None
+    assert indicator._slots[1].last_message == ""
+    indicator.update_slot(1, "bjects: 100% (4/4), done.\r")
+    assert indicator._slots[1].last_message == "Receiving objects: 100% (4/4), done."
+
+    indicator._multirow_drawn_once = True
+    assert indicator.finish_slot(0, final_line="✓ Synced alpha") is True
+    time.sleep(0.002)
+    indicator.start_slot(0, "gamma")
+
+    rows = indicator._build_multirow_rows_locked("⠋", time.monotonic(), 100, 24)
+    assert len(rows) == 3
+    assert "beta" in rows[1][1]
+    assert "gamma" in rows[2][1]
+    indicator.close()
+
+    quiet_ind = SyncStatusIndicator(
+        enabled=True,
+        stream=io.StringIO(),
+        tty=True,
+        slots=2,
+        output_lines=0,
+    )
+    quiet_ind.start_slot(0, "alpha")
+    quiet_ind.update_slot(0, "Receiving objects: 100%\r")
+    assert quiet_ind._slots[0] is not None
+    assert quiet_ind._slots[0].last_message == ""
+    quiet_ind.close()
