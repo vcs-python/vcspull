@@ -141,6 +141,10 @@ def _find_cli_subcommands(
         msg = f"{cli_module_name} does not expose create_parser()"
         raise RuntimeError(msg) from exc
 
+    if not isinstance(parser, argparse.ArgumentParser):
+        msg = f"{cli_module_name}.create_parser() did not return an ArgumentParser"
+        raise TypeError(msg)
+
     commands: set[str] = set()
     for action in parser._actions:  # pragma: no branch - argparse internals
         if isinstance(action, argparse._SubParsersAction):

@@ -614,10 +614,24 @@ def _emit_plan_output(
 
 def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     """Create ``vcspull sync`` argument subparser."""
-    config_file = parser.add_argument(
+    try:
+        import shtab
+    except ImportError:
+        config_action: str | type[argparse.Action] = "store"
+    else:
+
+        class _ConfigFileAction(argparse._StoreAction):
+            """Store the path and expose shtab's filename completion metadata."""
+
+            complete = shtab.FILE
+
+        config_action = _ConfigFileAction
+
+    parser.add_argument(
         "-f",
         "--file",
         dest="config",
+        action=config_action,
         metavar="FILE",
         help="path to config file (replaces the resolved scope stack)",
     )
@@ -774,12 +788,6 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         help="disable the debug log file entirely",
     )
 
-    try:
-        import shtab
-
-        config_file.complete = shtab.FILE  # type: ignore
-    except ImportError:
-        pass
     return parser
 
 
@@ -1062,7 +1070,8 @@ def _install_indicator_log_diverter(
     filtered: list[logging.StreamHandler[t.Any]] = []
 
     def policy_warning(record: logging.LogRecord) -> bool:
-        return getattr(record, "vcs_event", None) == "target_drift"
+        event = getattr(record, "vcs_event", None)
+        return isinstance(event, str) and event == "target_drift"
 
     for logger_name in ("libvcs", "vcspull"):
         logger = logging.getLogger(logger_name)

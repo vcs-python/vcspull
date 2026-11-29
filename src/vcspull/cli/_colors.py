@@ -74,7 +74,7 @@ class Colors:
             return False
 
         # AUTO mode: check if stdout is a TTY
-        return sys.stdout.isatty()
+        return bool(sys.stdout.isatty())
 
     def colorize(self, text: str, color: str) -> str:
         """Apply color to text if colors are enabled.
