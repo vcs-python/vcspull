@@ -23,6 +23,8 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+## vcspull 1.70.0 (2026-11-29)
+
 ### Exceptions renamed with an `Error` suffix
 
 {exc}`~vcspull.exc.VCSPullError` replaces `VCSPullException`, and

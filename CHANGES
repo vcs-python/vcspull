@@ -32,13 +32,24 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.70.x (unreleased)
+## vcspull v1.71.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
-CI checks the CLI, configuration, VCS integrations, tests and documentation with ty on the minimum and newest Python targets. ([#594](https://github.com/vcs-python/vcspull/pull/594))
+## vcspull v1.70.0 (2026-11-29)
+
+vcspull v1.70.0 resolves configuration across system, user, and ancestor
+project scopes ({ref}`config-scopes`) with consent-gated project checkouts,
+adding {ref}`cli-config` (`vcspull config ls`) and {ref}`cli-trust` (`vcspull
+trust`). {ref}`cli-sync` updates matched repositories concurrently by default
+with `--jobs` (`-j`) and a multi-row terminal progress footer, while
+{ref}`cli-fmt` adds `--style {concise,standard,verbose}` to convert entries
+across URL strings, standard mappings, and verbose remote definitions. Public
+exceptions now end in `Error` ({exc}`~vcspull.exc.VCSPullError`,
+{exc}`~vcspull.exc.MultipleConfigError`), and the minimum `libvcs` version is
+now `0.48.0`.
 
 ### Breaking changes
 
@@ -142,6 +153,10 @@ continues hiding unchanged rows unless `--show-unchanged` is passed.
 {func}`~vcspull.config.filter_repos` expands `~` and environment variables,
 normalizes trailing slashes, and matches exact repository checkout paths in
 addition to parent workspace directories.
+
+### Development
+
+CI checks the CLI, configuration, VCS integrations, tests and documentation with ty on the minimum and newest Python targets. ([#594](https://github.com/vcs-python/vcspull/pull/594))
 
 ## vcspull v1.69.0 (2026-11-28)
 
