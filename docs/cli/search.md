@@ -42,12 +42,31 @@ Available field prefixes:
 - `url:`
 - `workspace:` (alias: `root:` or `ws:`)
 
-## Literal matches
+Limit unscoped query terms to specific fields with `--field` (repeatable or
+comma-separated):
 
-Use `-F/--fixed-strings` to match literal text instead of regex:
+```console
+$ vcspull search --field name,url django
+```
+
+```console
+$ vcspull search --field name --field workspace ai
+```
+
+## Literal and whole-word matches
+
+Use `--fixed-strings` (`-F`) to match literal text instead of regular
+expressions:
 
 ```console
 $ vcspull search --fixed-strings 'git+https://github.com/org/repo.git'
+```
+
+Use `--word-regexp` to require whole-word boundaries (`\b...\b`) around each
+pattern:
+
+```console
+$ vcspull search --word-regexp git
 ```
 
 ## Case handling
@@ -100,3 +119,36 @@ Use NDJSON for streaming:
 ```console
 $ vcspull search --ndjson django
 ```
+
+## Choosing configuration files and workspace filtering
+
+By default, `search` unions every active {ref}`configuration scope <config-scopes>`.
+Replace the stack with a single file via `--file` (`-f`), skip ancestor project
+configs with `--no-project` (`VCSPULL_NO_PROJECT=1`), or authorize escaping
+project configs non-interactively with `--trust-project` (`VCSPULL_YES=1`):
+
+```console
+$ vcspull search --file ~/projects/.vcspull.yaml django
+```
+
+```console
+$ vcspull search --no-project django
+```
+
+Restrict candidate repositories to a workspace root before matching queries with
+`--workspace` (`-w` / `--workspace-root`), including glob patterns:
+
+```console
+$ vcspull search --workspace '~/study/*' tiktoken
+```
+
+## Color output
+
+Matched substrings are highlighted when color is enabled. Control color mode
+with `--color`:
+
+- `--color auto` (default): Use colors when writing to a terminal
+- `--color always`: Always emit ANSI color escapes
+- `--color never`: Disable color escapes
+
+The [`NO_COLOR`](https://no-color.org/) environment variable is also respected.

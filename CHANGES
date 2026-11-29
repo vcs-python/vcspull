@@ -68,6 +68,51 @@ except vcspull.exc.VCSPullError:
 Other subclasses ({exc}`~vcspull.exc.WorktreeError` and friends) keep their
 names.
 
+### What's new
+
+#### Configuration scopes, project trust, and vcspull config / trust (#564)
+
+vcspull resolves configuration across `system`
+(`/etc/vcspull/*.{yaml,yml,json}`), `user` (the user configuration directory,
+then `~/.vcspull.{yaml,json}`), and ancestor `project`
+(`.vcspull.{yaml,yml,json}`) scopes ({ref}`config-scopes`), unioning distinct
+destinations and replacing colliding destinations whole from the nearest scope.
+Configuration directory discovery also recognizes `.yml` alongside `.yaml` and
+`.json`, and upward project discovery stops at `$HOME` or the directories in
+`VCSPULL_CEILING_PATHS`.
+
+Project configurations whose checkout destinations stay inside their own
+directory load without prompting. Escaping project configurations require
+consent, persisted per project directory in `$XDG_STATE_HOME/vcspull/trusted`
+(`~/.local/state/vcspull/trusted` by default). {ref}`cli-config` (`vcspull
+config ls`) inspects active files and overrides, {ref}`cli-trust` (`vcspull
+trust`) manages trusted project directories, `--no-project`
+(`VCSPULL_NO_PROJECT=1`) skips ancestor project files, and `--trust-project`
+(`VCSPULL_YES=1`) authorizes escaping project files without prompting.
+
+In Python, {mod}`vcspull.config` exposes
+{func}`~vcspull.config.load_scoped_configs`,
+{func}`~vcspull.config.repo_destinations`,
+{func}`~vcspull.config.source_escapes`, and
+{func}`~vcspull.config.ensure_config_trusted`. CLI commands report actionable
+{exc}`~vcspull.exc.VCSPullError` failures on stderr as `vcspull: <message>`
+instead of a traceback unless `--log-level debug` is set.
+
+#### Unchanged rows shown by default on filtered dry runs (#540)
+
+Passing explicit repository patterns to {ref}`cli-sync` (`vcspull sync
+--dry-run <pattern>...`) includes unchanged (`✓`) rows automatically across
+human, `--json`, and `--ndjson` output. `vcspull sync --dry-run --all`
+continues hiding unchanged rows unless `--show-unchanged` is passed.
+
+### Fixes
+
+#### Full repository path matching in filter_repos (#539)
+
+{func}`~vcspull.config.filter_repos` expands `~` and environment variables,
+normalizes trailing slashes, and matches exact repository checkout paths in
+addition to parent workspace directories.
+
 ## vcspull v1.69.0 (2026-11-28)
 
 vcspull v1.69.0 separates repository configuration into typed `working_copy` and

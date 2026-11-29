@@ -392,6 +392,11 @@ def find_home_config_files(
     list of pathlib.Path
         Absolute paths to discovered config files
 
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When both ``~/.vcspull.yaml`` and ``~/.vcspull.json`` exist.
+
     Examples
     --------
     >>> with tempfile.TemporaryDirectory() as home:
@@ -453,13 +458,14 @@ def find_config_files(
 
     Raises
     ------
-    LoadConfigRepoConflict :
-        There are two configs that have same path and name with different repo urls.
+    vcspull.exc.MultipleConfigError
+        When ``include_home`` is ``True`` and both ``~/.vcspull.yaml`` and
+        ``~/.vcspull.json`` exist.
 
     Returns
     -------
-    list :
-        list of absolute paths to config files.
+    list of pathlib.Path
+        Paths to discovered config files.
     """
     if filetype is None:
         filetype = ["json", "yaml", "yml"]

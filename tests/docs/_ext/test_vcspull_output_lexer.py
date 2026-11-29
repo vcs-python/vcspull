@@ -395,3 +395,57 @@ def test_vcspull_add_output() -> None:
     assert (Token.Generic.Heading, "workspace:") in tokens
     assert (Token.Generic.Prompt, "?") in tokens
     assert (Token.Comment, "[y/N]") in tokens
+
+
+class SubcommandOutputFixture(t.NamedTuple):
+    """Test fixture for vcspull subcommand highlighting in output."""
+
+    test_id: str
+    subcommand: str
+    input_text: str
+
+
+SUBCOMMAND_OUTPUT_FIXTURES: list[SubcommandOutputFixture] = [
+    SubcommandOutputFixture(
+        test_id="migrate_subcommand",
+        subcommand="migrate",
+        input_text="vcspull migrate --write",
+    ),
+    SubcommandOutputFixture(
+        test_id="import_subcommand",
+        subcommand="import",
+        input_text="vcspull import github myorg",
+    ),
+    SubcommandOutputFixture(
+        test_id="worktree_subcommand",
+        subcommand="worktree",
+        input_text="vcspull worktree sync",
+    ),
+    SubcommandOutputFixture(
+        test_id="config_subcommand",
+        subcommand="config",
+        input_text="vcspull config ls",
+    ),
+    SubcommandOutputFixture(
+        test_id="trust_subcommand",
+        subcommand="trust",
+        input_text="Allow one with vcspull trust ~/work/api",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(SubcommandOutputFixture._fields),
+    SUBCOMMAND_OUTPUT_FIXTURES,
+    ids=[fixture.test_id for fixture in SUBCOMMAND_OUTPUT_FIXTURES],
+)
+def test_subcommand_tokens(
+    test_id: str,
+    subcommand: str,
+    input_text: str,
+) -> None:
+    """Subcommands in CLI hints and output tokenize as builtins."""
+    lexer = VcspullOutputLexer()
+    tokens = [(tok, val) for tok, val in lexer.get_tokens(input_text) if val.strip()]
+    assert (Token.Name.Builtin, "vcspull") in tokens
+    assert (Token.Name.Builtin, subcommand) in tokens

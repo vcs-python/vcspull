@@ -243,10 +243,12 @@ $ vcspull import gh myorg \
 2. **Update URLs** for existing entries whose URL has changed
 3. **Prune** entries that are no longer on the remote
 
-When syncing, vcspull replaces only the `repo` URL. All other metadata is
-preserved:
+When syncing, vcspull replaces only the `repo` URL (migrating any legacy
+`options` fields to the canonical layout). All other settings are preserved:
 
-- `options` (including pins)
+- `working_copy`
+- `git`, `hg`, and `svn` backend blocks
+- `pin`, `pin_reason`, and `allow_overwrite`
 - `remotes`
 - `shell_command_after`
 - `worktrees`

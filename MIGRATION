@@ -23,6 +23,65 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+### Exceptions renamed with an `Error` suffix
+
+{exc}`~vcspull.exc.VCSPullError` replaces `VCSPullException`, and
+{exc}`~vcspull.exc.MultipleConfigError` replaces `MultipleConfigWarning`
+(which was raised as an exception rather than emitted as a warning). No
+compatibility aliases are kept.
+
+Before:
+
+```python
+from vcspull.exc import MultipleConfigWarning, VCSPullException
+
+try:
+    ...
+except MultipleConfigWarning:
+    ...
+except VCSPullException:
+    ...
+```
+
+After:
+
+```python
+from vcspull.exc import MultipleConfigError, VCSPullError
+
+try:
+    ...
+except MultipleConfigError:
+    ...
+except VCSPullError:
+    ...
+```
+
+### Project configuration scopes and trust
+
+Commands that resolve configuration without `--file` walk upward from the
+working directory to `$HOME` (or `VCSPULL_CEILING_PATHS`) and union ancestor
+`.vcspull.{yaml,yml,json}` files on top of system and user configuration; see
+{ref}`config-scopes`.
+
+Project configurations whose checkout destinations stay inside the directory
+holding the configuration load without prompting. A project configuration whose
+destination resolves outside its directory prompts on interactive terminals and
+exits `1` when standard input is not a terminal.
+
+Non-interactive callers and CI jobs running inside directories that contain
+escaping project configurations can pre-authorize a project directory with
+{ref}`vcspull trust <cli-trust>`, pass `--trust-project` (or export
+`VCSPULL_YES=1`), pass `--no-project` (or export `VCSPULL_NO_PROJECT=1`) to
+skip project configurations, or pass `--file` to load a single explicit file:
+
+```console
+$ vcspull --no-project sync --all
+```
+
+```console
+$ vcspull --trust-project sync --all
+```
+
 ## vcspull 1.69.0 (2026-11-28)
 
 ### Bounded CLI synchronization

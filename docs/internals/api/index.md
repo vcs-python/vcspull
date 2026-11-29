@@ -10,6 +10,7 @@ If you need an internal API stabilized please [file an issue](https://github.com
 
 ```{toctree}
 config_reader
+scopes
 sync
 sync_process
 worktree_sync

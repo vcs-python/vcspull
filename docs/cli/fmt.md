@@ -23,11 +23,14 @@ place while still showing a warning.
 
 ## What gets formatted
 
-The formatter performs four main tasks:
+The formatter performs five tasks on unpinned entries:
 
 - Expands string-only entries into verbose dictionaries using the `repo` key.
 - Converts legacy `url` keys to `repo` for consistency with the rest of the
   tooling.
+- Migrates legacy `options`, `<vcs>_options`, and top-level `rev` / `shallow` /
+  `depth` settings into `working_copy`, `git` / `hg` / `svn` backend blocks, and
+  entry-level `pin` fields (matching {ref}`vcspull migrate <cli-migrate>`).
 - Sorts directory keys and repository names alphabetically to minimize diffs.
 - Consolidates duplicate workspace roots into a single merged section while
   logging any conflicts.
@@ -83,13 +86,13 @@ becomes:
 
 ## Writing changes
 
-Run the formatter in dry-run mode first to preview the adjustments:
+Run the formatter in preview mode first to inspect the adjustments:
 
 ```console
 $ vcspull fmt --file ~/.vcspull.yaml
 ```
 
-Then add `--write` to persist them back to disk:
+Then add `--write` (`-w`) to persist them back to disk:
 
 ```console
 $ vcspull fmt \
@@ -97,14 +100,25 @@ $ vcspull fmt \
     --write
 ```
 
-Use `--all` to iterate over the default search locations: the current working
-directory, `~/.vcspull.*`, and the
-[XDG](https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html)
-configuration directory. Each formatted file is reported individually.
+Use `--all` to format every configuration file across the active
+{ref}`configuration scopes <config-scopes>`, weakest to strongest:
+`/etc/vcspull/*.{yaml,yml,json}`, your user configuration directory,
+`~/.vcspull.{yaml,json}`, and ancestor `.vcspull.{yaml,yml,json}` project
+files. Each formatted file is reported individually:
 
 ```console
 $ vcspull fmt --all --write
 ```
 
+Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) to skip ancestor project files, or
+`--trust-project` (`VCSPULL_YES=1`) to authorize discovered project files whose
+destinations escape their directory without prompting:
+
+```console
+$ vcspull fmt --all --no-project --write
+```
+
 Pair the formatter with {ref}`vcspull discover <cli-discover>` after scanning
-the file system to keep newly added repositories ordered and normalized.
+the file system to keep newly added repositories ordered and normalized. Use
+{ref}`vcspull migrate <cli-migrate>` with `--write` when entries pinned for
+`fmt` also need legacy `options` migration.

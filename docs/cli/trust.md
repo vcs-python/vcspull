@@ -23,6 +23,14 @@ question comes up at all.
 
 ## Allowing a project
 
+Trust the current directory when no path is given, or name an explicit project
+directory:
+
+```vcspull-console
+$ vcspull trust
+trusted ~/work/api
+```
+
 ```vcspull-console
 $ vcspull trust ~/work/api
 trusted ~/work/api
@@ -45,7 +53,9 @@ $ vcspull trust --untrust ~/work/api
 untrusted ~/work/api
 ```
 
-The record lives in `$XDG_STATE_HOME/vcspull/trusted`, one directory per line.
+The record lives in `$XDG_STATE_HOME/vcspull/trusted`
+(`~/.local/state/vcspull/trusted` when `XDG_STATE_HOME` is unset), one
+directory per line.
 
 ## In automation
 

@@ -41,25 +41,26 @@ You may recognize this from [pip](https://pip.pypa.io/en/stable/)'s
 
 ## Config locations
 
-You can place the file in one of three places:
+vcspull resolves configuration across four scopes (weakest to strongest):
 
-1. Home: _~/.vcspull.yaml_
-2. [XDG] home directory: `$XDG_CONFIG_HOME/vcspull/`
-
-   Example: _~/.config/vcspull/myrepos.yaml_
-
-   `XDG_CONFIG_HOME` is often _~/.config/vcspull/_, but can vary on platform, to check:
+1. **System directory**: `/etc/vcspull/*.{yaml,yml,json}`
+2. **User directory**: `$VCSPULL_CONFIGDIR` if set, else the [XDG] directory
+   `$XDG_CONFIG_HOME/vcspull/`, else `~/.config/vcspull/`, else `~/.vcspull/` —
+   the first directory that exists (`*.{yaml,yml,json}`):
 
    ```console
    $ echo $XDG_CONFIG_HOME
    ```
 
-3. Anywhere (and trigger via {ref}`vcspull sync <cli-sync>` with
-   `--file ./path/to/file.yaml [repo_name]`)
+3. **Home dotfile**: `~/.vcspull.yaml` or `~/.vcspull.json`
+4. **Project files**: `.vcspull.{yaml,yml,json}` in the working directory and
+   its ancestors up to `$HOME` (or `VCSPULL_CEILING_PATHS`)
 
-vcspull reads all of these, plus a `.vcspull.yaml` in your project, and
-resolves them in a fixed order. See {ref}`config-scopes` for that order, how
-overlapping entries merge, and when a project config asks before it acts.
+Pass `--file ./path/to/file.yaml` to any CLI subcommand (such as
+{ref}`vcspull sync <cli-sync>`) to replace the entire scope stack with a single
+explicit file. See {ref}`config-scopes` for precedence rules, how overlapping
+entries merge, and when project configs ask for {ref}`trust <cli-trust>` before
+acting.
 
 [xdg]: https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
 

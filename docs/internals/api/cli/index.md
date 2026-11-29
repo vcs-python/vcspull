@@ -18,6 +18,7 @@ status
 worktree
 fmt
 migrate
+config
 ```
 
 ## CLI dispatcher internals

@@ -48,6 +48,13 @@ project  ~/work/proj/escaping/.vcspull.yaml  1 repo (untrusted)
 Untrusted configs are not loaded. Allow one with 'vcspull trust DIR'.
 ```
 
+Pass `--trust-project` (or export `VCSPULL_YES=1`) to preview effective counts
+as if untrusted project configs were authorized:
+
+```console
+$ vcspull config ls --trust-project
+```
+
 ## Ignoring the project scope
 
 ```console
@@ -55,4 +62,5 @@ $ vcspull config ls --no-project
 ```
 
 Both `vcspull --no-project config ls` and `vcspull config ls --no-project`
-work.
+work, or export `VCSPULL_NO_PROJECT=1` to omit ancestor project configs across
+your shell session.

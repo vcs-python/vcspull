@@ -219,8 +219,8 @@ $ vcspull status --ndjson flask tiktoken
 ```
 
 ```vcspull-output
-{"reason": "status", "name": "tiktoken", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "clean": null, "branch": null, "ahead": null, "behind": null}
-{"reason": "status", "name": "flask", "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "clean": true, "branch": null, "ahead": null, "behind": null}
+{"reason": "status", "name": "tiktoken", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null}
+{"reason": "status", "name": "flask", "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": null, "behind": null}
 {"reason": "summary", "total": 2, "exists": 1, "missing": 1, "clean": 1, "dirty": 0, "duration_ms": 4}
 ```
 
@@ -253,12 +253,42 @@ Generate reports:
 $ vcspull status --json > workspace-status-$(date +%Y%m%d).json
 ```
 
+## Concurrency
+
+`vcspull status` inspects repositories concurrently by default (capped at twice
+the CPU count, up to 32 workers), showing live progress on interactive terminals
+and recording `duration_ms` in `--json` and `--ndjson` summaries. Tune the
+worker ceiling with `--max-concurrent`, or run checks one repository at a time
+with `--no-concurrent` (`--sequential`, which omits `duration_ms` from the
+summary):
+
+```console
+$ vcspull status --max-concurrent 8
+```
+
+```console
+$ vcspull status --no-concurrent
+```
+
 ## Choosing configuration files
 
-Specify a custom config file with `-f/--file`:
+By default, `status` unions every active {ref}`configuration scope <config-scopes>`.
+Specify a single configuration file with `--file` (`-f`):
 
 ```console
 $ vcspull status --file ~/projects/.vcspull.yaml
+```
+
+Skip ancestor `.vcspull.*` project configs with `--no-project`
+(`VCSPULL_NO_PROJECT=1`), or authorize escaping project configs without
+prompting with `--trust-project` (`VCSPULL_YES=1`):
+
+```console
+$ vcspull status --no-project
+```
+
+```console
+$ vcspull status --trust-project
 ```
 
 ## Workspace filtering

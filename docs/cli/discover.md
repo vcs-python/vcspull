@@ -23,64 +23,54 @@ Scan a directory for Git repositories:
 
 ```vcspull-console
 $ vcspull discover ~/code
-Found 2 repositories in ~/code
 
-Repository: vcspull
-  Path: ~/code/vcspull
-  Remote: git+https://github.com/vcs-python/vcspull.git
-  Workspace: ~/code/
+Found 2 new repositories to import:
+  + vcspull (git+https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git)
 
-? Add to configuration? [y/N]: y
-Successfully added 'vcspull' to ~/.vcspull.yaml
-
-Repository: libvcs
-  Path: ~/code/libvcs
-  Remote: git+https://github.com/vcs-python/libvcs.git
-  Workspace: ~/code/
-
-? Add to configuration? [y/N]: y
-Successfully added 'libvcs' to ~/.vcspull.yaml
-
-Scan complete: 2 repositories added, 0 skipped
+Import these repositories? [y/N]: y
++ Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
++ Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
+✓ Successfully updated ~/.vcspull.yaml.
 ```
 
-The command prompts for each repository before adding it to your configuration.
-When a matching workspace section already exists, vcspull merges the new entry
-into it so previously tracked repositories stay intact. Prefer to review
-duplicates yourself? Add `--no-merge` to keep every section untouched while
-still seeing a warning.
+`vcspull discover` lists every newly found repository and asks once (`Import
+these repositories? [y/N]:`) before writing the batch. When a matching workspace
+section already exists, vcspull merges the new entries into it so previously
+tracked repositories stay intact. Pass `--no-merge` to leave duplicate workspace
+root sections untouched and log a warning instead.
 
 ## Recursive scanning
 
-Search nested directories with `--recursive` or `-r`:
+Search nested directories with `--recursive` (`-r`):
 
 ```console
 $ vcspull discover ~/code --recursive
 ```
 
-This scans all subdirectories for Git repositories, making it ideal for:
-- Workspaces with project categories (e.g., `~/code/python/`, `~/code/rust/`)
-- Nested organization structures
-- Home directory scans
+This scans all subdirectories for Git repositories, such as workspaces grouped
+by language (`~/code/python/`, `~/code/rust/`) or organization.
 
 ## Unattended mode
 
-Skip prompts and add all repositories with `--yes` or `-y`:
+Skip the confirmation prompt and import every discovered repository with `--yes`
+(`-y`):
 
 ```vcspull-console
 $ vcspull discover ~/code --recursive --yes
-Found 15 repositories in ~/code
-Added 15 repositories to ~/.vcspull.yaml
-```
 
-This is useful for:
-- Automated workspace setup
-- Migration scripts
-- CI/CD environments
+Found 2 new repositories to import:
+  + vcspull (git+https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git)
++ Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
++ Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
+✓ Successfully updated ~/.vcspull.yaml.
+```
 
 ## Dry run mode
 
-Preview what would be added without modifying your configuration:
+Preview discovered entries without modifying your configuration file using
+`--dry-run` (`-n`):
 
 ```console
 $ vcspull discover ~/code --dry-run
@@ -89,13 +79,12 @@ $ vcspull discover ~/code --dry-run
 Output shows:
 
 ```vcspull-output
-Would add: vcspull (~/code/)
-  Remote: git+https://github.com/vcs-python/vcspull.git
 
-Would add: libvcs (~/code/)
-  Remote: git+https://github.com/vcs-python/libvcs.git
+Found 2 new repositories to preview:
+  + vcspull (git+https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git)
 
-Dry run complete: 2 repositories would be added
+→ Dry run complete. No changes made to ~/.vcspull.yaml.
 ```
 
 Combine with `--recursive` to preview large scans:
@@ -104,30 +93,55 @@ Combine with `--recursive` to preview large scans:
 $ vcspull discover ~/ --recursive --dry-run
 ```
 
+## Recording revisions, clone depth, and worktrees
+
+Record a fixed branch, tag, or commit under `working_copy.rev` for every
+discovered repository with `--pin`:
+
+```console
+$ vcspull discover ~/code --pin main --yes
+```
+
+Shallow clones on disk are detected per repository and recorded automatically.
+Force `git.depth: 1` for every discovered repository with `--shallow`, or record
+an explicit `git.depth: N` (overriding `--shallow`) with `--depth`:
+
+```console
+$ vcspull discover ~/code --shallow --yes
+```
+
+```console
+$ vcspull discover ~/code --depth 50 --yes
+```
+
+Linked [Git worktrees](https://git-scm.com/docs/git-worktree) (directories whose
+`.git` file points into `/worktrees/`) are skipped by default so linked
+checkouts are not duplicated as standalone repositories. Include them with
+`--include-worktrees`:
+
+```console
+$ vcspull discover ~/code --recursive --include-worktrees --dry-run
+```
+
 ## Workspace root override
 
-Force all discovered repositories to use a specific workspace root:
+Force all discovered repositories to use a specific workspace root with
+`--workspace` (`-w` / `--workspace-root`):
 
 ```console
-$ vcspull discover ~/company/projects --workspace-root ~/work/ --yes
+$ vcspull discover ~/company/projects --workspace ~/work/ --yes
 ```
 
-By default, vcspull infers the workspace root from the repository's location.
-The `--workspace-root` override is useful when:
-
-- Consolidating repos from multiple locations
-- Standardizing workspace organization
-- The inferred workspace root doesn't match your desired structure
-
-Example - scanning home directory but organizing by workspace:
+By default, vcspull records the scan directory as the workspace root. Override
+it when consolidating checkouts or standardizing workspace labels:
 
 ```console
-$ vcspull discover ~ --recursive --workspace-root ~/code/ --yes
+$ vcspull discover ~ --recursive --workspace ~/code/ --yes
 ```
 
-## Choosing configuration files
+## Choosing configuration files and project trust
 
-Specify a custom config file with `-f/--file`:
+Specify a target configuration file with `--file` (`-f`):
 
 ```console
 $ vcspull discover ~/company \
@@ -135,30 +149,41 @@ $ vcspull discover ~/company \
     --file ~/company/.vcspull.yaml
 ```
 
-If the config file doesn't exist, it will be created.
+Without `--file`, `discover` writes to `~/.vcspull.yaml` when present, or falls
+back to `./.vcspull.yaml` (creating the file if it does not exist). When writing
+to an existing project-scoped `.vcspull.yaml` whose entries escape its own
+directory, vcspull runs the {ref}`project trust check <config-scopes>` first;
+pass `--trust-project` (or export `VCSPULL_YES=1`) to authorize it without
+prompting in automation:
+
+```console
+$ vcspull discover . --yes --trust-project
+```
 
 ## Repository detection
 
-`vcspull discover` identifies Git repositories by looking for `.git` directories.
+`vcspull discover` identifies Git checkouts by looking for `.git` directories
+(and `.git` worktree files when `--include-worktrees` is set). For each checkout
+not already present in the target configuration:
 
-For each repository found:
-1. The directory name becomes the repository name
-2. The `origin` remote URL is extracted (if available)
-3. The workspace root is inferred from the repository's location
-4. You're prompted to confirm adding it
+1. The directory name becomes the repository name.
+2. The `origin` remote URL is read with `git config --get remote.origin.url`.
+3. Clone depth is detected from the checkout unless overridden with `--shallow`
+   or `--depth`.
+4. You confirm importing the batch once unless `--yes` or `--dry-run` is set.
 
 ### Repositories without remotes
 
-Repositories without an `origin` remote are detected but logged as a warning:
+Repositories without an `origin` remote are logged as a warning and skipped:
 
 ```vcspull-console
 $ vcspull discover ~/code
-WARNING: Could not determine remote URL for ~/code/local-project (no origin remote)
-Skipping local-project
+Could not determine remote URL for git repository at ~/code/local-project. Skipping.
+! No git repositories found in ~/code. Nothing to import.
 ```
 
-These repositories are skipped by default. You can add them manually with
-{ref}`vcspull add <cli-add>` if needed.
+Add local-only repositories manually with {ref}`vcspull add <cli-add>` and
+`--url` when needed.
 
 ## Examples
 
@@ -214,20 +239,17 @@ After discovering repositories, consider:
 
 ## Handling existing entries
 
-If a repository already exists in your configuration, vcspull will detect it:
+Repositories already present under the target workspace root are reported and
+skipped automatically rather than overwritten:
 
 ```vcspull-output
-Repository: flask
-  Path: ~/code/flask
-  Remote: git+https://github.com/pallets/flask.git
-  Workspace: ~/code/
-
-Note: Repository 'flask' already exists in ~/code/
-? Add anyway? [y/N]: n
-Skipped flask (already exists)
+! Found 1 existing repositories in configuration:
+  • flask (git+https://github.com/pallets/flask.git) at ~/code/flask in ~/.vcspull.yaml
+✓ All found repositories already exist in the configuration. Nothing to do.
 ```
 
-You can choose to skip or overwrite the existing entry.
+When more than five existing entries match, `vcspull discover` prints a single
+summary count instead of listing each entry.
 
 ## Pinned entries
 
@@ -308,12 +330,12 @@ $ vcspull discover ~/projects --recursive --yes
 $ vcspull discover ~/company \
     --recursive \
     --file ~/company/.vcspull.yaml \
-    --workspace-root ~/work/ \
+    --workspace ~/work/ \
     --yes
 ```
 
-**Audit what's on disk:**
+**Audit untracked repositories on disk:**
 
 ```console
-$ vcspull discover ~/code --recursive --dry-run | grep "Would add"
+$ vcspull discover ~/code --recursive --dry-run | grep '  + '
 ```

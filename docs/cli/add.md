@@ -205,7 +205,10 @@ and the `.vcspull.*` files above your working directory. See
 {ref}`config-scopes` for the full order.
 
 `add` writes to your user configuration by default, and falls back to
-creating `./.vcspull.yaml` when you have none.
+creating `./.vcspull.yaml` when you have none. When writing to an existing
+`./.vcspull.yaml` whose entries escape its own directory, pass
+`--trust-project` (or export `VCSPULL_YES=1`) to authorize the file without
+prompting.
 
 Specify a file explicitly with `-f/--file`:
 

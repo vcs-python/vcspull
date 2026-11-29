@@ -47,7 +47,15 @@ $ vcspull worktree sync --yes '*'
 
 For {ref}`cli-sync` with `--include-worktrees`, the same `--yes` authorizes
 configured discard. Worktree consent is checked before the main checkout
-changes. Main and linked checkouts are synchronized serially.
+changes. Within each repository, its main and linked checkouts are synchronized
+serially.
+
+Live `vcspull worktree sync` exits with status `1` when any worktree is blocked
+(`⚠`) or encounters an error (`✗`), while `--dry-run` previews exit `0`.
+`vcspull worktree sync` resolves {ref}`configuration scopes <config-scopes>`
+unless `--file` (`-f`) is passed; use `--no-project` (`VCSPULL_NO_PROJECT=1`)
+or `--trust-project` (`VCSPULL_YES=1`) on `vcspull` or `vcspull worktree` to
+control project scope loading.
 
 Both commands print retained recovery identity after success or failure.
 JSON and NDJSON include update/preservation states, ordered errors,
@@ -72,9 +80,10 @@ $ vcspull worktree sync --timeout 60 '*'
 Timeout or Ctrl-C stops the owned worker and its native process group before
 the command continues or exits. A timeout skips the remaining worktrees for
 that repository. Ctrl-C reports completed entries and retained recovery
-material before exiting. An interrupted worker that did not report metadata
-leaves `exists` and `is_dirty` unknown (`null` in JSON), not clean or missing.
-See {ref}`cli-sync` for recovery inspection and process-group limits.
+material before terminating with POSIX `SIGINT` signal status (`130`). An
+interrupted worker that did not report metadata leaves `exists` and `is_dirty`
+unknown (`null` in JSON), not clean or missing. See {ref}`cli-sync` for
+recovery inspection and process-group limits.
 
 ## Dry run
 

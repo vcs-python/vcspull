@@ -17,14 +17,23 @@ Import repositories from
 
 ## Usage
 
-CodeCommit does not require a target argument. Use `--region` and `--profile`
-to select the AWS environment:
+`vcspull import codecommit` (aliases `cc` and `aws`) does not require a target
+argument. Use `--region` and `--profile` to select the AWS environment:
 
 ```console
 $ vcspull import codecommit \
     --workspace ~/code/ \
     --region us-east-1 \
     --profile work
+```
+
+Pass an optional `TARGET` substring to import only repositories whose names
+contain that string:
+
+```console
+$ vcspull import cc billing \
+    --workspace ~/code/ \
+    --region us-east-1
 ```
 
 ## Authentication
