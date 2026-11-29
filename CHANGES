@@ -38,6 +38,15 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+## vcspull v1.70.1 (2026-11-29)
+
+vcspull v1.70.1 recognizes unprefixed `git://` and `svn://` daemon URLs,
+loads legacy `shallow: true` settings on Mercurial and Subversion entries as
+deprecated no-ops before {ref}`cli-migrate` strips them with a warning, and
+names the offending `depth` or `shallow` key on legacy backend mismatches.
+Legacy-option warnings and {ref}`cli-migrate` entry listings now bound their
+previews on large manifests.
+
 ### Fixes
 
 #### Legacy `shallow` migration on `hg`/`svn`/`git://` configs and bounded warning output (#599)
