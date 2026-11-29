@@ -8,6 +8,8 @@ import typing as t
 
 import pytest
 import yaml
+from libvcs.sync.git import GitSync
+from libvcs.sync.hg import HgSync
 
 from vcspull.cli._output import PlanAction
 from vcspull.cli.status import (
@@ -24,8 +26,6 @@ if t.TYPE_CHECKING:
     import pathlib
 
     from _pytest.monkeypatch import MonkeyPatch
-    from libvcs.sync.git import GitSync
-    from libvcs.sync.hg import HgSync
     from libvcs.sync.svn import SvnSync
 
     from vcspull.types import ConfigDict
@@ -50,7 +50,7 @@ def test_status_reports_native_mercurial_state(
         raise AssertionError(msg)
 
     # Reading position and dirt must not invoke either network or update entry point.
-    monkeypatch.setattr(type(hg_repo), "update_repo", forbidden)
+    monkeypatch.setattr(HgSync, "update_repo", forbidden)
     monkeypatch.setattr(type(hg_repo.cmd), "pull", forbidden)
     status = check_repo_status(repo)
     assert status["vcs"] == "hg"
@@ -273,7 +273,7 @@ def test_status_resolves_target_without_fetching(
         msg = "status attempted mutation"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(type(git_repo), "update_repo", forbidden)
+    monkeypatch.setattr(GitSync, "update_repo", forbidden)
     monkeypatch.setattr(type(git_repo.cmd), "fetch", forbidden)
     status = check_repo_status(repo)
     assert status["position"] is not None

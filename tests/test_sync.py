@@ -187,14 +187,14 @@ def test_config_variations(
     for repo_dict in repos:
         repo = update_repo(repo_dict).project
         assert isinstance(repo, GitSync)
-        remotes = repo.remotes() or {}
+        remotes = repo.get_remotes() or {}
         remote_names = set(remotes.keys())
         assert set(remote_list).issubset(remote_names) or {"origin"}.issubset(
             remote_names,
         )
 
         for remote_name in remotes:
-            current_remote = repo.remote(remote_name)
+            current_remote = repo.get_remote(remote_name)
             assert current_remote is not None
             assert repo_dict is not None
             assert isinstance(remote_name, str)
@@ -307,7 +307,7 @@ def test_updating_remote(
     ):
         synced = update_repo(repo_dict).project
         assert isinstance(synced, GitSync)
-        local_git_remotes = synced.remotes()
+        local_git_remotes = synced.get_remotes()
         assert "origin" in local_git_remotes
 
     expected_remote_url = f"git+file://{mirror_repo}"
@@ -324,8 +324,8 @@ def test_updating_remote(
     assert isinstance(repo_dict, dict)
     repo = update_repo(repo_dict).project
     assert isinstance(repo, GitSync)
-    for remote_name in repo.remotes():
-        remote = repo.remote(remote_name)
+    for remote_name in repo.get_remotes():
+        remote = repo.get_remote(remote_name)
         if remote is not None:
             current_remote_url = remote.fetch_url.replace("git+", "")
             if remote_name in expected_config["remotes"]:
@@ -875,7 +875,7 @@ def test_hg_configured_remote_reaches_native_sync(
     else:
         assert update_repo(entry).result.ok
     assert hg_repo.get_revision() == expected
-    assert hg_repo.remotes()["upstream"].push_url == push_url
+    assert hg_repo.get_remotes()["upstream"].push_url == push_url
 
 
 def test_sync_keeps_tag_selector_distinct_from_branch(
