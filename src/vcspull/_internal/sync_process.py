@@ -6,7 +6,7 @@ import codecs
 import collections.abc
 import contextlib
 import dataclasses
-import datetime
+import datetime as dt
 import json
 import logging
 import os
@@ -145,7 +145,7 @@ def _exchange(
     request: dict[str, t.Any],
     *,
     timeout: float,
-    progress_callback: collections.abc.Callable[[str, datetime.datetime], None],
+    progress_callback: collections.abc.Callable[[str, dt.datetime], None],
     is_human: bool,
 ) -> _Exchange:
     payload = memoryview(json.dumps(request, default=_json_default).encode())
@@ -186,7 +186,7 @@ def _exchange(
         if event == "progress":
             if not timed_out:
                 progress_callback(
-                    frame["text"], datetime.datetime.fromisoformat(frame["time"])
+                    frame["text"], dt.datetime.fromisoformat(frame["time"])
                 )
         elif event == "log":
             record = logging.makeLogRecord(frame["record"])
@@ -282,9 +282,7 @@ def _exchange(
                         if output:
                             captured.append(output)
                             if is_human:
-                                progress_callback(
-                                    output, datetime.datetime.now(datetime.UTC)
-                                )
+                                progress_callback(output, dt.datetime.now(dt.UTC))
             if not stopped:
                 try:
                     process.wait(timeout=max(0, deadline - time.monotonic()))
@@ -314,7 +312,7 @@ def _exchange(
 def run_sync_process(
     repo: collections.abc.Mapping[str, t.Any],
     *,
-    progress_callback: collections.abc.Callable[[str, datetime.datetime], None],
+    progress_callback: collections.abc.Callable[[str, dt.datetime], None],
     timeout: float,
     is_human: bool,
     yes: bool = False,

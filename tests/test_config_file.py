@@ -66,7 +66,7 @@ def test_load_rejects_invalid_working_copy(
     entry[key] = [{"dir": "../extra", **target}] if worktree else target
     config.save_config_yaml(config_file, {"~/code/": {"project": entry}})
 
-    with pytest.raises(exc.VCSPullException) as error:
+    with pytest.raises(exc.VCSPullError) as error:
         config.load_configs([config_file])
 
     for expected in ("repos.yaml", "~/code/", "project", key, error_key):
@@ -286,11 +286,12 @@ def test_multiple_config_files_raises_exception(tmp_path: pathlib.Path) -> None:
     json_conf_file.touch()
     yaml_conf_file = tmp_path / ".vcspull.yaml"
     yaml_conf_file.touch()
-    with EnvironmentVarGuard() as env, pytest.raises(exc.MultipleConfigWarning):
+    with EnvironmentVarGuard() as env:
         env.set("HOME", str(tmp_path))
         assert pathlib.Path.home() == tmp_path
 
-        config.find_home_config_files()
+        with pytest.raises(exc.MultipleConfigError):
+            config.find_home_config_files()
 
 
 def test_find_home_config_files_filetype_yaml_only(tmp_path: pathlib.Path) -> None:
@@ -299,7 +300,7 @@ def test_find_home_config_files_filetype_yaml_only(tmp_path: pathlib.Path) -> No
     (tmp_path / ".vcspull.json").touch()
     with EnvironmentVarGuard() as env:
         env.set("HOME", str(tmp_path))
-        # Should NOT raise MultipleConfigWarning because json is filtered out
+        # Should NOT raise MultipleConfigError because json is filtered out
         results = config.find_home_config_files(filetype=["yaml"])
         assert len(results) == 1
         assert results[0].suffix == ".yaml"
@@ -319,12 +320,13 @@ def test_find_home_config_files_filetype_json_only(tmp_path: pathlib.Path) -> No
 def test_find_home_config_files_both_types_still_raises(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Default filetype still raises MultipleConfigWarning when both exist."""
+    """Default filetype still raises MultipleConfigError when both exist."""
     (tmp_path / ".vcspull.yaml").touch()
     (tmp_path / ".vcspull.json").touch()
-    with EnvironmentVarGuard() as env, pytest.raises(exc.MultipleConfigWarning):
+    with EnvironmentVarGuard() as env:
         env.set("HOME", str(tmp_path))
-        config.find_home_config_files()
+        with pytest.raises(exc.MultipleConfigError):
+            config.find_home_config_files()
 
 
 def test_find_home_config_files_preserves_symlink_suffix(

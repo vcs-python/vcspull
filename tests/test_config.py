@@ -20,7 +20,7 @@ from vcspull.config import (
     migrate_repo_entry,
     resolve_clone_depth,
 )
-from vcspull.exc import VCSPullException
+from vcspull.exc import VCSPullError
 
 if t.TYPE_CHECKING:
     import pathlib
@@ -121,7 +121,7 @@ def test_load_rejects_invalid_backend_entry_at_source(
         {"~/code/": {"project": {"repo": "git+https://example.com/repo.git", **entry}}},
     )
 
-    with pytest.raises(VCSPullException) as error:
+    with pytest.raises(VCSPullError) as error:
         config.load_configs([path])
 
     for part in (str(path), "~/code/", "project", field):
@@ -926,9 +926,9 @@ def test_build_repo_entry_rejects_invalid_settings(
 ) -> None:
     """Writers reject settings that the canonical loader would reject."""
     from vcspull.config import build_repo_entry
-    from vcspull.exc import VCSPullException
+    from vcspull.exc import VCSPullError
 
-    with pytest.raises(VCSPullException, match=field):
+    with pytest.raises(VCSPullError, match=field):
         build_repo_entry(url, **kwargs)
 
 
@@ -1006,25 +1006,24 @@ def test_load_rejects_recursive_metadata(
             }
         },
     )
-    with pytest.raises(VCSPullException, match="metadata") as error:
-        if container == "list":
-            config.load_configs([path])
-        else:
-            config.extract_repos(
-                t.cast(
-                    "RawConfigDict",
-                    {
-                        "./": {
-                            "project": {
-                                "repo": "git+https://example.com/r.git",
-                                "metadata": metadata,
-                            }
-                        }
-                    },
-                )
-            )
     if container == "list":
+        with pytest.raises(VCSPullError, match="metadata") as error:
+            config.load_configs([path])
         assert str(path) in str(error.value)
+    else:
+        raw = t.cast(
+            "RawConfigDict",
+            {
+                "./": {
+                    "project": {
+                        "repo": "git+https://example.com/r.git",
+                        "metadata": metadata,
+                    }
+                }
+            },
+        )
+        with pytest.raises(VCSPullError, match="metadata") as error:
+            config.extract_repos(raw)
     assert "project" in str(error.value)
     with pytest.raises(ValueError, match="metadata"):
         migrate_repo_entry(

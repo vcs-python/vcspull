@@ -59,7 +59,7 @@ def _config_integer(value: t.Any, *, location: str = "value") -> t.Any:
     )
     if type(normalized) is int and abs(normalized) > 2**53 - 1:
         msg = f"{location}: integer exceeds the exact JSON number range"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     return normalized
 
 
@@ -95,7 +95,7 @@ def validate_metadata(value: t.Any, *, location: str = "metadata") -> None:
     """
     if not isinstance(value, dict) or not _is_json_value(value):
         msg = f"{location}: expected a JSON-compatible mapping"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
 
 
 def _normalize_filter(
@@ -108,10 +108,10 @@ def _normalize_filter(
     """
     if depth > 32:
         msg = f"{location}: filter nesting exceeds 32 levels"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     if isinstance(value, str) and value.startswith("combine:"):
         msg = f"{location}: use a kind: combine mapping with filters, or a list"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     if isinstance(value, list):
         return [
             _normalize_filter(
@@ -155,13 +155,13 @@ def _validate_backend_options(
     """
     if not isinstance(value, dict):
         msg = f"{location}: expected a mapping"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     options = value.copy()
     fields = {field.name for field in dataclasses.fields(options_type)}
     unknown = options.keys() - fields
     if unknown:
         msg = f"{location}.{min(map(str, unknown))}: unknown option"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     if options_type is GitOptions:
         if "depth" in options:
             options["depth"] = _config_integer(
@@ -179,7 +179,7 @@ def _validate_backend_options(
         if key == "filter" and detail.startswith("filter["):
             key = detail.split(":", 1)[0]
         msg = f"{location}.{key}: {detail}"
-        raise exc.VCSPullException(msg) from error
+        raise exc.VCSPullError(msg) from error
     return options
 
 
@@ -191,12 +191,12 @@ def validate_legacy_options(value: dict[str, t.Any]) -> None:
     options = value.get("options", {})
     if not isinstance(options, dict):
         msg = "options: expected a mapping"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     allowed = {"rev", "shallow", "depth", "pin", "pin_reason", "allow_overwrite"}
     unknown = options.keys() - allowed
     if unknown:
         msg = f"options.{min(map(str, unknown))}: unknown legacy option"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
     context: dict[str, t.Any] = {
         key: value[key] for key in ("repo", "url", "vcs") if key in value
     }
@@ -209,7 +209,7 @@ def validate_legacy_options(value: dict[str, t.Any]) -> None:
             fields["shallow"], bool
         ):
             msg = f"{prefix}shallow: expected a boolean"
-            raise exc.VCSPullException(msg)
+            raise exc.VCSPullError(msg)
         if fields.get("depth") is not None:
             _validate_backend_options(
                 {"depth": fields["depth"]},
@@ -247,7 +247,7 @@ def validate_working_copy(
 
     Raises
     ------
-    vcspull.exc.VCSPullException
+    vcspull.exc.VCSPullError
         If ``value`` is not a mapping, omits or duplicates target selectors,
         uses option-like refs or remotes, or sets an unsupported policy.
 
@@ -260,7 +260,7 @@ def validate_working_copy(
     def fail(key: str, message: str) -> t.NoReturn:
         prefix = f"{location}.{key}" if key else location
         msg = f"{prefix}: {message}"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
 
     if not isinstance(value, dict):
         fail("", "expected a mapping")
@@ -330,7 +330,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
 
     Raises
     ------
-    vcspull.exc.VCSPullException
+    vcspull.exc.VCSPullError
         If ``value`` contains unknown keys, a missing or invalid URL, a backend
         mismatch, or malformed target, option, remote, pin, or metadata fields.
 
@@ -344,7 +344,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
 
     def fail(key: str, message: str) -> t.NoReturn:
         msg = f"{location}.{key}: {message}"
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
 
     allowed = {
         "repo",

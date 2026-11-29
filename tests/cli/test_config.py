@@ -12,18 +12,15 @@ from tests.helpers import write_config
 from vcspull._internal import scopes
 from vcspull.cli import cli
 
-if t.TYPE_CHECKING:
-    from collections.abc import Iterator
-
 
 @pytest.fixture
 def scoped_cli(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[pathlib.Path]:
+) -> pathlib.Path:
     """Give one test its own home, trust record, and project tree.
 
-    Yields the project directory, already the working directory. The user
+    Return the project directory, already the working directory. The user
     config declares ``flask`` and ``click`` under the project's vendor
     directory; the project config repoints ``flask``, so one entry is
     overridden and one is not.
@@ -52,7 +49,7 @@ def scoped_cli(
         project / ".vcspull.yaml",
         "./vendor/:\n  flask: git+https://github.com/myfork/flask.git\n",
     )
-    yield project
+    return project
 
 
 def _escaping(project: pathlib.Path) -> pathlib.Path:

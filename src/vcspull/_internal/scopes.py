@@ -278,7 +278,7 @@ def resolve_sources(
 
     Raises
     ------
-    vcspull.exc.MultipleConfigWarning
+    vcspull.exc.MultipleConfigError
         When both ``~/.vcspull.yaml`` and ``~/.vcspull.json`` exist.
 
     Examples
@@ -314,7 +314,7 @@ def resolve_sources(
     )
 
     # Delegated rather than reimplemented so that owning two home dotfiles
-    # still raises MultipleConfigWarning, as it did before scopes existed.
+    # still raises MultipleConfigError, as it did before scopes existed.
     sources.extend(
         ConfigSource("user", path, path.parent)
         for path in find_home_config_files(home=home)

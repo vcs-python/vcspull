@@ -7,7 +7,7 @@ import asyncio
 import collections.abc
 import copy
 import dataclasses
-import datetime
+import datetime as dt
 import logging
 import os
 import pathlib
@@ -73,7 +73,7 @@ from .worktree import _emit_worktree_entry
 
 log = logging.getLogger(__name__)
 
-ProgressCallback = collections.abc.Callable[[str, datetime.datetime], None]
+ProgressCallback = collections.abc.Callable[[str, dt.datetime], None]
 
 
 PLAN_SYMBOLS: dict[PlanAction, str] = {
@@ -1659,7 +1659,7 @@ def _sync_impl(
         # collapses on ``stop_repo``. With panel_lines=0 the indicator
         # falls back to plain ``write()`` semantics (no panel, no
         # collapse).
-        def _indicator_progress(output: str, timestamp: datetime.datetime) -> None:
+        def _indicator_progress(output: str, timestamp: dt.datetime) -> None:
             indicator.add_output_line(output)
 
         progress_callback = _indicator_progress
@@ -1667,7 +1667,7 @@ def _sync_impl(
         progress_callback = progress_cb
     else:
 
-        def silent_progress(output: str, timestamp: datetime.datetime) -> None:
+        def silent_progress(output: str, timestamp: dt.datetime) -> None:
             """Suppress progress for machine-readable output."""
             return
 
@@ -1825,7 +1825,7 @@ def _run_sync_loop(
             formatter.emit(event)
             _emit_recoveries(formatter, error.outcome)
             raise
-        except exc.VCSPullException as error:
+        except exc.VCSPullError as error:
             outcome = _SyncOutcome(status="failed", error=error)
         except BaseException:
             # Any exception (KeyboardInterrupt, runtime crash) tears the
@@ -2052,7 +2052,7 @@ def _emit_summary(
         formatter.emit_text("".join(parts))
 
 
-def progress_cb(output: str, timestamp: datetime.datetime) -> None:
+def progress_cb(output: str, timestamp: dt.datetime) -> None:
     """CLI Progress callback for command."""
     sys.stdout.write(output)
     sys.stdout.flush()
@@ -2072,14 +2072,14 @@ def guess_vcs(url: str) -> VCSLiteral | None:
     return vcs_matches[0]
 
 
-class CouldNotGuessVCSFromURL(exc.VCSPullException):
+class CouldNotGuessVCSFromURL(exc.VCSPullError):
     """Raised when no VCS could be guessed from a URL."""
 
     def __init__(self, repo_url: str) -> None:
         super().__init__(f"Could not automatically determine VCS for {repo_url}")
 
 
-class SyncFailedError(exc.VCSPullException):
+class SyncFailedError(exc.VCSPullError):
     """Retain native outcomes and recovery identity when synchronization fails.
 
     Attributes

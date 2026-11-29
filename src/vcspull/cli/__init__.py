@@ -611,14 +611,14 @@ def create_parser(
 def cli(_args: list[str] | None = None) -> None:
     """CLI entry point for vcspull.
 
-    A :exc:`vcspull.exc.VCSPullException` is the tool telling you something
+    A :exc:`vcspull.exc.VCSPullError` is the tool telling you something
     actionable — an untrusted project config, an unreadable file — so it is
     reported as one line rather than a traceback. Run with
     ``--log-level debug`` to see the stack.
     """
     try:
         _run(_args)
-    except exc.VCSPullException as error:
+    except exc.VCSPullError as error:
         log.debug("vcspull command failed", exc_info=True)
         print(f"vcspull: {error}", file=sys.stderr)
         raise SystemExit(1) from error

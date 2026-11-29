@@ -117,7 +117,7 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
         ValueError,
         NotImplementedError,
         yaml.YAMLError,
-        exc.VCSPullException,
+        exc.VCSPullError,
     ):
         log.warning("could not read %s", PrivatePath(path))
         return []

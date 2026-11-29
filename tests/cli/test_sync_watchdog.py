@@ -122,8 +122,10 @@ def test_watchdog_returns_synced_outcome_on_success(
         is_human=human,
     )
     assert outcome.status == "synced", (outcome.error, outcome.captured_output)
-    assert outcome.result is not None and outcome.result.ok
-    assert sys.stdout is stdout and sys.stderr is stderr
+    assert outcome.result is not None
+    assert outcome.result.ok
+    assert sys.stdout is stdout
+    assert sys.stderr is stderr
 
 
 def test_watchdog_returns_timed_out_on_slow_update(
@@ -176,7 +178,8 @@ signal.pause()
         assert outcome.status == "timed_out"
         assert outcome.result is not None
         assert outcome.result.update_state == "unknown"
-        assert sys.stdout is stdout and sys.stderr is stderr
+        assert sys.stdout is stdout
+        assert sys.stderr is stderr
         with socket.socket(socket.AF_UNIX) as probe:
             probe.settimeout(0.2)
             with pytest.raises(ConnectionRefusedError):
@@ -204,7 +207,8 @@ def test_watchdog_preserves_failed_outcome(tmp_path: pathlib.Path) -> None:
     )
     assert outcome.status == "failed"
     assert "does not exist" in str(outcome.error)
-    assert outcome.result is not None and not outcome.result.ok
+    assert outcome.result is not None
+    assert not outcome.result.ok
     assert outcome.result.errors[0].step == "obtain"
 
 
@@ -400,7 +404,8 @@ signal.pause()
     assert len(result.entries) == 1
     entry = result.entries[0]
     assert entry.status == "timed_out"
-    assert entry.result is not None and entry.result.update_state == "unknown"
+    assert entry.result is not None
+    assert entry.result.update_state == "unknown"
     assert entry.retained_recoveries == (retained,)
 
 
@@ -456,10 +461,13 @@ def test_worktree_rejects_malformed_metadata_with_known_token(
     result = sync_all_worktrees(
         tmp_path, [{"dir": "linked", "commit": "HEAD"}], tmp_path, timeout=1
     )
-    assert result.created == 0 and result.errors == 1
+    assert result.created == 0
+    assert result.errors == 1
     entry = result.entries[0]
-    assert entry.error is not None and "invalid worktree result" in entry.error
-    assert entry.result is not None and entry.result.recovery == token
+    assert entry.error is not None
+    assert "invalid worktree result" in entry.error
+    assert entry.result is not None
+    assert entry.result.recovery == token
 
 
 def test_worktree_timeout_option_preserves_unconfigured_remotes(
@@ -557,7 +565,8 @@ def test_rerun_recipe_emits_one_line_per_workspace(
     # One rerun command per distinct workspace root, with the repo names
     # appended as positional args -- this is what the user copy-pastes.
     assert "vcspull sync --workspace" in captured
-    assert "codex" in captured and "rust" in captured
+    assert "codex" in captured
+    assert "rust" in captured
     assert "opentelemetry-rust" in captured
     # Suggest 10x the current timeout, clamped to 120 s minimum.
     assert "--timeout 120" in captured
@@ -653,10 +662,10 @@ def _fake_sigint_escalation(
     monkeypatch.setattr(sync_module, "_exit_on_sigint", _fake)
 
 
+@pytest.mark.usefixtures("_fake_sigint_escalation")
 def test_sync_handles_keyboard_interrupt_during_config_load(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    _fake_sigint_escalation: None,
 ) -> None:
     """Ctrl-C during pre-loop work (e.g. YAML parse) exits cleanly with 130.
 

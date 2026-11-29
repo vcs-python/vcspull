@@ -132,8 +132,8 @@ def test_worktree_config_parsing(
     }
 
     if expected_error:
-        with pytest.raises(exc.VCSPullException, match=expected_error):
-            typed_config = t.cast("RawConfigDict", full_config)
+        typed_config = t.cast("RawConfigDict", full_config)
+        with pytest.raises(exc.VCSPullError, match=expected_error):
             vcspull_config.extract_repos(typed_config, cwd=tmp_path)
     else:
         # Validate each worktree individually
@@ -296,9 +296,9 @@ def test_worktree_exception_construction(
 def test_worktree_exception_hierarchy() -> None:
     """Test worktree exceptions inherit from correct base classes."""
     assert issubclass(exc.WorktreeRefNotFoundError, exc.WorktreeError)
-    assert issubclass(exc.WorktreeRefNotFoundError, exc.VCSPullException)
+    assert issubclass(exc.WorktreeRefNotFoundError, exc.VCSPullError)
     assert issubclass(exc.WorktreeDirtyError, exc.WorktreeError)
-    assert issubclass(exc.WorktreeDirtyError, exc.VCSPullException)
+    assert issubclass(exc.WorktreeDirtyError, exc.VCSPullError)
 
 
 # ---------------------------------------------------------------------------
@@ -1037,8 +1037,8 @@ def test_extract_repos_worktrees_validation_error(tmp_path: pathlib.Path) -> Non
         },
     }
 
-    with pytest.raises(exc.VCSPullException, match="must specify one of"):
-        typed_config = t.cast("RawConfigDict", raw_config)
+    typed_config = t.cast("RawConfigDict", raw_config)
+    with pytest.raises(exc.VCSPullError, match="must specify one of"):
         vcspull_config.extract_repos(typed_config, cwd=tmp_path)
 
 
@@ -1495,7 +1495,8 @@ def test_sync_worktree_executes_update_no_upstream(
     # UPDATE succeeds because pull is skipped when there's no upstream
     assert entry.action == WorktreeAction.UNCHANGED
     assert entry.exists is True
-    assert entry.result is not None and entry.result.ok
+    assert entry.result is not None
+    assert entry.result.ok
 
 
 def test_sync_all_worktrees_counts_mixed(
@@ -2055,7 +2056,7 @@ def test_validate_empty_string_refs() -> None:
         )
 
     # config-level validation should also reject empty refs
-    with pytest.raises(exc.VCSPullException, match="empty ref value"):
+    with pytest.raises(exc.VCSPullError, match="empty ref value"):
         vcspull_config._validate_worktrees_config(
             [{"dir": "../wt", "branch": ""}], "myrepo"
         )
@@ -2885,7 +2886,8 @@ def test_sync_worktree_unchanged_execution(
     # Verify the UNCHANGED path was executed (lines 549-552)
     assert entry.action == WorktreeAction.UNCHANGED
     assert entry.exists is True
-    assert entry.result is not None and entry.result.update_state == "not-started"
+    assert entry.result is not None
+    assert entry.result.update_state == "not-started"
 
 
 # ---------------------------------------------------------------------------
@@ -3383,7 +3385,8 @@ def test_sync_worktree_lock_failure_reports_partial_creation(
     )
     assert entry.action == WorktreeAction.ERROR
     assert path.is_dir()
-    assert entry.result is not None and entry.result.update_state == "completed"
+    assert entry.result is not None
+    assert entry.result.update_state == "completed"
     assert entry.result.errors[0].step == "worktree-lock"
 
 
@@ -3405,7 +3408,8 @@ def test_worktree_creation_fetches_configured_remote(
         repo_config={"url": repo.url, "remotes": {"upstream": str(upstream.path)}},
     )
     assert entry.action == WorktreeAction.CREATE, entry.error
-    assert entry.result is not None and entry.result.ok
+    assert entry.result is not None
+    assert entry.result.ok
     assert entry.target_position is not None
     assert entry.target_position.revision == target
     assert repo.cmd.run(["-C", str(path), "symbolic-ref", "HEAD"]).strip() == (
@@ -3423,7 +3427,8 @@ def test_worktree_creation_reports_resolved_relative_revision(
         repo.path, {"dir": str(path), "commit": "HEAD~1"}, path.parent
     )
     assert entry.action == WorktreeAction.CREATE, entry.error
-    assert entry.result is not None and entry.result.ok
+    assert entry.result is not None
+    assert entry.result.ok
     assert entry.target_position is not None
     assert entry.target_position.revision == base
     assert repo.cmd.run(["-C", str(path), "rev-parse", "HEAD"]).strip() == base
@@ -3501,7 +3506,8 @@ def test_worktree_policy_updates_wrong_oid(
     assert entry.action == (
         WorktreeAction.UPDATE if drift == "follow" else WorktreeAction.UNCHANGED
     ), entry.error
-    assert entry.result is not None and entry.result.ok
+    assert entry.result is not None
+    assert entry.result.ok
     assert (path / "advance.txt").read_text() == (
         "advanced\n" if drift == "follow" else "base\n"
     )
@@ -3530,7 +3536,8 @@ def test_worktree_policy_same_oid_attachment(
         {"dir": str(path), "branch": "same-position", "sync": {"drift": drift}},
     )
     entry = sync_worktree(repo.path, config, path.parent)
-    assert entry.result is not None and entry.result.ok, entry.error
+    assert entry.result is not None, entry.error
+    assert entry.result.ok, entry.error
     assert entry.drifted is False
     observed = repo.cmd.run(
         ["-C", str(path), "symbolic-ref", "-q", "HEAD"], check_returncode=False
@@ -3729,7 +3736,8 @@ def test_worktree_policy_creation_keeps_target_kind(
         )
         entry = sync_worktree(repo.path, config, path.parent)
         assert entry.action == WorktreeAction.CREATE, entry.error
-        assert entry.result is not None and entry.result.ok
+        assert entry.result is not None
+        assert entry.result.ok
         assert (path / ".git").is_file()
         assert repo.cmd.run(["-C", str(path), "rev-parse", "HEAD"]).strip() == expected
         attached = repo.cmd.run(
@@ -3785,12 +3793,13 @@ def test_worktree_policy_remote_detach_fetches_before_resolving(
     monkeypatch.setattr(Git, "fetch", fetch)
     plan = plan_worktree_sync(repo.path, [config], path.parent, repo_config=parent)[0]
     assert not fetched
-    assert plan.target_position is not None and plan.target_position.revision == base
+    assert plan.target_position is not None
+    assert plan.target_position.revision == base
     entry = sync_worktree(repo.path, config, path.parent, repo_config=parent)
-    assert entry.result is not None and entry.result.ok, entry.error
-    assert fetched and all(
-        call["config"] == {"http.sslVerify": False} for call in fetched
-    )
+    assert entry.result is not None, entry.error
+    assert entry.result.ok, entry.error
+    assert fetched
+    assert all(call["config"] == {"http.sslVerify": False} for call in fetched)
     assert repo.cmd.run(["-C", str(path), "rev-parse", "HEAD"]).strip() == target
     assert not repo.cmd.run(
         ["-C", str(path), "symbolic-ref", "-q", "HEAD"], check_returncode=False
@@ -3819,7 +3828,8 @@ def test_worktree_policy_creation_positions_before_keep(
         },
     )
     entry = sync_worktree(repo.path, config, path.parent)
-    assert entry.result is not None and entry.result.ok, entry.error
+    assert entry.result is not None, entry.error
+    assert entry.result.ok, entry.error
     assert repo.cmd.run(["-C", str(path), "rev-parse", "HEAD"]).strip() == target
 
 
@@ -3839,7 +3849,8 @@ def test_worktree_policy_retained_owner_prevents_preparation(
     parent = {"path": repo.path, "url": repo.url, "remotes": {"unexpected": repo.url}}
     entry = sync_worktree(repo.path, config, path.parent, repo_config=parent)
     assert "unexpected" not in repo.cmd.run(["remote"]).splitlines()
-    assert entry.result is not None and not entry.result.ok
+    assert entry.result is not None
+    assert not entry.result.ok
     assert entry.result.recovery == token
     if missing:
         assert not path.exists()
@@ -3909,7 +3920,8 @@ def test_sync_worktree_updates_ref_exists_check_after_fetch(
         repo_config={"path": repo.path, "url": str(remote_dir)},
     )
     assert entry.action == WorktreeAction.CREATE, entry.error
-    assert entry.result is not None and entry.result.ok
+    assert entry.result is not None
+    assert entry.result.ok
     assert all(check.passed for check in entry.checks), entry.checks
 
 

@@ -132,7 +132,7 @@ def _validate_worktrees_config(
 
     Raises
     ------
-    VCSPullException
+    VCSPullError
         If the worktrees configuration is invalid.
 
     Examples
@@ -168,35 +168,35 @@ def _validate_worktrees_config(
     >>> _validate_worktrees_config("not-a-list", "myrepo")
     Traceback (most recent call last):
         ...
-    vcspull.exc.VCSPullException: ...worktrees must be a list, got str
+    vcspull.exc.VCSPullError: ...worktrees must be a list, got str
 
     Error: worktree entry must be a dict:
 
     >>> _validate_worktrees_config(["not-a-dict"], "myrepo")
     Traceback (most recent call last):
         ...
-    vcspull.exc.VCSPullException: ...must be a dict, got str
+    vcspull.exc.VCSPullError: ...must be a dict, got str
 
     Error: missing required 'dir' field:
 
     >>> _validate_worktrees_config([{"tag": "v1.0.0"}], "myrepo")
     Traceback (most recent call last):
         ...
-    vcspull.exc.VCSPullException: ...missing required 'dir' field
+    vcspull.exc.VCSPullError: ...missing required 'dir' field
 
     Error: no ref type specified:
 
     >>> _validate_worktrees_config([{"dir": "../wt"}], "myrepo")
     Traceback (most recent call last):
         ...
-    vcspull.exc.VCSPullException: ...must specify one of: branch, tag, commit, or rev
+    vcspull.exc.VCSPullError: ...must specify one of: branch, tag, commit, or rev
 
     Error: empty ref value:
 
     >>> _validate_worktrees_config([{"dir": "../wt", "tag": ""}], "myrepo")
     Traceback (most recent call last):
         ...
-    vcspull.exc.VCSPullException: ...empty ref value...
+    vcspull.exc.VCSPullError: ...empty ref value...
 
     Error: multiple refs specified:
 
@@ -205,14 +205,14 @@ def _validate_worktrees_config(
     ... )
     Traceback (most recent call last):
         ...
-    vcspull.exc.VCSPullException: ...cannot specify multiple refs...
+    vcspull.exc.VCSPullError: ...cannot specify multiple refs...
     """
     if not isinstance(worktrees_raw, list):
         msg = (
             f"Repository '{repo_name}': worktrees must be a list, "
             f"got {type(worktrees_raw).__name__}"
         )
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
 
     validated: list[WorktreeConfigDict] = []
 
@@ -222,7 +222,7 @@ def _validate_worktrees_config(
                 f"Repository '{repo_name}': worktree entry {idx} must be a dict, "
                 f"got {type(wt).__name__}"
             )
-            raise exc.VCSPullException(msg)
+            raise exc.VCSPullError(msg)
 
         validate_working_copy(
             wt,
@@ -283,7 +283,7 @@ def extract_repos(
                 _, conf = migrate_repo_entry(conf, normalize_filters=False)
             except (TypeError, ValueError) as error:
                 msg = f"{location}.{error}"
-                raise exc.VCSPullException(msg) from error
+                raise exc.VCSPullError(msg) from error
             validate_repo_entry(conf, location=location)
 
             if "repo" in conf:
@@ -404,7 +404,7 @@ def find_home_config_files(
         )
     else:
         if sum(filter(None, [has_json_config, has_yaml_config])) > 1:
-            raise exc.MultipleConfigWarning
+            raise exc.MultipleConfigError
         if has_yaml_config:
             configs.append(yaml_config)
         if has_json_config:
@@ -583,12 +583,12 @@ def load_configs(
             invalid_message = (
                 f"{file}: expected workspace mappings with repository URLs or entries"
             )
-            raise exc.VCSPullException(invalid_message)
+            raise exc.VCSPullError(invalid_message)
         try:
             repos = extract_repos(config_content, cwd=cwd)
-        except exc.VCSPullException as error:
+        except exc.VCSPullError as error:
             location_message = f"{file}: {error}"
-            raise exc.VCSPullException(location_message) from error
+            raise exc.VCSPullError(location_message) from error
 
         # Gated on the expanded entries, not the raw keys: an entry may
         # override its destination with ``path:`` and never touch the
@@ -663,7 +663,7 @@ def load_scoped_configs(
 
     Raises
     ------
-    exc.VCSPullException
+    exc.VCSPullError
         When an escaping project config cannot be confirmed because there is no
         terminal to ask on.
     """
@@ -758,7 +758,7 @@ def source_escapes(
         ValueError,
         NotImplementedError,
         yaml.YAMLError,
-        exc.VCSPullException,
+        exc.VCSPullError,
     ):
         # An unreadable config declares no destinations, so it cannot escape.
         # Let the caller's own load report the real parse error.
@@ -844,7 +844,7 @@ def _authorize_config(
 
     Raises
     ------
-    exc.VCSPullException
+    exc.VCSPullError
         When there is no terminal to prompt on. A sync must never block on a
         hidden prompt, so this is a hard error rather than a silent skip.
     """
@@ -863,7 +863,7 @@ def _authorize_config(
             f"Run 'vcspull trust {directory}' to allow it, pass "
             "--trust-project, or use --no-project to skip project configs."
         )
-        raise exc.VCSPullException(msg)
+        raise exc.VCSPullError(msg)
 
     print(
         f"! {config} would check repositories out outside its directory:",
@@ -1477,7 +1477,7 @@ def migrate_repo_entry(
     if "metadata" in entry:
         try:
             validate_metadata(entry["metadata"])
-        except exc.VCSPullException as error:
+        except exc.VCSPullError as error:
             raise ValueError(str(error)) from error
 
     legacy_keys = (
@@ -1497,7 +1497,7 @@ def migrate_repo_entry(
         return new_entry != entry, new_entry
     try:
         validate_legacy_options(new_entry)
-    except exc.VCSPullException as error:
+    except exc.VCSPullError as error:
         raise ValueError(str(error)) from error
     options = new_entry.pop("options", {})
     if not isinstance(options, dict):
