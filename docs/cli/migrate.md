@@ -32,7 +32,10 @@ depth wins over shallow cloning. A canonical target replaces the legacy
 target as a whole, so migration cannot add a second ref selector.
 
 Unknown `options` keys stop migration and name the configuration file,
-workspace root, repository entry, and key. The file remains unchanged.
+workspace root, repository entry, and key. The file remains unchanged. Legacy
+`shallow: true` settings on Mercurial (`hg`) and Subversion (`svn`) entries
+(which earlier releases accepted as no-ops) are stripped with a warning so
+large manifests migrate in one pass.
 
 Given:
 

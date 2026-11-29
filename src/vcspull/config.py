@@ -21,6 +21,7 @@ from libvcs.sync.git import GitRemote
 
 from vcspull.validator import (
     is_valid_config,
+    match_vcs_url,
     validate_legacy_options,
     validate_metadata,
     validate_repo_entry,
@@ -586,8 +587,14 @@ def load_configs(
         if warn_legacy_options:
             legacy_entries = detect_legacy_repo_options(config_content)
             if legacy_entries:
-                affected = ", ".join(
-                    f"{label!r} -> {name!r}" for label, name in legacy_entries
+                preview_limit = 5
+                preview = ", ".join(
+                    f"{label!r} -> {name!r}"
+                    for label, name in legacy_entries[:preview_limit]
+                )
+                remaining = len(legacy_entries) - preview_limit
+                affected = (
+                    f"{preview} (+{remaining} more)" if remaining > 0 else preview
                 )
                 log.warning(
                     "%s: legacy option locations are deprecated; move targets to "
@@ -1450,7 +1457,10 @@ def _migrate_filter_config(value: t.Any, *, depth: int = 0) -> t.Any:
 
 
 def migrate_repo_entry(
-    entry: t.Any, *, normalize_filters: bool = True
+    entry: t.Any,
+    *,
+    normalize_filters: bool = True,
+    dropped_shallow_backends: list[str] | None = None,
 ) -> tuple[bool, t.Any]:
     """Separate checkout targets, backend settings, and entry policy.
 
@@ -1465,6 +1475,9 @@ def migrate_repo_entry(
     normalize_filters : bool
         Rewrite native combined filters for serialization. Loading disables
         this conversion so unsupported syntax fails at its source.
+    dropped_shallow_backends : list[str] | None
+        Optional accumulator receiving the resolved backend name when legacy
+        ``shallow: True`` is stripped from an ``hg`` or ``svn`` entry.
 
     Returns
     -------
@@ -1554,7 +1567,15 @@ def migrate_repo_entry(
     if tuning.get("depth") is not None:
         git_tuning["depth"] = tuning["depth"]
     elif shallow:
-        git_tuning["depth"] = 1
+        raw_url = new_entry.get("url", new_entry.get("repo"))
+        matches = match_vcs_url(raw_url) if isinstance(raw_url, str) else ()
+        inferred = matches[0] if len(matches) == 1 else None
+        backend = new_entry.get("vcs") or inferred
+        if backend in ("hg", "svn"):
+            if dropped_shallow_backends is not None:
+                dropped_shallow_backends.append(str(backend))
+        else:
+            git_tuning["depth"] = 1
 
     for backend in ("git", "hg", "svn"):
         legacy = new_entry.pop(f"{backend}_options", {})

@@ -38,6 +38,22 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### Legacy `shallow` migration on `hg`/`svn`/`git://` configs and bounded warning output (#599)
+
+{func}`~vcspull.validator.match_vcs_url` and the published editor JSON Schema
+now recognize unprefixed `git://` (`git+git://`) and `svn://` daemon URLs,
+legacy `shallow: true` settings on `hg` and `svn` entries load as deprecated
+no-ops (matching `<=1.68.0`) and are stripped with a warning by
+{ref}`cli-migrate`, and legacy `depth` / `shallow` backend-mismatch errors name
+the offending legacy key instead of `.git` (#598).
+
+{func}`~vcspull.config.load_configs` caps the `Affected:` preview in the
+legacy-options deprecation warning at five entries plus `(+N more)`, and
+{ref}`cli-migrate` previews at most ten rewritten entry lines before summarizing
+remaining entries (#598).
+
 ## vcspull v1.70.0 (2026-11-29)
 
 vcspull v1.70.0 resolves configuration across system, user, and ancestor

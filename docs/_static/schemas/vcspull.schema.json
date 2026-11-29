@@ -789,8 +789,21 @@
           "if": {
             "anyOf": [
               {
-                "anyOf": [
-                  {
+                "required": [
+                  "depth"
+                ],
+                "properties": {
+                  "depth": {
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "required": [
+                  "options"
+                ],
+                "properties": {
+                  "options": {
                     "required": [
                       "depth"
                     ],
@@ -799,47 +812,6 @@
                         "type": "integer"
                       }
                     }
-                  },
-                  {
-                    "required": [
-                      "shallow"
-                    ],
-                    "properties": {
-                      "shallow": {
-                        "const": true
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "required": [
-                  "options"
-                ],
-                "properties": {
-                  "options": {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "depth"
-                        ],
-                        "properties": {
-                          "depth": {
-                            "type": "integer"
-                          }
-                        }
-                      },
-                      {
-                        "required": [
-                          "shallow"
-                        ],
-                        "properties": {
-                          "shallow": {
-                            "const": true
-                          }
-                        }
-                      }
-                    ]
                   }
                 }
               }
@@ -889,6 +861,190 @@
                         }
                       }
                     }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "shallow"
+                ],
+                "properties": {
+                  "shallow": {
+                    "const": true
+                  }
+                }
+              },
+              {
+                "required": [
+                  "options"
+                ],
+                "properties": {
+                  "options": {
+                    "required": [
+                      "shallow"
+                    ],
+                    "properties": {
+                      "shallow": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "vcs"
+                    ],
+                    "properties": {
+                      "vcs": {
+                        "const": "git"
+                      }
+                    }
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "properties": {
+                          "vcs": {
+                            "type": "null"
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "required": [
+                            "url"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "url": {
+                              "$ref": "#/$defs/UniqueGitURL"
+                            }
+                          }
+                        },
+                        "else": {
+                          "required": [
+                            "repo"
+                          ],
+                          "properties": {
+                            "repo": {
+                              "$ref": "#/$defs/UniqueGitURL"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "vcs"
+                    ],
+                    "properties": {
+                      "vcs": {
+                        "const": "hg"
+                      }
+                    }
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "properties": {
+                          "vcs": {
+                            "type": "null"
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "required": [
+                            "url"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "url": {
+                              "$ref": "#/$defs/UniqueHgURL"
+                            }
+                          }
+                        },
+                        "else": {
+                          "required": [
+                            "repo"
+                          ],
+                          "properties": {
+                            "repo": {
+                              "$ref": "#/$defs/UniqueHgURL"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "vcs"
+                    ],
+                    "properties": {
+                      "vcs": {
+                        "const": "svn"
+                      }
+                    }
+                  },
+                  {
+                    "allOf": [
+                      {
+                        "properties": {
+                          "vcs": {
+                            "type": "null"
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "required": [
+                            "url"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "url": {
+                              "$ref": "#/$defs/UniqueSvnURL"
+                            }
+                          }
+                        },
+                        "else": {
+                          "required": [
+                            "repo"
+                          ],
+                          "properties": {
+                            "repo": {
+                              "$ref": "#/$defs/UniqueSvnURL"
+                            }
+                          }
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -2718,6 +2874,9 @@
         },
         {
           "pattern": "codecommit::(?:[^/]+)://(?:([^/:@]+))(:(?:[0-9]{1,5}))?(?:[:,/])?(?:([A-Za-z0-9_][^:.@]*))?(@(?:.*))?"
+        },
+        {
+          "pattern": "^(?:git\\+git|git)://(?:[^/:@\\u0000\\r\\n]+@)?[^/:@\\u0000\\r\\n]+(?::[0-9]{1,5})?"
         }
       ]
     },
@@ -2778,6 +2937,9 @@
         },
         {
           "pattern": "(?:svn\\+file)://(?:.*)"
+        },
+        {
+          "pattern": "^svn://(?:[^/:@\\u0000\\r\\n]+@)?[^/:@\\u0000\\r\\n]+(?::[0-9]{1,5})?"
         }
       ]
     },

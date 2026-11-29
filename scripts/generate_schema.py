@@ -17,8 +17,10 @@ from libvcs.url.registry import registry
 from pydantic import ConfigDict, TypeAdapter
 
 from vcspull import types as vcspull_types
+from vcspull.validator import EXTRA_EXPLICIT_URL_PATTERNS
 
 if t.TYPE_CHECKING:
+    from libvcs._internal.types import VCSLiteral
     from libvcs.url.base import RuleMap
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -145,6 +147,9 @@ def url_predicates() -> dict[str, list[str]]:
             pattern = pattern.replace(r"\w", "[A-Za-z0-9_]")
             pattern = pattern.replace(r"\d", "[0-9]")
             patterns.append(pattern)
+        patterns.extend(
+            EXTRA_EXPLICIT_URL_PATTERNS.get(t.cast("VCSLiteral", backend), ())
+        )
         output[backend] = patterns
     return output
 
@@ -451,21 +456,40 @@ def build_schema() -> dict[str, t.Any]:
                 "then": backend_selected(name),
             }
         )
-    legacy_git = {
-        "anyOf": [
-            {"required": ["depth"], "properties": {"depth": {"type": "integer"}}},
-            {"required": ["shallow"], "properties": {"shallow": {"const": True}}},
-        ]
+    legacy_git_depth = {
+        "required": ["depth"],
+        "properties": {"depth": {"type": "integer"}},
     }
     rules.append(
         {
             "if": {
                 "anyOf": [
-                    legacy_git,
-                    {"required": ["options"], "properties": {"options": legacy_git}},
+                    legacy_git_depth,
+                    {
+                        "required": ["options"],
+                        "properties": {"options": legacy_git_depth},
+                    },
                 ]
             },
             "then": backend_selected("git"),
+        }
+    )
+    legacy_shallow = {
+        "required": ["shallow"],
+        "properties": {"shallow": {"const": True}},
+    }
+    rules.append(
+        {
+            "if": {
+                "anyOf": [
+                    legacy_shallow,
+                    {
+                        "required": ["options"],
+                        "properties": {"options": legacy_shallow},
+                    },
+                ]
+            },
+            "then": {"anyOf": [backend_selected(name) for name in backend_names]},
         }
     )
     # Migration fills an absent canonical target from options.rev, then rev.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import typing as t
 
 import pytest
@@ -15,7 +16,11 @@ from vcspull.cli.migrate import (
     migrate_config_file,
     migrate_single_config,
 )
-from vcspull.config import save_config_yaml, save_config_yaml_with_items
+from vcspull.config import (
+    load_configs,
+    save_config_yaml,
+    save_config_yaml_with_items,
+)
 
 if t.TYPE_CHECKING:
     import pathlib
@@ -256,3 +261,85 @@ def test_migrate_cli_end_to_end(
 
     result = yaml.safe_load(config_file.read_text(encoding="utf-8"))
     assert result["~/code/"]["flask"] == {"repo": "git+ssh://x", "git": {"depth": 1}}
+
+
+def test_migrate_strips_incompatible_legacy_shallow_and_handles_git_daemon(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Migrate strips no-op legacy shallow on hg/svn with a warning and migrates git://."""
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/code/c/": {
+                "bash": {
+                    "options": {"shallow": True},
+                    "repo": "git://git.savannah.gnu.org/bash.git",
+                },
+                "sdl": {
+                    "options": {"shallow": True},
+                    "repo": "hg+https://hg.libsdl.org/SDL",
+                },
+                "subversion": {
+                    "shallow": True,
+                    "rev": "1900000",
+                    "repo": "svn+https://svn.apache.org/repos/asf/subversion/trunk",
+                },
+            }
+        },
+    )
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.cli.migrate"):
+        assert migrate_single_config(config_file, write=True)
+
+    result = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert result["~/code/c/"] == {
+        "bash": {
+            "repo": "git://git.savannah.gnu.org/bash.git",
+            "git": {"depth": 1},
+        },
+        "sdl": {
+            "repo": "hg+https://hg.libsdl.org/SDL",
+        },
+        "subversion": {
+            "repo": "svn+https://svn.apache.org/repos/asf/subversion/trunk",
+            "working_copy": {"rev": "1900000"},
+        },
+    }
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("sdl" in msg and "shallow" in msg for msg in warnings)
+    assert any("subversion" in msg and "shallow" in msg for msg in warnings)
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        caplog.clear()
+        repos = load_configs([config_file], warn_legacy_options=True)
+    assert len(repos) == 3
+    assert [r for r in caplog.records if hasattr(r, "vcspull_legacy_count")] == []
+
+
+def test_migrate_caps_large_changed_entries_output(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Migrate previews at most ten changed entry lines and summarizes the rest."""
+    config_file = tmp_path / "repos.yaml"
+    repos = {
+        f"repo-{idx:02d}": {"repo": "git+ssh://x", "options": {"shallow": True}}
+        for idx in range(14)
+    }
+    save_config_yaml(config_file, {"~/code/": repos})
+
+    with caplog.at_level(logging.INFO, logger="vcspull.cli.migrate"):
+        assert migrate_single_config(config_file, write=False)
+
+    messages = re.sub(
+        r"\x1b\[[0-9;]*m",
+        "",
+        "\n".join(r.getMessage() for r in caplog.records),
+    )
+    for idx in range(10):
+        assert f"repo-{idx:02d}" in messages
+    for idx in range(10, 14):
+        assert f"repo-{idx:02d}" not in messages
+    assert "and 4 more entries" in messages

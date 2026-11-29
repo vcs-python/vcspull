@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import json
 import pathlib
 import random
@@ -523,3 +524,149 @@ def test_schema_numeric_filter_boundaries(
     """Every native uint64 base/unit boundary agrees before any normalization."""
     for expected, fields in numeric_filter_cases():
         _assert_schema_and_loader_agree(expected, fields, tmp_path, validator)
+
+
+class DaemonUrlSchemaCase(t.NamedTuple):
+    """Agreement test case for unprefixed git:// and svn:// daemon URLs."""
+
+    test_id: str
+    expected: bool
+    entry: collections.abc.Mapping[
+        str, str | bool | collections.abc.Mapping[str, bool | int]
+    ]
+
+
+DAEMON_URL_CASES: list[DaemonUrlSchemaCase] = [
+    DaemonUrlSchemaCase(
+        test_id="git-daemon-legacy-shallow",
+        expected=True,
+        entry={
+            "repo": "git://git.savannah.gnu.org/bash.git",
+            "options": {"shallow": True},
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="git-plus-git-daemon-depth",
+        expected=True,
+        entry={
+            "repo": "git+git://git.savannah.gnu.org/bash.git",
+            "git": {"depth": 1},
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="svn-daemon-svn-options",
+        expected=True,
+        entry={
+            "repo": "svn://svn.example.org/project/trunk",
+            "svn": {},
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="svn-daemon-rejects-git-options",
+        expected=False,
+        entry={
+            "repo": "svn://svn.example.org/project/trunk",
+            "git": {"depth": 1},
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="hg-legacy-shallow-noop-accepted",
+        expected=True,
+        entry={
+            "repo": "hg+https://hg.libsdl.org/SDL",
+            "options": {"shallow": True},
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="svn-legacy-shallow-noop-accepted",
+        expected=True,
+        entry={
+            "repo": "svn+https://svn.apache.org/repos/asf/subversion/trunk",
+            "shallow": True,
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="hg-legacy-depth-rejected",
+        expected=False,
+        entry={
+            "repo": "hg+https://hg.libsdl.org/SDL",
+            "options": {"depth": 1},
+        },
+    ),
+    DaemonUrlSchemaCase(
+        test_id="unknown-vcs-legacy-shallow-rejected",
+        expected=False,
+        entry={
+            "repo": "host:éx",
+            "options": {"shallow": True},
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(DaemonUrlSchemaCase._fields),
+    DAEMON_URL_CASES,
+    ids=[case.test_id for case in DAEMON_URL_CASES],
+)
+def test_daemon_url_schema_and_loader_agree(
+    test_id: str,
+    expected: bool,
+    entry: collections.abc.Mapping[
+        str, str | bool | collections.abc.Mapping[str, bool | int]
+    ],
+    tmp_path: pathlib.Path,
+    validator: jsonschema.Draft202012Validator,
+) -> None:
+    """Both schema and loader recognize git:// and svn:// daemon URLs."""
+    del test_id
+    document = {"./": {"project": entry}}
+    path = tmp_path / "config.yaml"
+    save_config_yaml(path, document)
+    try:
+        load_configs([path], warn_legacy_options=False)
+    except VCSPullError:
+        loaded = False
+    else:
+        loaded = True
+    assert loaded is expected
+    assert validator.is_valid(document) is expected
+
+
+def test_legacy_mismatch_reports_legacy_key_instead_of_git(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Legacy depth/shallow errors name the legacy key, not .git."""
+    depth_path = tmp_path / "depth.yaml"
+    save_config_yaml(
+        depth_path,
+        {
+            "./": {
+                "sdl": {
+                    "repo": "hg+https://hg.libsdl.org/SDL",
+                    "options": {"depth": 1},
+                }
+            }
+        },
+    )
+    with pytest.raises(VCSPullError, match=r"options\.depth:.*\(hg\)") as exc_info:
+        load_configs([depth_path], warn_legacy_options=False)
+    assert "options.git" not in str(exc_info.value)
+
+    shallow_path = tmp_path / "shallow.yaml"
+    save_config_yaml(
+        shallow_path,
+        {
+            "./": {
+                "ambiguous": {
+                    "repo": "host:éx",
+                    "options": {"shallow": True},
+                }
+            }
+        },
+    )
+    with pytest.raises(
+        VCSPullError, match=r"options\.shallow:.*\(unknown\)"
+    ) as shallow_exc:
+        load_configs([shallow_path], warn_legacy_options=False)
+    assert "options.git" not in str(shallow_exc.value)
