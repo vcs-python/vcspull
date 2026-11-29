@@ -41,6 +41,17 @@ from .util import get_config_dir
 log = logging.getLogger(__name__)
 
 
+def _resolve_cwd(cwd: pathlib.Path | Callable[[], pathlib.Path]) -> pathlib.Path:
+    """Resolve a deferred working directory once."""
+    if callable(cwd):
+        path = cwd()
+        if not isinstance(path, pathlib.Path):
+            msg = "The working directory callback must return a Path"
+            raise TypeError(msg)
+        return path
+    return cwd
+
+
 def expand_dir(
     dir_: pathlib.Path,
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
@@ -61,8 +72,7 @@ def expand_dir(
         Absolute directory path
     """
     dir_ = pathlib.Path(os.path.expandvars(str(dir_))).expanduser()
-    if callable(cwd):
-        cwd = cwd()
+    cwd = _resolve_cwd(cwd)
 
     if not dir_.is_absolute():
         dir_ = pathlib.Path(os.path.normpath(cwd / dir_))
@@ -104,8 +114,7 @@ def normalize_config_file_path(
     PosixPath('.../configs/vcspull.yaml')
     """
     path = pathlib.Path(os.path.expandvars(str(path))).expanduser()
-    if callable(cwd):
-        cwd = cwd()
+    cwd = _resolve_cwd(cwd)
 
     if not path.is_absolute():
         path = pathlib.Path(os.path.normpath(cwd / path))
@@ -255,8 +264,7 @@ def extract_repos(
     list : List of normalized repository information
     """
     configs: list[ConfigDict] = []
-    if callable(cwd):
-        cwd = cwd()
+    cwd = _resolve_cwd(cwd)
 
     for directory, repos in config.items():
         assert isinstance(repos, dict)
@@ -518,8 +526,7 @@ def load_configs(
     """
     merged: dict[pathlib.Path, ConfigDict] = {}
     origins: dict[pathlib.Path, pathlib.Path] = {}
-    if callable(cwd):
-        cwd = cwd()
+    cwd = _resolve_cwd(cwd)
 
     for file in files:
         if isinstance(file, str):
