@@ -990,6 +990,7 @@ def test_ancestor_project_symlink_stays_gated_from_subdirectory(
 ) -> None:
     """``fmt --all --write`` from ``evil/subdir`` still gates ``evil/.vcspull.yaml``."""
     from vcspull.cli.fmt import format_config_file
+    from vcspull.cli.migrate import migrate_config_file
 
     home = tmp_path / "home"
     evil = home / "work" / "evil"
@@ -1016,3 +1017,12 @@ def test_ancestor_project_symlink_stays_gated_from_subdirectory(
     with pytest.raises(exc.VCSPullError, match="vcspull trust"):
         format_config_file(None, write=True, format_all=True)
     assert victim.read_text(encoding="utf-8") == before
+
+    # MultipleConfigError is handled cleanly in both fmt --all and migrate --all.
+    write_config(home / ".vcspull.yaml", "{}\n")
+    write_config(home / ".vcspull.json", "{}\n")
+    assert str(exc.MultipleConfigError()) != ""
+    assert format_config_file(None, write=False, format_all=True) == 1
+    assert migrate_config_file(None, write=False, migrate_all=True) == 1
+    error_msgs = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Multiple home config files found" in error_msgs

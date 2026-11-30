@@ -53,8 +53,12 @@ does nothing from a subdirectory.
 The walk stops at `$HOME` or the filesystem root, whichever comes first. A
 `.vcspull.yaml` sitting in `/home` or `/` is far likelier to be an accident
 than an intent, and the system scope already covers the machine-wide case.
-Override the stop set with `VCSPULL_CEILING_PATHS`, a `:`-separated list of
-directories.
+Symlinked user configs (such as `~/.vcspull.yaml` pointing to
+`~/.dot-config/.vcspull.yaml`, or `~/.config/vcspull` pointing into a dotfiles
+repository) are deduplicated by target path, so running `vcspull` inside your
+dotfiles checkout keeps them in the `user` scope without re-gating them as
+project configs. Override the stop set with `VCSPULL_CEILING_PATHS`, a
+`:`-separated list of directories.
 
 To ignore the project scope entirely for one command:
 
@@ -118,9 +122,13 @@ A config that escapes its own directory asks once:
 ```
 
 Answering `always` records the project *directory*, not the file, so adding a
-second config to a project you already trust does not ask again. The record
-lives in `$XDG_STATE_HOME/vcspull/trusted` (`~/.local/state/vcspull/trusted`
-when `XDG_STATE_HOME` is unset).
+second config to a project you already trust does not ask again. When a project
+config declares more than ten escaping destinations, vcspull groups bulk trees
+by external root (surfacing dotfiles and system paths first) and offers
+`[y/N/always/?]` so `?` expands workspace directories and leaf paths on demand
+(`??` jumps directly to leaf paths). The record lives in
+`$XDG_STATE_HOME/vcspull/trusted` (`~/.local/state/vcspull/trusted` when
+`XDG_STATE_HOME` is unset).
 
 Without a terminal there is no prompt — vcspull fails with the whole remedy in
 one line, because a sync in CI must never block on a question nobody can see:
