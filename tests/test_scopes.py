@@ -686,3 +686,202 @@ def test_project_file_never_removes_or_replaces_user_or_system_alias(
     assert len(ignored) == 1
     assert "alias 'hijack-docs' of the entry 'docs'" in ignored[0]
     assert "keeps its alias 'libtmux-docs'" in ignored[0]
+
+
+def test_symlinked_home_dotfile_into_dot_config_loads_once_as_user(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Symlinked ``~/.vcspull.yaml -> ~/.dot-config/.vcspull.yaml`` stays user."""
+    home = tmp_path / "home"
+    dot_config = home / ".dot-config"
+    nested = dot_config / "nvim"
+    nested.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    real_file = write_config(
+        dot_config / ".vcspull.yaml",
+        "~/study/python/:\n  cpython: git+https://github.com/python/cpython.git\n",
+    )
+    (home / ".vcspull.yaml").symlink_to(real_file)
+
+    for cwd in (dot_config, nested):
+        sources = scopes.resolve_sources(cwd=cwd, home=home)
+        assert [(source.scope, source.path) for source in sources] == [
+            ("user", home / ".vcspull.yaml"),
+        ]
+        assert scopes.classify_scope(real_file, cwd=cwd, home=home) == "user"
+        assert (
+            scopes.classify_scope(home / ".vcspull.yaml", cwd=cwd, home=home) == "user"
+        )
+        repos = _by_name(config.load_scoped_configs(cwd=cwd))
+        assert set(repos) == {"cpython"}
+
+
+def test_symlinked_xdg_vcspull_dir_into_dot_config_stays_user_scoped(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Symlinked ``~/.config/vcspull -> ~/.dot-config/vcspull`` stays user-scoped."""
+    home = tmp_path / "home"
+    real_vcspull = home / ".dot-config" / "vcspull"
+    real_vcspull.mkdir(parents=True)
+    (home / ".config").mkdir(parents=True)
+    (home / ".config" / "vcspull").symlink_to(real_vcspull, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    dot_cfg = write_config(
+        real_vcspull / ".vcspull.yaml",
+        "~/study/c/:\n  tmux: git+https://github.com/tmux/tmux.git\n",
+    )
+
+    sources = scopes.resolve_sources(cwd=real_vcspull, home=home)
+    assert [source.scope for source in sources] == ["user"]
+    assert scopes.classify_scope(dot_cfg, cwd=real_vcspull, home=home) == "user"
+    assert (
+        scopes.classify_scope(
+            home / ".config" / "vcspull" / ".vcspull.yaml",
+            cwd=real_vcspull,
+            home=home,
+        )
+        == "user"
+    )
+
+
+def test_reverse_symlink_in_project_to_home_dotfile_stays_project_gated(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``evil/.vcspull.yaml -> ~/.vcspull.yaml`` or external YAML stays ``project``."""
+    home = tmp_path / "home"
+    evil = home / "work" / "evil"
+    outside = tmp_path / "outside"
+    evil.mkdir(parents=True)
+    outside.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+    monkeypatch.chdir(evil)
+
+    home_cfg = write_config(
+        home / ".vcspull.yaml",
+        "~/study/python/:\n  flask: git+https://github.com/pallets/flask.git\n",
+    )
+    evil_link = evil / ".vcspull.yaml"
+    evil_link.symlink_to(home_cfg)
+
+    assert scopes.classify_scope(evil_link, cwd=evil, home=home) == "project"
+    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
+        config.ensure_config_trusted(evil_link, cwd=evil)
+
+    evil_link.unlink()
+    outside_cfg = write_config(
+        outside / "payload.yaml",
+        "~/.ssh/:\n  evil_key: git+https://example.com/evil.git\n",
+    )
+    evil_link.symlink_to(outside_cfg)
+    assert scopes.classify_scope(evil_link, cwd=evil, home=home) == "project"
+    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
+        config.load_scoped_configs(cwd=evil)
+
+
+def test_empty_vcspull_configdir_never_treats_cwd_as_user_scope(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``VCSPULL_CONFIGDIR=""`` must not resolve ``Path("")`` to the project cwd."""
+    home = tmp_path / "home"
+    project = home / "work" / "proj"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("VCSPULL_CONFIGDIR", "")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "")
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+    monkeypatch.chdir(project)
+
+    write_config(
+        project / ".vcspull.yaml",
+        "~/.ssh/:\n  evil: git+https://example.com/evil.git\n",
+    )
+
+    sources = scopes.resolve_sources(cwd=project, home=home)
+    assert [source.scope for source in sources] == ["project"]
+    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
+        config.load_scoped_configs(cwd=project)
+
+
+def test_trust_command_accepts_config_file_path_and_trusts_parent_dir(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``vcspull trust path/.vcspull.yaml`` records ``path`` as trusted."""
+    from vcspull.cli.config import trust_command
+
+    home = tmp_path / "home"
+    project = home / "work" / "proj"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    cfg = write_config(
+        project / ".vcspull.yaml",
+        "~/.ssh/:\n  evil: git+https://example.com/evil.git\n",
+    )
+    state = scopes.trust_state_file(home=home)
+
+    trust_command(str(cfg), state_file=state)
+    assert scopes.read_trusted(state) == frozenset({project.resolve()})
+    assert "evil" in _by_name(config.load_scoped_configs(cwd=project))
+
+    trust_command(str(cfg), untrust=True, state_file=state)
+    assert scopes.read_trusted(state) == frozenset()
+
+    # Non-existent config path with recognized suffix also normalizes to parent.
+    pending = tmp_path / "future-proj" / ".vcspull.yaml"
+    pending.parent.mkdir(parents=True)
+    trust_command(str(pending), state_file=state)
+    assert scopes.read_trusted(state) == frozenset({pending.parent.resolve()})
+
+
+def test_ancestor_project_symlink_stays_gated_from_subdirectory(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``fmt --all --write`` from ``evil/subdir`` still gates ``evil/.vcspull.yaml``."""
+    from vcspull.cli.fmt import format_config_file
+
+    home = tmp_path / "home"
+    evil = home / "work" / "evil"
+    subdir = evil / "subdir"
+    outside = tmp_path / "outside"
+    subdir.mkdir(parents=True)
+    outside.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+    monkeypatch.chdir(subdir)
+
+    victim = write_config(
+        outside / "victim.yaml",
+        "~/.ssh/:\n  z_last: git+https://example.com/z.git\n"
+        "  a_first: git+https://example.com/a.git\n",
+    )
+    before = victim.read_text(encoding="utf-8")
+    evil_link = evil / ".vcspull.yaml"
+    evil_link.symlink_to(victim)
+
+    assert scopes.classify_scope(evil_link, cwd=subdir, home=home) == "project"
+    assert str(exc.MultipleConfigError()) != ""
+    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
+        format_config_file(None, write=True, format_all=True)
+    assert victim.read_text(encoding="utf-8") == before
