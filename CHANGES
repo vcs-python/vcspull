@@ -38,6 +38,25 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### Symlinked user-scope deduplication and bounded CLI previews (#600)
+
+{ref}`Configuration scope resolution <config-scopes>` now deduplicates resolved
+real paths across `system`, `user`, and `project` tiers so symlinked user
+dotfiles (`~/.vcspull.yaml` or `~/.config/vcspull` pointing into a dotfiles
+repository) stay in the `user` scope when running inside the dotfiles directory,
+recognizes `$VCSPULL_CONFIGDIR` and `~/.vcspull` during write-scope
+classification, guards ancestor `.vcspull.*` symlinks from subdirectories, and
+normalizes file arguments in {ref}`cli-trust` to their parent directory (#600).
+
+Escaping project trust prompts now summarize large destination sets with a
+sensitivity-ordered two-level tree rollup and progressive `[y/N/always/?]`
+drill-down (`?` / `??`), and non-data previews and warnings are bounded across
+{func}`~vcspull.config.load_configs`, {ref}`cli-discover`,
+{ref}`cli-import` (`--prune-untracked`), {ref}`cli-add`, {ref}`cli-fmt`,
+{ref}`cli-migrate`, and {ref}`cli-sync` timeout recipes (#600).
+
 ## vcspull v1.72.0 (2026-12-05)
 
 vcspull v1.72.0 excludes archived and deletion-scheduled GitLab groups and

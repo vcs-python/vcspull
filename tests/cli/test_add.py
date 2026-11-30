@@ -3113,3 +3113,72 @@ def test_plain_add_without_alias_skips_alias_checks(
     assert written["~/study/"]["libtmux-docs"] == {
         "repo": "git+https://github.com/example/other.git"
     }
+
+
+def test_handle_add_command_bounds_large_workspace_menu_and_expands_on_question(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """--yes skips the menu; interactive >10 roots caps at 10 and '?' expands all."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    config_file = tmp_path / ".vcspull.json"
+    many_roots = {
+        f"~/ws-{idx:02d}/": {f"r{idx}": f"git+https://example.com/r{idx}.git"}
+        for idx in range(1, 15)
+    }
+    write_config(config_file, json.dumps(many_roots, indent=2))
+
+    # --yes on default ~/.vcspull.json discovers JSON home config and skips menu.
+    yes_args = argparse.Namespace(
+        repo_path="https://github.com/pallets/flask.git",
+        url=None,
+        override_name=None,
+        config=None,
+        workspace_root_path=None,
+        dry_run=False,
+        assume_yes=True,
+        merge_duplicates=True,
+    )
+    handle_add_command(yes_args)
+    yes_messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "workspace roots in" not in yes_messages
+    saved = json.loads(config_file.read_text(encoding="utf-8"))
+    assert "flask" in saved["~/ws-01/"]
+
+    caplog.clear()
+    prompts: list[str] = []
+    responses = iter(["?", "14"])
+
+    def _fake_input(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(responses)
+
+    # Mock builtins.input to drive the '?' workspace expansion then choose slot 14.
+    monkeypatch.setattr("builtins.input", _fake_input)
+    interactive_args = argparse.Namespace(
+        repo_path="https://github.com/pallets/click.git",
+        url=None,
+        override_name=None,
+        config=None,
+        workspace_root_path=None,
+        dry_run=False,
+        assume_yes=False,
+        merge_duplicates=True,
+    )
+    handle_add_command(interactive_args)
+    plain = re.sub(
+        r"\x1b\[[0-9;]*m",
+        "",
+        "\n".join(record.getMessage() for record in caplog.records),
+    )
+    assert "and 4 more workspace roots (enter '?' to list all)" in plain
+    assert plain.count("1) ~/ws-01/") == 1
+    assert "14) ~/ws-14/" in plain
+    assert "[y/N/1-14/?]" in prompts[0]
+    assert "[y/N/1-14]" in prompts[1]
+    saved_after = json.loads(config_file.read_text(encoding="utf-8"))
+    assert "click" in saved_after["~/ws-14/"]

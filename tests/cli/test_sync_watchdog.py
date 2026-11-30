@@ -1515,3 +1515,37 @@ def test_parallel_worktree_failure_and_interrupt(
     with pytest.raises(SystemExit) as excinfo:
         _run_sync_all(include_worktrees=True, jobs=2)
     assert excinfo.value.code == 130
+
+
+def test_rerun_recipe_bounds_large_timeout_batches(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Rerun recipe caps timed-out rows at 10 and workspace/probe commands at 5."""
+    formatter = OutputFormatter(OutputMode.HUMAN)
+    colors = Colors(ColorMode.NEVER)
+
+    timed_out = [
+        _TimedOutRepo(
+            name=f"repo-{idx:02d}",
+            path=str(tmp_path / f"ws-{idx % 7}" / f"repo-{idx:02d}"),
+            workspace_root=str(tmp_path / f"ws-{idx % 7}"),
+            duration=10.5,
+        )
+        for idx in range(14)
+    ]
+
+    _emit_rerun_recipe(
+        formatter,
+        colors,
+        timed_out_repos=timed_out,
+        timeout=10,
+    )
+    formatter.finalize()
+
+    out = capsys.readouterr().out
+    assert "… and 4 more repositories" in out
+    assert "# … and 2 more workspaces; or rerun all:" in out
+    assert "vcspull sync --all --timeout 120" in out
+    assert "vcspull sync --all --timeout 120 -vv" in out
+    assert "# … and 9 more repositories" in out
