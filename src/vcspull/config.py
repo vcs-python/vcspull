@@ -839,18 +839,19 @@ def ensure_config_trusted(
     True
     """
     cwd = cwd or pathlib.Path.cwd()
-    if explicit or not config_path.is_file():
+    anchor = config_path if config_path.is_absolute() else cwd / config_path
+    if explicit or not anchor.is_file():
         return True
 
     scope = scopes.classify_scope(
-        config_path,
+        anchor,
         cwd=cwd,
         home=pathlib.Path.home(),
     )
     if scope != "project":
         return True
 
-    source = scopes.ConfigSource("project", config_path, config_path.parent)
+    source = scopes.ConfigSource("project", anchor, anchor.parent)
     escaping = source_escapes(source, cwd=cwd)
     if not escaping:
         return True

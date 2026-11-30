@@ -25,7 +25,7 @@ import os
 import pathlib
 import typing as t
 
-from ..util import get_config_dir
+from ..util import expand_home, get_config_dir, resolve_home, user_config_dirs
 
 if t.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -41,6 +41,10 @@ SYSTEM_CONFIG_DIR: t.Final = pathlib.Path("/etc/vcspull")
 
 PROJECT_CONFIG_STEM: t.Final = ".vcspull"
 """Basename of a project configuration, before its suffix."""
+
+_PROJECT_FILENAMES: t.Final = frozenset(
+    f"{PROJECT_CONFIG_STEM}{suffix}" for suffix in CONFIG_SUFFIXES
+)
 
 _TRUTHY: t.Final = frozenset({"1", "true", "yes", "on"})
 
@@ -274,7 +278,9 @@ def resolve_sources(
     Returns
     -------
     tuple of ConfigSource
-        Existing files only, ordered weakest to strongest.
+        Existing files only, ordered weakest to strongest, deduplicated by
+        resolved target path so symlinked user dotfiles are never re-added as
+        project configurations.
 
     Raises
     ------
@@ -300,33 +306,38 @@ def resolve_sources(
     """
     from ..config import find_home_config_files
 
-    home = (home or pathlib.Path.home()).expanduser()
+    resolved_home = resolve_home(home, environ)
     sources: list[ConfigSource] = []
+    seen: set[pathlib.Path] = set()
 
-    sources.extend(
-        ConfigSource("system", path, SYSTEM_CONFIG_DIR)
-        for path in _config_files_in(SYSTEM_CONFIG_DIR)
-    )
+    def _append_source(
+        scope: ConfigScope,
+        path: pathlib.Path,
+        trust_root: pathlib.Path,
+    ) -> None:
+        real_path = _real(path)
+        if real_path in seen:
+            return
+        seen.add(real_path)
+        sources.append(ConfigSource(scope, path, trust_root))
 
-    user_dir = get_config_dir()
-    sources.extend(
-        ConfigSource("user", path, user_dir) for path in _config_files_in(user_dir)
-    )
+    for path in _config_files_in(SYSTEM_CONFIG_DIR):
+        _append_source("system", path, SYSTEM_CONFIG_DIR)
+
+    user_dir = get_config_dir(home=resolved_home, environ=environ)
+    for path in _config_files_in(user_dir):
+        _append_source("user", path, user_dir)
 
     # Delegated rather than reimplemented so that owning two home dotfiles
     # still raises MultipleConfigError, as it did before scopes existed.
-    sources.extend(
-        ConfigSource("user", path, path.parent)
-        for path in find_home_config_files(home=home)
-    )
+    for path in find_home_config_files(home=resolved_home):
+        _append_source("user", path, path.parent)
 
     if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
-        ceilings = ceiling_paths(environ, home=home)
+        ceilings = ceiling_paths(environ, home=resolved_home)
         for directory in project_dirs(cwd, ceilings=ceilings):
-            sources.extend(
-                ConfigSource("project", path, directory)
-                for path in _project_files_in(directory)
-            )
+            for path in _project_files_in(directory):
+                _append_source("project", path, directory)
 
     return tuple(sources)
 
@@ -342,8 +353,8 @@ def classify_scope(
 
     Unlike :func:`resolve_sources`, this answers the question for a path the
     caller already holds — a ``--file`` argument, or the file a write command
-    is about to touch. A path that is neither user, system, nor inside the
-    working directory is ``external``.
+    is about to touch. A path that is neither user, system, nor inside an
+    active project directory is ``external``.
 
     Parameters
     ----------
@@ -375,36 +386,63 @@ def classify_scope(
     ... )
     'external'
     """
-    resolved = _real(config_path)
-    home = _real(home)
-    cwd = _real(cwd)
+    real_home = _real(home)
+    expanded = expand_home(config_path, real_home)
+    if not expanded.is_absolute():
+        expanded = cwd / expanded
 
-    if resolved.parent == home and resolved.name in {
-        f"{PROJECT_CONFIG_STEM}{suffix}" for suffix in CONFIG_SUFFIXES
-    }:
+    entry_dir = _real(expanded.parent)
+    entry_path = entry_dir / expanded.name
+    resolved = _real(expanded)
+
+    if entry_dir == real_home and expanded.name in _PROJECT_FILENAMES:
         return "user"
 
-    xdg_config_home = _real(
-        pathlib.Path(environ.get("XDG_CONFIG_HOME", home / ".config")),
-    )
-    if _is_within(resolved, xdg_config_home / "vcspull"):
-        return "user"
+    for user_base in user_config_dirs(home=real_home, environ=environ):
+        if _is_within(entry_dir, _real(user_base)):
+            return "user"
 
-    xdg_config_dirs = environ.get("XDG_CONFIG_DIRS")
+    xdg_config_dirs = environ.get("XDG_CONFIG_DIRS", "").strip()
     system_bases = [SYSTEM_CONFIG_DIR]
     if xdg_config_dirs:
         system_bases.extend(
-            pathlib.Path(entry) / "vcspull"
+            expand_home(pathlib.Path(entry.strip()), real_home) / "vcspull"
             for entry in xdg_config_dirs.split(os.pathsep)
-            if entry
+            if entry.strip()
         )
     else:
         system_bases.append(pathlib.Path("/etc/xdg/vcspull"))
     for base in system_bases:
-        if _is_within(resolved, _real(base)):
+        if _is_within(entry_dir, _real(base)):
             return "system"
 
-    return "project" if _is_within(resolved, cwd) else "external"
+    if entry_path == resolved:
+        for name in _PROJECT_FILENAMES:
+            candidate = real_home / name
+            if candidate.is_file() and _real(candidate) == resolved:
+                return "user"
+        active_user_dir = get_config_dir(home=real_home, environ=environ)
+        for candidate in _config_files_in(active_user_dir):
+            if _real(candidate) == resolved:
+                return "user"
+        for base in system_bases:
+            for candidate in _config_files_in(base):
+                if _real(candidate) == resolved:
+                    return "system"
+
+    real_cwd = _real(cwd)
+    ceilings = ceiling_paths(environ, home=real_home)
+    active_project_dirs = {
+        _real(directory) for directory in project_dirs(cwd, ceilings=ceilings)
+    }
+    is_ancestor_project_config = (
+        expanded.name in _PROJECT_FILENAMES and entry_dir in active_project_dirs
+    )
+    return (
+        "project"
+        if is_ancestor_project_config or _is_within(entry_dir, real_cwd)
+        else "external"
+    )
 
 
 def _is_within(path: pathlib.Path, directory: pathlib.Path) -> bool:
@@ -562,12 +600,12 @@ def trust_state_file(
     >>> trust_state_file(home=pathlib.Path("/home/u"), environ={})
     PosixPath('/home/u/.local/state/vcspull/trusted')
     """
-    home = (home or pathlib.Path.home()).expanduser()
-    state_home = environ.get("XDG_STATE_HOME")
+    resolved_home = resolve_home(home, environ)
+    state_home = environ.get("XDG_STATE_HOME", "").strip()
     base = (
-        pathlib.Path(state_home).expanduser()
+        expand_home(pathlib.Path(state_home), resolved_home)
         if state_home
-        else home / ".local" / "state"
+        else resolved_home / ".local" / "state"
     )
     return base / "vcspull" / "trusted"
 
