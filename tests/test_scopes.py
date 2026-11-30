@@ -852,9 +852,255 @@ def test_trust_command_accepts_config_file_path_and_trusts_parent_dir(
     assert scopes.read_trusted(state) == frozenset({pending.parent.resolve()})
 
 
+def _write_1665_escaping_manifest(project: pathlib.Path) -> pathlib.Path:
+    """Write a 1,665-repo manifest across 68 dirs with a ``~/.ssh`` needle."""
+    lines: list[str] = []
+    # 66 directories under ~/study/*: 64 * 25 + 2 * 26 = 1,652 repos
+    for idx in range(66):
+        count = 26 if idx < 2 else 25
+        lines.append(f"~/study/lang_{idx:02d}/:")
+        lines.extend(
+            f"  study_{idx:02d}_{repo_idx:02d}: "
+            f"git+https://example.com/s_{idx:02d}_{repo_idx:02d}.git"
+            for repo_idx in range(count)
+        )
+    # Place the ~/.ssh needle in the middle of 1,665 entries so naive head
+    # truncation would bury it.
+    lines.append("~/.ssh/:")
+    lines.append("  evil_authorized_keys: git+https://example.com/evil.git")
+    # 2 directories under ~/work/*: 6 + 6 = 12 repos (total = 1652 + 1 + 12 = 1665)
+    for idx in range(2):
+        lines.append(f"~/work/team_{idx:02d}/:")
+        lines.extend(
+            f"  work_{idx:02d}_{repo_idx:02d}: "
+            f"git+https://example.com/w_{idx:02d}_{repo_idx:02d}.git"
+            for repo_idx in range(6)
+        )
+    return write_config(project / ".vcspull.yaml", "\n".join(lines) + "\n")
+
+
+def test_adaptive_tree_rollup_1665_repos_surfaces_ssh_needle_non_tty(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-TTY error summarizes 1,665 repos in one line with ``~/.ssh`` first."""
+    home = tmp_path / "home"
+    project = home / "proj"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    _write_1665_escaping_manifest(project)
+
+    with pytest.raises(exc.VCSPullError) as excinfo:
+        config.load_scoped_configs(cwd=project)
+
+    message = str(excinfo.value)
+    assert "\n" not in message
+    expected_summary = (
+        "~/.ssh/evil_authorized_keys, "
+        "~/work/* (12 repositories across 2 directories), "
+        "~/study/* (1652 repositories across 66 directories)"
+    )
+    assert f"({expected_summary})" in message
+
+
+def test_adaptive_tree_rollup_1665_repos_progressive_drill_down_tty(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """TTY Level 2 -> ``?`` -> Level 1 -> ``?`` -> Level 0 drills down cleanly."""
+    home = tmp_path / "home"
+    project = home / "proj"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    _write_1665_escaping_manifest(project)
+
+    prompts: list[str] = []
+    answers = iter(["?", "?", "n"])
+
+    def _fake_input(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return next(answers)
+
+    # Mock sys.stdin as a TTY and builtins.input to exercise '?' -> '?' -> 'n'.
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    monkeypatch.setattr("builtins.input", _fake_input)
+
+    repos = config.load_scoped_configs(cwd=project)
+    assert repos == []
+
+    err_lines = capsys.readouterr().err.splitlines()
+    # Level 2 summary puts the singleton needle on the very first indented line!
+    assert err_lines[1] == "    ~/.ssh/evil_authorized_keys"
+    assert err_lines[2] == "    ~/work/* (12 repositories across 2 directories)"
+    assert err_lines[3] == "    ~/study/* (1652 repositories across 66 directories)"
+    assert err_lines[4] == "    (enter '?' to list 69 workspace directories)"
+
+    # Level 1 expansion shows all 69 workspace directories + leaf expansion hint.
+    assert "    ~/work/team_00/* (6 repositories)" in err_lines
+    assert "    ~/study/lang_00/* (26 repositories)" in err_lines
+    assert "    (enter '?' to list all 1665 paths)" in err_lines
+
+    # Level 0 expansion shows leaf paths and drops '?' from the final prompt.
+    assert "    ~/study/lang_65/study_65_24" in err_lines
+    assert prompts == [
+        "  Trust this config? [y/N/always/?] ",
+        "  Trust this config? [y/N/always/?] ",
+        "  Trust this config? [y/N/always] ",
+    ]
+
+
+def test_adaptive_tree_rollup_level_1_and_eof_handling(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Level 1 (<=10 dirs) expands straight to Level 0; EOF declines."""
+    home = tmp_path / "home"
+    project = home / "proj"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    lines = [
+        "~/study/python/:",
+        *(
+            f"  py_{idx:02d}: git+https://example.com/py_{idx:02d}.git"
+            for idx in range(12)
+        ),
+        "/etc/cron.d/:",
+        "  backdoor: git+https://example.com/backdoor.git",
+    ]
+    write_config(project / ".vcspull.yaml", "\n".join(lines) + "\n")
+
+    prompts: list[str] = []
+    steps = iter(["?"])
+
+    def _input_then_eof(prompt: str = "") -> str:
+        prompts.append(prompt)
+        try:
+            return next(steps)
+        except StopIteration:
+            raise EOFError from None
+
+    # Mock sys.stdin as a TTY and builtins.input to raise EOFError after '?'.
+    monkeypatch.setattr(sys, "stdin", _Tty())
+    monkeypatch.setattr("builtins.input", _input_then_eof)
+
+    assert config.load_scoped_configs(cwd=project) == []
+    err_lines = capsys.readouterr().err.splitlines()
+    assert err_lines[1] == "    /etc/cron.d/backdoor"
+    assert err_lines[2] == "    ~/study/python/* (12 repositories)"
+    assert err_lines[3] == "    (enter '?' to list all 13 paths)"
+    assert "    ~/study/python/py_11" in err_lines
+    assert prompts == [
+        "  Trust this config? [y/N/always/?] ",
+        "  Trust this config? [y/N/always] ",
+    ]
+
+
+def test_adaptive_tree_rollup_caps_excess_buckets(tmp_path: pathlib.Path) -> None:
+    """Excess buckets report both omitted root count and omitted repo count."""
+    from vcspull._internal.preview import build_adaptive_tree_rollup
+
+    home = tmp_path / "home"
+    paths = [
+        pathlib.Path(f"{home}/root_{idx:02d}/sub/repo_{r}")
+        for idx in range(12)
+        for r in range(2)
+    ]
+    rollup = build_adaptive_tree_rollup(paths, home=home)
+    assert rollup.initial_tty_level == 2
+    tty_lines = rollup.tty_lines(2)
+    assert len(tty_lines) == 11
+    assert tty_lines[-1] == "… and 2 more roots (4 repositories)"
+    non_tty = rollup.non_tty_summary()
+    assert non_tty.endswith("(+7 more roots, 14 repositories)")
+
+
+def test_adaptive_tree_rollup_resists_decoy_saturation_and_symlinked_home(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Sensitive dot-paths stay #1 under /tmp + ~/safe decoys and symlinked $HOME."""
+    from vcspull._internal.preview import build_adaptive_tree_rollup
+
+    real_home = tmp_path / "real" / "u"
+    real_home.mkdir(parents=True)
+    link_home = tmp_path / "u"
+    link_home.symlink_to(real_home, target_is_directory=True)
+
+    paths = [
+        *(pathlib.Path(f"/tmp/safe_{idx:02d}/repo") for idx in range(10)),
+        *(real_home / f"safe_{idx:02d}" / "repo" for idx in range(10)),
+        *(pathlib.Path(f"/home/bob/study/lang_{idx:02d}/repo") for idx in range(5)),
+        real_home / ".ssh" / "key_a",
+        real_home / ".ssh" / "key_b",
+        pathlib.Path("/home/bob/.ssh/authorized_keys"),
+    ]
+    rollup = build_adaptive_tree_rollup(paths, home=link_home)
+    top_lines = rollup.tty_lines(2)
+    assert top_lines[0] == "/home/bob/.ssh/authorized_keys"
+    assert top_lines[1] == "~/.ssh/* (2 repositories)"
+    assert rollup.non_tty_summary().startswith(
+        "/home/bob/.ssh/authorized_keys, ~/.ssh/* (2 repositories)",
+    )
+
+
+def test_adaptive_tree_rollup_root_and_direct_home_monotonicity(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Direct ``~/x`` and ``/x`` entries stay monotonic and never render ``//*``."""
+    import io
+
+    from vcspull._internal.preview import (
+        build_adaptive_tree_rollup,
+        prompt_escaping_trust,
+    )
+
+    home = tmp_path / "home"
+    paths = [
+        pathlib.Path("/evil_a"),
+        pathlib.Path("/evil_b"),
+        *(home / f"drop_{idx:02d}" for idx in range(12)),
+        *(home / "study" / f"d_{idx:02d}" / "repo" for idx in range(12)),
+    ]
+    rollup = build_adaptive_tree_rollup(paths, home=home)
+    assert rollup.bucket_count <= rollup.parent_dir_count <= rollup.total_paths
+    for level in (0, 1, 2):
+        assert all("//*" not in line for line in rollup.tty_lines(level))
+
+    # Verify '??' fast-jumps straight from Level 2 to Level 0 and >80c header wraps.
+    out = io.StringIO()
+    answers = iter(["??", "n"])
+    long_cfg = "~/work/deeply/nested/organization/untrusted-repository/.vcspull.yaml"
+    result = prompt_escaping_trust(
+        long_cfg,
+        rollup,
+        stream=out,
+        prompt_fn=lambda _p: next(answers),
+    )
+    assert result == "n"
+    rendered_lines = out.getvalue().splitlines()
+    assert rendered_lines[0] == f"! {long_cfg}"
+    assert rendered_lines[1].startswith("  would check ")
+    assert all(len(line) <= 80 for line in rendered_lines[:2])
+    assert "    ~/study/d_11/repo" in rendered_lines
+
+
 def test_ancestor_project_symlink_stays_gated_from_subdirectory(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """``fmt --all --write`` from ``evil/subdir`` still gates ``evil/.vcspull.yaml``."""
     from vcspull.cli.fmt import format_config_file
@@ -881,7 +1127,6 @@ def test_ancestor_project_symlink_stays_gated_from_subdirectory(
     evil_link.symlink_to(victim)
 
     assert scopes.classify_scope(evil_link, cwd=subdir, home=home) == "project"
-    assert str(exc.MultipleConfigError()) != ""
     with pytest.raises(exc.VCSPullError, match="vcspull trust"):
         format_config_file(None, write=True, format_all=True)
     assert victim.read_text(encoding="utf-8") == before
