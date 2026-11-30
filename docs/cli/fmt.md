@@ -11,6 +11,12 @@ single section so repositories are never dropped. Prefer to review duplicates
 without rewriting them? Pass `--no-merge` to leave the original sections in
 place while still showing a warning.
 
+```{image} ../_static/demos/asciinema/vcspull-fmt.gif
+:alt: vcspull fmt previewing a normalized configuration
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}
@@ -71,6 +77,12 @@ Without `--style`, `vcspull fmt` normalizes entries to `{repo: ...}` mappings.
 Reach for `--style` when you want to convert repository entries between
 {class}`~vcspull.types.ConfigStyle` forms (`concise`, `standard`, and
 `verbose`). Pinned entries stay untouched in every style.
+
+```{image} ../_static/demos/asciinema/vcspull-fmt-style.gif
+:alt: vcspull fmt collapsing plain entries with --style concise
+:width: 100%
+:loading: lazy
+```
 
 Collapse plain entries to bare URL strings:
 
