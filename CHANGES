@@ -52,7 +52,9 @@ normalizes file arguments in {ref}`cli-trust` to their parent directory (#600).
 
 Escaping project trust prompts now summarize large destination sets with a
 sensitivity-ordered two-level tree rollup and progressive `[y/N/always/?]`
-drill-down (`?` / `??`), and non-data previews and warnings are bounded across
+drill-down (`?` / `??`), write the prompt text to `stderr` (requiring both
+`stdin` and `stderr` to be terminals so `--json` and `--ndjson` output on
+`stdout` stays uncontaminated), and bound non-data previews and warnings across
 {func}`~vcspull.config.load_configs`, {ref}`cli-discover`,
 {ref}`cli-import` (`--prune-untracked`), {ref}`cli-add`, {ref}`cli-fmt`,
 {ref}`cli-migrate`, and {ref}`cli-sync` timeout recipes (#600).

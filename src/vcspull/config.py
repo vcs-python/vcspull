@@ -2326,7 +2326,7 @@ def _authorize_config(
 
     rollup = preview.build_adaptive_tree_rollup(escaping)
 
-    if not sys.stdin.isatty():
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
         listed = rollup.non_tty_summary()
         msg = (
             f"{config} would check repositories out outside its directory "

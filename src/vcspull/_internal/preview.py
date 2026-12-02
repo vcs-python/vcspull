@@ -641,12 +641,16 @@ def prompt_escaping_trust(
     rollup: AdaptiveTreeRollup,
     *,
     stream: t.TextIO | None = None,
-    prompt_fn: collections.abc.Callable[[str], str] | None = None,
+    prompt_fn: collections.abc.Callable[[], str] | None = None,
 ) -> str:
     """Render *rollup* to *stream* and run the progressive ``[y/N/always/?]`` prompt.
 
-    Entering ``?`` drills down one level (roots -> directories -> leaves);
-    entering ``??`` jumps straight to leaf paths. ``EOFError`` returns ``""``.
+    Both the rollup banner and the prompt text are written to *stream*
+    (:data:`sys.stderr` by default) so machine-readable ``--json`` and
+    ``--ndjson`` output on :data:`sys.stdout` stays uncontaminated. Entering
+    ``?`` drills down one level (roots -> directories -> leaves); entering
+    ``??`` jumps straight to leaf paths. ``EOFError`` emits a newline to
+    *stream* and returns ``""``.
 
     Parameters
     ----------
@@ -655,11 +659,13 @@ def prompt_escaping_trust(
     rollup : AdaptiveTreeRollup
         Precomputed destination summary for the escaping paths.
     stream : TextIO, optional
-        Output stream for the warning banner. Defaults to :data:`sys.stderr` at
-        call time.
-    prompt_fn : Callable[[str], str], optional
-        Prompt reader. Defaults to :func:`input` at call time so test
-        ``monkeypatch.setattr("builtins.input", ...)`` hooks remain effective.
+        Output stream for the warning banner and prompt text. Defaults to
+        :data:`sys.stderr` at call time.
+    prompt_fn : Callable[[], str], optional
+        Line reader invoked after flushing the prompt text to *stream*.
+        Defaults to zero-argument :func:`input` at call time so test
+        ``monkeypatch.setattr("builtins.input", ...)`` hooks remain effective
+        without writing prompt text to :data:`sys.stdout`.
 
     Returns
     -------
@@ -678,10 +684,12 @@ def prompt_escaping_trust(
     ...     "~/proj/.vcspull.yaml",
     ...     rollup,
     ...     stream=out,
-    ...     prompt_fn=lambda _prompt: "n",
+    ...     prompt_fn=lambda: "n",
     ... )
     'n'
     >>> "~/.ssh/evil" in out.getvalue()
+    True
+    >>> out.getvalue().endswith("  Trust this config? [y/N/always] ")
     True
     """
     target_stream = sys.stderr if stream is None else stream
@@ -714,9 +722,13 @@ def prompt_escaping_trust(
             prompt = "  Trust this config? [y/N/always/?] "
         else:
             prompt = "  Trust this config? [y/N/always] "
+        target_stream.write(prompt)
+        target_stream.flush()
         try:
-            raw_answer = read_prompt(prompt)
+            raw_answer = read_prompt()
         except EOFError:
+            target_stream.write("\n")
+            target_stream.flush()
             return ""
         answer = raw_answer.strip().lower()
         if level > 0 and answer == "??":
