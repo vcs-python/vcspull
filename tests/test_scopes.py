@@ -273,7 +273,9 @@ def test_trust_prompt_answers(
         project / ".vcspull.yaml",
         "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
     )
+    # Mock stdin and stderr as TTYs and builtins.input to return the test answer.
     monkeypatch.setattr(sys, "stdin", _Tty())
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _prompt="": answer)
 
     repos = _by_name(config.load_scoped_configs(cwd=scoped_tree))
@@ -809,26 +811,30 @@ def test_adaptive_tree_rollup_1665_repos_progressive_drill_down_tty(
 
     _write_1665_escaping_manifest(project)
 
-    prompts: list[str] = []
     answers = iter(["?", "?", "n"])
 
-    def _fake_input(prompt: str = "") -> str:
-        prompts.append(prompt)
-        return next(answers)
+    def _fake_input() -> str:
+        ans = next(answers)
+        print(ans, file=sys.stderr)
+        return ans
 
-    # Mock sys.stdin as a TTY and builtins.input to exercise '?' -> '?' -> 'n'.
+    # Mock stdin and stderr as TTYs and builtins.input to exercise '?' -> '?' -> 'n'.
     monkeypatch.setattr(sys, "stdin", _Tty())
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", _fake_input)
 
     repos = config.load_scoped_configs(cwd=project)
     assert repos == []
 
-    err_lines = capsys.readouterr().err.splitlines()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    err_lines = captured.err.splitlines()
     # Level 2 summary puts the singleton needle on the very first indented line!
     assert err_lines[1] == "    ~/.ssh/evil_authorized_keys"
     assert err_lines[2] == "    ~/work/* (12 repositories across 2 directories)"
     assert err_lines[3] == "    ~/study/* (1652 repositories across 66 directories)"
     assert err_lines[4] == "    (enter '?' to list 69 workspace directories)"
+    assert err_lines[5] == "  Trust this config? [y/N/always/?] ?"
 
     # Level 1 expansion shows all 69 workspace directories + leaf expansion hint.
     assert "    ~/work/team_00/* (6 repositories)" in err_lines
@@ -837,11 +843,7 @@ def test_adaptive_tree_rollup_1665_repos_progressive_drill_down_tty(
 
     # Level 0 expansion shows leaf paths and drops '?' from the final prompt.
     assert "    ~/study/lang_65/study_65_24" in err_lines
-    assert prompts == [
-        "  Trust this config? [y/N/always/?] ",
-        "  Trust this config? [y/N/always/?] ",
-        "  Trust this config? [y/N/always] ",
-    ]
+    assert err_lines[-1] == "  Trust this config? [y/N/always] n"
 
 
 def test_adaptive_tree_rollup_level_1_and_eof_handling(
@@ -869,30 +871,31 @@ def test_adaptive_tree_rollup_level_1_and_eof_handling(
     ]
     write_config(project / ".vcspull.yaml", "\n".join(lines) + "\n")
 
-    prompts: list[str] = []
     steps = iter(["?"])
 
-    def _input_then_eof(prompt: str = "") -> str:
-        prompts.append(prompt)
+    def _input_then_eof() -> str:
         try:
-            return next(steps)
+            ans = next(steps)
         except StopIteration:
             raise EOFError from None
+        print(ans, file=sys.stderr)
+        return ans
 
-    # Mock sys.stdin as a TTY and builtins.input to raise EOFError after '?'.
+    # Mock stdin and stderr as TTYs and builtins.input to raise EOFError after '?'.
     monkeypatch.setattr(sys, "stdin", _Tty())
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", _input_then_eof)
 
     assert config.load_scoped_configs(cwd=project) == []
-    err_lines = capsys.readouterr().err.splitlines()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    err_lines = captured.err.splitlines()
     assert err_lines[1] == "    /etc/cron.d/backdoor"
     assert err_lines[2] == "    ~/study/python/* (12 repositories)"
     assert err_lines[3] == "    (enter '?' to list all 13 paths)"
+    assert err_lines[4] == "  Trust this config? [y/N/always/?] ?"
     assert "    ~/study/python/py_11" in err_lines
-    assert prompts == [
-        "  Trust this config? [y/N/always/?] ",
-        "  Trust this config? [y/N/always] ",
-    ]
+    assert err_lines[-1] == "  Trust this config? [y/N/always] "
 
 
 def test_adaptive_tree_rollup_caps_excess_buckets(tmp_path: pathlib.Path) -> None:
@@ -968,12 +971,18 @@ def test_adaptive_tree_rollup_root_and_direct_home_monotonicity(
     # Verify '??' fast-jumps straight from Level 2 to Level 0 and >80c header wraps.
     out = io.StringIO()
     answers = iter(["??", "n"])
+
+    def _next_answer() -> str:
+        ans = next(answers)
+        print(ans, file=out)
+        return ans
+
     long_cfg = "~/work/deeply/nested/organization/untrusted-repository/.vcspull.yaml"
     result = prompt_escaping_trust(
         long_cfg,
         rollup,
         stream=out,
-        prompt_fn=lambda _p: next(answers),
+        prompt_fn=_next_answer,
     )
     assert result == "n"
     rendered_lines = out.getvalue().splitlines()
@@ -1026,3 +1035,95 @@ def test_ancestor_project_symlink_stays_gated_from_subdirectory(
     assert migrate_config_file(None, write=False, migrate_all=True) == 1
     error_msgs = "\n".join(r.getMessage() for r in caplog.records)
     assert "Multiple home config files found" in error_msgs
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pty required")
+def test_trust_prompt_keeps_json_stdout_clean_under_pty_and_rejects_redirected_stderr(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Trust prompt renders on PTY ``stderr`` without polluting JSON ``stdout``."""
+    import json
+    import pty
+    import selectors
+    import subprocess
+
+    home = tmp_path / "home"
+    project = home / "proj"
+    project.mkdir(parents=True)
+    write_config(
+        project / ".vcspull.yaml",
+        "~/outside/:\n  demo: git+https://example.com/demo.git\n",
+    )
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+    }
+    env.pop("VCSPULL_CONFIGDIR", None)
+    env.pop("VCSPULL_CEILING_PATHS", None)
+    env.pop("VCSPULL_YES", None)
+
+    cmd = [
+        sys.executable,
+        "-u",
+        "-c",
+        'from vcspull.cli import cli; cli(["list", "--json"])',
+    ]
+
+    master_fd, slave_fd = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=project,
+            env=env,
+            stdin=slave_fd,
+            stderr=slave_fd,
+            stdout=subprocess.PIPE,
+        )
+    except BaseException:
+        os.close(master_fd)
+        raise
+    finally:
+        os.close(slave_fd)
+
+    pty_bytes = bytearray()
+    try:
+        with selectors.DefaultSelector() as sel:
+            sel.register(master_fd, selectors.EVENT_READ)
+            while b"  Trust this config? [y/N/always] " not in pty_bytes:
+                events = sel.select(timeout=5.0)
+                assert events, f"Timed out waiting for prompt on PTY: {pty_bytes!r}"
+                chunk = os.read(master_fd, 4096)
+                if not chunk:
+                    break
+                pty_bytes.extend(chunk)
+        os.write(master_fd, b"y\n")
+        stdout_bytes, _ = proc.communicate(timeout=5.0)
+    finally:
+        os.close(master_fd)
+
+    assert proc.returncode == 0
+    payload = json.loads(stdout_bytes.decode("utf-8"))
+    assert [entry["name"] for entry in payload] == ["demo"]
+
+    # When stdin is a TTY but stderr is redirected (2>/dev/null), refuse
+    # immediately rather than blocking on a hidden prompt.
+    master2, slave2 = pty.openpty()
+    try:
+        redirected = subprocess.run(
+            cmd,
+            cwd=project,
+            env=env,
+            stdin=slave2,
+            stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            timeout=5.0,
+            check=False,
+        )
+    finally:
+        os.close(slave2)
+        os.close(master2)
+
+    assert redirected.returncode != 0
+    assert redirected.stdout == b""
