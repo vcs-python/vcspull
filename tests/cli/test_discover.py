@@ -459,6 +459,10 @@ def test_discover_repos(
         )
 
     if user_input is not None:
+        # Mock stdin as a TTY alongside builtins.input so interactive prompts run.
+        monkeypatch.setattr(
+            "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+        )
         monkeypatch.setattr("builtins.input", lambda _: user_input)
 
     # Run discover
@@ -1262,3 +1266,128 @@ def test_classify_discover_action(
     """Test _classify_discover_action covers all permutations."""
     action = _classify_discover_action(existing_entry)
     assert action == expected_action
+
+
+def test_discover_caps_large_preview_and_handles_multiple_home_dotfiles(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Discover caps >10 preview/import logs and catches real MultipleConfigError."""
+    from tests.helpers import write_config
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    scan_dir = tmp_path / "many"
+    scan_dir.mkdir()
+    for idx in range(13):
+        init_git_repo(
+            scan_dir / f"repo-{idx:02d}",
+            f"git+https://example.com/repo-{idx:02d}.git",
+        )
+
+    # Real MultipleConfigError when both ~/.vcspull.yaml and ~/.vcspull.json exist
+    write_config(tmp_path / ".vcspull.yaml", "{}\n")
+    write_config(tmp_path / ".vcspull.json", "{}\n")
+    discover_repos(
+        scan_dir_str=str(scan_dir),
+        config_file_path_str=None,
+        recursive=False,
+        workspace_root_override=None,
+        yes=True,
+        dry_run=False,
+    )
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Multiple home_config files found" in messages
+    (tmp_path / ".vcspull.yaml").unlink()
+    caplog.clear()
+
+    # Now only ~/.vcspull.json exists: discover writes all 13 and caps logs at 10
+    discover_repos(
+        scan_dir_str=str(scan_dir),
+        config_file_path_str=None,
+        recursive=False,
+        workspace_root_override=None,
+        yes=True,
+        dry_run=False,
+    )
+    plain = re.sub(
+        r"\x1b\[[0-9;]*m",
+        "",
+        "\n".join(record.getMessage() for record in caplog.records),
+    )
+    assert plain.count("and 3 more repositories") == 2
+
+
+def test_discover_respects_no_color_and_non_tty_stdin(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Suppress ANSI under ``NO_COLOR`` and refuse non-TTY ``discover`` prompts."""
+    import logging
+
+    from vcspull.cli import cli
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    scan_dir = tmp_path / "code"
+    scan_dir.mkdir()
+    init_git_repo(scan_dir / "demo-repo", "https://github.com/example/demo-repo.git")
+    config_file = tmp_path / ".vcspull.yaml"
+
+    prompts: list[str] = []
+
+    def _capture_prompt(prompt: str) -> str:
+        prompts.append(prompt)
+        return "n"
+
+    # Mock TTY stdin/stdout with NO_COLOR=1 to verify zero ANSI escapes leak.
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", _capture_prompt)
+
+    cli(["discover", str(scan_dir), "--file", str(config_file)])
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "\x1b[" not in logged
+    assert len(prompts) == 1
+    assert "\x1b[" not in prompts[0]
+    assert not config_file.exists()
+
+    # --color never also suppresses ANSI when NO_COLOR is unset on a TTY.
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    caplog.clear()
+    prompts.clear()
+    cli(["discover", str(scan_dir), "--file", str(config_file), "--color", "never"])
+    assert "\x1b[" not in "\n".join(record.getMessage() for record in caplog.records)
+    assert "\x1b[" not in prompts[0]
+
+    # Non-TTY stdin without --yes must fail cleanly without calling input().
+    monkeypatch.setenv("NO_COLOR", "1")
+    caplog.clear()
+
+    def _forbid_input(_prompt: str = "") -> str:
+        msg = "input() must not be called when stdin is not a TTY"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeNonTTY", (), {"isatty": lambda self: False})()
+    )
+    monkeypatch.setattr("builtins.input", _forbid_input)
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli(["discover", str(scan_dir), "--file", str(config_file)])
+
+    assert excinfo.value.code == 1
+    non_tty_logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Non-interactive mode" in non_tty_logged
+    assert "\x1b[" not in non_tty_logged
+    assert not config_file.exists()

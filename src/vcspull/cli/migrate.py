@@ -11,7 +11,7 @@ import typing as t
 
 from colorama import Fore, Style
 
-from vcspull._internal import scopes
+from vcspull._internal import preview, scopes
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
@@ -25,6 +25,7 @@ from vcspull.config import (
     save_config,
     save_config_yaml_with_items,
 )
+from vcspull.exc import MultipleConfigError
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ def create_migrate_subparser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-_MIGRATE_ENTRY_PREVIEW_LIMIT = 10
+_MIGRATE_ENTRY_PREVIEW_LIMIT = preview.LIST_PREVIEW_LIMIT
 
 
 def migrate_config(
@@ -211,7 +212,11 @@ def migrate_single_config(
         )
         return False
 
-    for workspace_label, repo_name, backend in dropped_shallow:
+    shown_dropped, remaining_dropped = preview.slice_preview(
+        dropped_shallow,
+        preview.LIST_PREVIEW_LIMIT,
+    )
+    for workspace_label, repo_name, backend in shown_dropped:
         log.warning(
             "%s!%s %s: workspace %r, repository %r: dropped unsupported legacy "
             "'shallow' option for %s repository",
@@ -221,6 +226,16 @@ def migrate_single_config(
             workspace_label,
             repo_name,
             backend,
+        )
+    if remaining_dropped > 0:
+        log.warning(
+            "  %s…%s and %s%d%s more %s",
+            Fore.YELLOW,
+            Style.RESET_ALL,
+            Fore.YELLOW,
+            remaining_dropped,
+            Style.RESET_ALL,
+            "entry" if remaining_dropped == 1 else "entries",
         )
 
     if change_count == 0:
@@ -332,13 +347,23 @@ def migrate_config_file(
     """
     if migrate_all:
         cwd = pathlib.Path.cwd()
-        config_files = [
-            source.path
-            for source in scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
+        ambiguous_all = False
+        config_files: list[pathlib.Path] = []
+        try:
+            config_files = [
+                source.path
+                for source in scopes.resolve_sources(
+                    cwd=cwd,
+                    include_project=include_project,
+                )
+            ]
+        except MultipleConfigError:
+            ambiguous_all = True
+        if ambiguous_all:
+            log.error(
+                "Multiple home config files found, please specify one with -f/--file",
             )
-        ]
+            return 1
 
         if not config_files:
             log.error(
@@ -400,7 +425,17 @@ def migrate_config_file(
             pathlib.Path(config_file_path_str)
         )
     else:
-        home_configs = find_home_config_files(filetype=["yaml"])
+        ambiguous_home = False
+        home_configs: list[pathlib.Path] = []
+        try:
+            home_configs = find_home_config_files()
+        except MultipleConfigError:
+            ambiguous_home = True
+        if ambiguous_home or len(home_configs) > 1:
+            log.error(
+                "Multiple home config files found, please specify one with -f/--file",
+            )
+            return 1
         if not home_configs:
             local_config = pathlib.Path.cwd() / ".vcspull.yaml"
             if local_config.exists():
@@ -412,11 +447,6 @@ def migrate_config_file(
                     Style.RESET_ALL,
                 )
                 return 1
-        elif len(home_configs) > 1:
-            log.error(
-                "Multiple home config files found, please specify one with -f/--file",
-            )
-            return 1
         else:
             config_file_path = home_configs[0]
 

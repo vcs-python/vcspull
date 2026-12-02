@@ -742,12 +742,14 @@ def _run(_args: builtins.list[str] | None) -> None:
         if not args.repo_path:
             add_parser.print_help()
             return
-        handle_add_command(args)
+        result = handle_add_command(args)
+        if result:
+            raise SystemExit(result)
     elif args.subparser_name == "discover":
         if not args.scan_dir:
             discover_parser.print_help()
             return
-        discover_repos(
+        result = discover_repos(
             scan_dir_str=args.scan_dir,
             config_file_path_str=args.config,
             recursive=args.recursive,
@@ -760,7 +762,10 @@ def _run(_args: builtins.list[str] | None) -> None:
             rev=getattr(args, "pin", None),
             shallow=getattr(args, "shallow", False),
             depth=getattr(args, "depth", None),
+            color=getattr(args, "color", "auto"),
         )
+        if result:
+            raise SystemExit(result)
     elif args.subparser_name == "fmt":
         result = format_config_file(
             args.config,

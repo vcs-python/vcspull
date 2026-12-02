@@ -8,12 +8,13 @@ import enum
 import logging
 import pathlib
 import subprocess
+import sys
 import traceback
 import typing as t
 
-from colorama import Fore, Style
 from libvcs.url.git import GitURL
 
+from vcspull._internal import preview
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
@@ -35,7 +36,9 @@ from vcspull.config import (
     save_config_yaml_with_items,
     workspace_root_label,
 )
-from vcspull.exc import VCSPullError
+from vcspull.exc import MultipleConfigError, VCSPullError
+
+from ._colors import Colors, get_color_mode
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +199,12 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         dest="assume_yes",
         action="store_true",
         help="Automatically confirm interactive prompts",
+    )
+    parser.add_argument(
+        "--color",
+        choices=["auto", "always", "never"],
+        default="auto",
+        help="when to use colors (default: auto)",
     )
     parser.set_defaults(merge_duplicates=True)
 
@@ -530,7 +539,14 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
             ambiguous=False,
         )
 
-    home_configs = find_home_config_files(filetype=["yaml"])
+    try:
+        home_configs = find_home_config_files()
+    except MultipleConfigError:
+        return ConfigFileResolution(
+            path=None,
+            creates_new_default=False,
+            ambiguous=True,
+        )
     if not home_configs:
         return ConfigFileResolution(
             path=pathlib.Path.cwd() / ".vcspull.yaml",
@@ -840,12 +856,37 @@ def _extract_current_url(existing_config: t.Any) -> str:
     return str(existing_config)
 
 
-def handle_add_command(args: argparse.Namespace) -> None:
-    """Entry point for the ``vcspull add`` CLI command."""
+def handle_add_command(args: argparse.Namespace) -> int:
+    """Entry point for the ``vcspull add`` CLI command.
+
+    Examples
+    --------
+    >>> import argparse
+    >>> cfg = tmp_path / ".vcspull.yaml"
+    >>> args = argparse.Namespace(
+    ...     repo_path="https://github.com/pallets/flask.git",
+    ...     url=None,
+    ...     override_name=None,
+    ...     config=str(cfg),
+    ...     workspace_root_path=str(tmp_path / "code"),
+    ...     dry_run=True,
+    ...     assume_yes=True,
+    ...     merge_duplicates=True,
+    ...     trust_project=True,
+    ...     color="never",
+    ... )
+    >>> handle_add_command(args)
+    0
+    >>> cfg.exists()
+    False
+    """
+    color_arg = getattr(args, "color", "auto")
+    colors = Colors(get_color_mode(color_arg))
+
     repo_input = getattr(args, "repo_path", None)
     if repo_input is None:
         log.error("A repository path or URL must be provided.")
-        return
+        return 0
 
     cwd = pathlib.Path.cwd()
     repo_path = expand_dir(pathlib.Path(repo_input), cwd=cwd)
@@ -858,18 +899,18 @@ def handle_add_command(args: argparse.Namespace) -> None:
     if not url_mode:
         if not repo_path.exists():
             log.error("Repository path %s does not exist.", PrivatePath(repo_path))
-            return
+            return 0
 
         if not repo_path.is_dir():
             log.error("Repository path %s is not a directory.", PrivatePath(repo_path))
-            return
+            return 0
 
     resolution = _resolve_config_file(getattr(args, "config", None))
     if resolution.ambiguous or resolution.path is None:
         log.error(
             "Multiple home config files found, please specify one with -f/--file",
         )
-        return
+        return 0
     # Discovery messages stay in add_repo, which owns the write, so resolving
     # here to read declared workspace roots does not duplicate them.
     config_file_path = resolution.path
@@ -884,7 +925,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 "Cannot combine a repository URL argument with --url; "
                 "pass the URL once.",
             )
-            return
+            return 0
         parsed_url = _parse_repo_url(repo_input)
         if parsed_url.rev is not None and pin_rev:
             log.error(
@@ -893,7 +934,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 parsed_url.rev,
                 pin_rev,
             )
-            return
+            return 0
         if parsed_url.unparsed_rev is not None:
             log.error(
                 "Cannot record the revision '@%s' from %s: only pip-style "
@@ -903,14 +944,14 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 repo_input,
                 parsed_url.unparsed_rev,
             )
-            return
+            return 0
         derived_name = override_name or parsed_url.name
         if derived_name is None:
             log.error(
                 "Could not derive a repository name from %s; pass --name to set one.",
                 repo_input,
             )
-            return
+            return 0
         url_rev = parsed_url.rev
         repo_name = derived_name
         display_url, config_url = _normalize_detected_url(parsed_url.url)
@@ -956,8 +997,18 @@ def handle_add_command(args: argparse.Namespace) -> None:
     # Offering the choice inline keeps URL mode to a single prompt: confirming
     # accepts the default root, a number picks a different declared one.
     offer_choice = len(workspace_candidates) > 1
-    answers = "[y/N]" if not offer_choice else f"[y/N/1-{len(workspace_candidates)}]"
-    interactive = not args.dry_run and not getattr(args, "assume_yes", False)
+    interactive = (
+        not args.dry_run
+        and not getattr(args, "assume_yes", False)
+        and sys.stdin.isatty()
+    )
+    has_more_workspaces = len(workspace_candidates) > preview.LIST_PREVIEW_LIMIT
+    if not (offer_choice and interactive):
+        answers = "[y/N]"
+    elif has_more_workspaces:
+        answers = f"[y/N/1-{len(workspace_candidates)}/?]"
+    else:
+        answers = f"[y/N/1-{len(workspace_candidates)}]"
     # Only an answered choice can move the workspace, so anything else is
     # already settled and previews in place.
     workspace_settled = not (offer_choice and interactive)
@@ -972,50 +1023,36 @@ def handle_add_command(args: argparse.Namespace) -> None:
             cwd=cwd,
         )
         log.info(
-            "  %s•%s workspace: %s%s%s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.MAGENTA,
-            placement.workspace_label,
-            Style.RESET_ALL,
+            "  %s workspace: %s",
+            colors.muted("•"),
+            colors.highlight(placement.workspace_label),
         )
         log.info(
-            "  %s↳%s path: %s%s%s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            placement.display_path,
-            Style.RESET_ALL,
+            "  %s path: %s",
+            colors.muted("↳"),
+            colors.muted(placement.display_path),
         )
 
     explicit_depth = getattr(args, "depth", None)
     if explicit_depth is not None and explicit_depth < 1:
         log.error("--depth must be a positive integer (got %s)", explicit_depth)
-        return
+        return 0
 
-    log.info("%sFound new repository to import:%s", Fore.GREEN, Style.RESET_ALL)
+    log.info("%s", colors.success("Found new repository to import:"))
     log.info(
-        "  %s+%s %s%s%s (%s%s%s)",
-        Fore.GREEN,
-        Style.RESET_ALL,
-        Fore.CYAN,
-        repo_name,
-        Style.RESET_ALL,
-        Fore.YELLOW,
-        summary_url,
-        Style.RESET_ALL,
+        "  %s %s (%s)",
+        colors.success("+"),
+        colors.info(repo_name),
+        colors.warning(summary_url),
     )
     if workspace_settled:
         announce_placement()
     effective_rev = pin_rev or url_rev
     if effective_rev:
         log.info(
-            "  %s•%s rev: %s%s%s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            effective_rev,
-            Style.RESET_ALL,
+            "  %s rev: %s",
+            colors.muted("•"),
+            colors.warning(effective_rev),
         )
 
     shallow, depth = resolve_clone_depth(
@@ -1025,69 +1062,85 @@ def handle_add_command(args: argparse.Namespace) -> None:
     )
     if depth is not None:
         log.info(
-            "  %s•%s depth: %s%s%s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            depth,
-            Style.RESET_ALL,
+            "  %s depth: %s",
+            colors.muted("•"),
+            colors.warning(str(depth)),
         )
     elif shallow:
         log.info(
-            "  %s•%s shallow: %strue%s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            Style.RESET_ALL,
+            "  %s shallow: %s",
+            colors.muted("•"),
+            colors.warning("true"),
         )
 
-    if offer_choice:
+    if offer_choice and interactive:
         log.info(
-            "  %s•%s workspace roots in %s%s%s:",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            PrivatePath(config_file_path),
-            Style.RESET_ALL,
+            "  %s workspace roots in %s:",
+            colors.muted("•"),
+            colors.muted(str(PrivatePath(config_file_path))),
         )
-        for index, candidate in enumerate(workspace_candidates, start=1):
+        shown_workspaces, remaining_workspaces = preview.slice_preview(
+            workspace_candidates,
+            preview.LIST_PREVIEW_LIMIT,
+        )
+        for index, candidate in enumerate(shown_workspaces, start=1):
             log.info(
-                "      %s%d)%s %s%s%s%s",
-                Fore.YELLOW,
-                index,
-                Style.RESET_ALL,
-                Fore.MAGENTA,
-                candidate,
-                Style.RESET_ALL,
+                "      %s %s%s",
+                colors.warning(f"{index})"),
+                colors.highlight(candidate),
                 " (default)" if index == 1 else "",
             )
-
-    prompt_text = f"{Fore.CYAN}?{Style.RESET_ALL} Import this repository? {answers}: "
+        if remaining_workspaces > 0:
+            log.info(
+                "      %s and %s more %s (enter '?' to list all)",
+                colors.muted("…"),
+                colors.warning(str(remaining_workspaces)),
+                "workspace root" if remaining_workspaces == 1 else "workspace roots",
+            )
 
     if args.dry_run:
         log.info(
-            "%s?%s Import this repository? %s: %sskipped (dry-run)%s",
-            Fore.CYAN,
-            Style.RESET_ALL,
+            "%s Import this repository? %s: %s",
+            colors.info("?"),
             answers,
-            Fore.YELLOW,
-            Style.RESET_ALL,
+            colors.warning("skipped (dry-run)"),
         )
     elif getattr(args, "assume_yes", False):
         log.info(
-            "%s?%s Import this repository? %s: %sy (auto-confirm)%s",
-            Fore.CYAN,
-            Style.RESET_ALL,
+            "%s Import this repository? %s: %s",
+            colors.info("?"),
             answers,
-            Fore.GREEN,
-            Style.RESET_ALL,
+            colors.success("y (auto-confirm)"),
         )
+    elif not sys.stdin.isatty():
+        log.info(
+            "%s Non-interactive mode: use --yes to skip confirmation.",
+            colors.error("✗"),
+        )
+        return 1
     else:
-        try:
-            response = input(prompt_text)
-        except EOFError:
-            response = ""
-        answer = response.strip().lower()
+        expanded_workspaces = not has_more_workspaces
+        while True:
+            prompt_text = f"{colors.info('?')} Import this repository? {answers}: "
+            try:
+                response = input(prompt_text)
+            except EOFError:
+                response = ""
+            answer = response.strip().lower()
+            if offer_choice and answer == "?" and not expanded_workspaces:
+                for index, candidate in enumerate(
+                    workspace_candidates[preview.LIST_PREVIEW_LIMIT :],
+                    start=preview.LIST_PREVIEW_LIMIT + 1,
+                ):
+                    log.info(
+                        "      %s %s",
+                        colors.warning(f"{index})"),
+                        colors.highlight(candidate),
+                    )
+                expanded_workspaces = True
+                answers = f"[y/N/1-{len(workspace_candidates)}]"
+                continue
+            break
 
         chosen: str | None = None
         if answer in {"y", "yes"}:
@@ -1105,7 +1158,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 repo_name,
                 repo_input if url_mode else PrivatePath(repo_path),
             )
-            return
+            return 0
         workspace_root_input = chosen
 
     if not workspace_settled:
@@ -1125,7 +1178,9 @@ def handle_add_command(args: argparse.Namespace) -> None:
         rev=effective_rev,
         shallow=shallow,
         depth=depth,
+        color=color_arg,
     )
+    return 0
 
 
 def add_repo(
@@ -1141,6 +1196,7 @@ def add_repo(
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
+    color: str = "auto",
 ) -> None:
     """Add a repository to the vcspull configuration.
 
@@ -1164,7 +1220,26 @@ def add_repo(
         If ``True``, record ``git.depth: 1`` for the repository.
     depth : int | None
         If set, record ``git.depth: N`` for the repository.
+    color : str
+        Color output mode (``auto``, ``always``, or ``never``).
+
+    Examples
+    --------
+    >>> cfg = tmp_path / ".vcspull.yaml"
+    >>> add_repo(
+    ...     name="flask",
+    ...     url="git+https://github.com/pallets/flask.git",
+    ...     config_file_path_str=str(cfg),
+    ...     path=None,
+    ...     workspace_root_path=str(tmp_path / "code"),
+    ...     dry_run=True,
+    ...     trust_project=True,
+    ...     color="never",
+    ... )
+    >>> cfg.exists()
+    False
     """
+    colors = Colors(get_color_mode(color))
     # Determine config file
     resolution = _resolve_config_file(config_file_path_str)
     if resolution.ambiguous or resolution.path is None:
@@ -1338,16 +1413,11 @@ def add_repo(
         if duplicate_merge_changes and duplicate_merge_details:
             for label, occurrence_count in duplicate_merge_details:
                 log.info(
-                    "%s•%s Merged %s%d%s duplicate entr%s for workspace root %s%s%s",
-                    Fore.BLUE,
-                    Style.RESET_ALL,
-                    Fore.YELLOW,
-                    occurrence_count,
-                    Style.RESET_ALL,
+                    "%s Merged %s duplicate entr%s for workspace root %s",
+                    colors.muted("•"),
+                    colors.warning(str(occurrence_count)),
                     "y" if occurrence_count == 1 else "ies",
-                    Fore.MAGENTA,
-                    label,
-                    Style.RESET_ALL,
+                    colors.highlight(label),
                 )
 
         workspace_label, relabelled = _ensure_workspace_label_for_merge(raw_config)
@@ -1376,21 +1446,15 @@ def add_repo(
                     config_file_path=config_file_path,
                 ):
                     log.info(
-                        "%s✓%s Workspace label adjustments saved to %s%s%s.",
-                        Fore.GREEN,
-                        Style.RESET_ALL,
-                        Fore.BLUE,
-                        display_config_path,
-                        Style.RESET_ALL,
+                        "%s Workspace label adjustments saved to %s.",
+                        colors.success("✓"),
+                        colors.muted(display_config_path),
                     )
             elif (duplicate_merge_changes > 0 or config_was_relabelled) and dry_run:
                 log.info(
-                    "%s→%s Would save workspace label adjustments to %s%s%s.",
-                    Fore.YELLOW,
-                    Style.RESET_ALL,
-                    Fore.BLUE,
-                    display_config_path,
-                    Style.RESET_ALL,
+                    "%s Would save workspace label adjustments to %s.",
+                    colors.warning("→"),
+                    colors.muted(display_config_path),
                 )
             return
         elif add_action == AddAction.SKIP_EXISTING:
@@ -1410,21 +1474,15 @@ def add_repo(
                     config_file_path=config_file_path,
                 ):
                     log.info(
-                        "%s✓%s Workspace label adjustments saved to %s%s%s.",
-                        Fore.GREEN,
-                        Style.RESET_ALL,
-                        Fore.BLUE,
-                        display_config_path,
-                        Style.RESET_ALL,
+                        "%s Workspace label adjustments saved to %s.",
+                        colors.success("✓"),
+                        colors.muted(display_config_path),
                     )
             elif (duplicate_merge_changes > 0 or config_was_relabelled) and dry_run:
                 log.info(
-                    "%s→%s Would save workspace label adjustments to %s%s%s.",
-                    Fore.YELLOW,
-                    Style.RESET_ALL,
-                    Fore.BLUE,
-                    display_config_path,
-                    Style.RESET_ALL,
+                    "%s Would save workspace label adjustments to %s.",
+                    colors.warning("→"),
+                    colors.muted(display_config_path),
                 )
             return
 
@@ -1432,21 +1490,12 @@ def add_repo(
 
         if dry_run:
             log.info(
-                "%s→%s Would add %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
-                Fore.YELLOW,
-                Style.RESET_ALL,
-                Fore.CYAN,
-                name,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                url,
-                Style.RESET_ALL,
-                Fore.BLUE,
-                display_config_path,
-                Style.RESET_ALL,
-                Fore.MAGENTA,
-                workspace_label,
-                Style.RESET_ALL,
+                "%s Would add %s (%s) to %s under '%s'.",
+                colors.warning("→"),
+                colors.info(f"'{name}'"),
+                colors.warning(url),
+                colors.muted(display_config_path),
+                colors.highlight(workspace_label),
             )
             return
 
@@ -1455,21 +1504,12 @@ def add_repo(
             config_file_path=config_file_path,
         ):
             log.info(
-                "%s✓%s Successfully added %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
-                Fore.GREEN,
-                Style.RESET_ALL,
-                Fore.CYAN,
-                name,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                url,
-                Style.RESET_ALL,
-                Fore.BLUE,
-                display_config_path,
-                Style.RESET_ALL,
-                Fore.MAGENTA,
-                workspace_label,
-                Style.RESET_ALL,
+                "%s Successfully added %s (%s) to %s under '%s'.",
+                colors.success("✓"),
+                colors.info(f"'{name}'"),
+                colors.warning(url),
+                colors.muted(display_config_path),
+                colors.highlight(workspace_label),
             )
         return
 
@@ -1482,16 +1522,11 @@ def add_repo(
     for label, sections in duplicate_sections.items():
         occurrence_count = len(sections)
         log.warning(
-            "%s•%s Duplicate workspace root %s%s%s appears %s%d%s time%s; "
+            "%s Duplicate workspace root %s appears %s time%s; "
             "skipping merge because --no-merge was provided.",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.MAGENTA,
-            label,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            occurrence_count,
-            Style.RESET_ALL,
+            colors.muted("•"),
+            colors.highlight(label),
+            colors.warning(str(occurrence_count)),
             "" if occurrence_count == 1 else "s",
         )
 
@@ -1521,12 +1556,9 @@ def add_repo(
         if config_was_relabelled:
             if dry_run:
                 log.info(
-                    "%s→%s Would save workspace label adjustments to %s%s%s.",
-                    Fore.YELLOW,
-                    Style.RESET_ALL,
-                    Fore.BLUE,
-                    display_config_path,
-                    Style.RESET_ALL,
+                    "%s Would save workspace label adjustments to %s.",
+                    colors.warning("→"),
+                    colors.muted(display_config_path),
                 )
             else:
                 if _save_config_or_log_error(
@@ -1534,12 +1566,9 @@ def add_repo(
                     config_file_path=config_file_path,
                 ):
                     log.info(
-                        "%s✓%s Workspace label adjustments saved to %s%s%s.",
-                        Fore.GREEN,
-                        Style.RESET_ALL,
-                        Fore.BLUE,
-                        display_config_path,
-                        Style.RESET_ALL,
+                        "%s Workspace label adjustments saved to %s.",
+                        colors.success("✓"),
+                        colors.muted(display_config_path),
                     )
         return
     elif no_merge_add_action == AddAction.SKIP_EXISTING:
@@ -1556,12 +1585,9 @@ def add_repo(
         if config_was_relabelled:
             if dry_run:
                 log.info(
-                    "%s→%s Would save workspace label adjustments to %s%s%s.",
-                    Fore.YELLOW,
-                    Style.RESET_ALL,
-                    Fore.BLUE,
-                    display_config_path,
-                    Style.RESET_ALL,
+                    "%s Would save workspace label adjustments to %s.",
+                    colors.warning("→"),
+                    colors.muted(display_config_path),
                 )
             else:
                 if _save_config_or_log_error(
@@ -1569,12 +1595,9 @@ def add_repo(
                     config_file_path=config_file_path,
                 ):
                     log.info(
-                        "%s✓%s Workspace label adjustments saved to %s%s%s.",
-                        Fore.GREEN,
-                        Style.RESET_ALL,
-                        Fore.BLUE,
-                        display_config_path,
-                        Style.RESET_ALL,
+                        "%s Workspace label adjustments saved to %s.",
+                        colors.success("✓"),
+                        colors.muted(display_config_path),
                     )
         return
 
@@ -1591,21 +1614,12 @@ def add_repo(
 
     if dry_run:
         log.info(
-            "%s→%s Would add %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
-            Fore.YELLOW,
-            Style.RESET_ALL,
-            Fore.CYAN,
-            name,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            url,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
-            Fore.MAGENTA,
-            workspace_label,
-            Style.RESET_ALL,
+            "%s Would add %s (%s) to %s under '%s'.",
+            colors.warning("→"),
+            colors.info(f"'{name}'"),
+            colors.warning(url),
+            colors.muted(display_config_path),
+            colors.highlight(workspace_label),
         )
         return
 
@@ -1614,19 +1628,10 @@ def add_repo(
         config_file_path=config_file_path,
     ):
         log.info(
-            "%s✓%s Successfully added %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
-            Fore.GREEN,
-            Style.RESET_ALL,
-            Fore.CYAN,
-            name,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            url,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
-            Fore.MAGENTA,
-            workspace_label,
-            Style.RESET_ALL,
+            "%s Successfully added %s (%s) to %s under '%s'.",
+            colors.success("✓"),
+            colors.info(f"'{name}'"),
+            colors.warning(url),
+            colors.muted(display_config_path),
+            colors.highlight(workspace_label),
         )

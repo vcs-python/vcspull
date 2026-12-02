@@ -1459,3 +1459,77 @@ def test_parallel_worktree_failure_and_interrupt(
     with pytest.raises(SystemExit) as excinfo:
         _run_sync_all(include_worktrees=True, jobs=2)
     assert excinfo.value.code == 130
+
+
+def test_rerun_recipe_bounds_large_timeout_batches(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Rerun recipe caps timed-out rows at 10 and workspace/probe commands at 5."""
+    formatter = OutputFormatter(OutputMode.HUMAN)
+    colors = Colors(ColorMode.NEVER)
+
+    timed_out = [
+        _TimedOutRepo(
+            name=f"repo-{idx:02d}",
+            path=str(tmp_path / f"ws-{idx % 7}" / f"repo-{idx:02d}"),
+            workspace_root=str(tmp_path / f"ws-{idx % 7}"),
+            duration=10.5,
+        )
+        for idx in range(14)
+    ]
+
+    _emit_rerun_recipe(
+        formatter,
+        colors,
+        timed_out_repos=timed_out,
+        timeout=10,
+    )
+    formatter.finalize()
+
+    out = capsys.readouterr().out
+    assert "… and 4 more repositories" in out
+    assert "# … and 2 more workspaces; or rerun all:" in out
+    assert "vcspull sync --all --timeout 120" in out
+    assert "vcspull sync --all --timeout 120 -vv" in out
+    assert "# … and 9 more repositories" in out
+
+
+def test_rerun_recipe_aligns_visible_columns_with_ansi_colors(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Colored timeout recipe rows pad visible repo width before SGR wrapping."""
+    import re
+
+    formatter = OutputFormatter(OutputMode.HUMAN)
+    colors = Colors(ColorMode.ALWAYS)
+    names = ("codex", "opentelemetry-rust-contrib")
+    timed_out = [
+        _TimedOutRepo(
+            name=name,
+            path=str(tmp_path / name),
+            workspace_root=str(tmp_path),
+            duration=10.2,
+        )
+        for name in names
+    ]
+
+    _emit_rerun_recipe(
+        formatter,
+        colors,
+        timed_out_repos=timed_out,
+        timeout=10,
+    )
+    formatter.finalize()
+
+    raw_out = capsys.readouterr().out
+    ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+    bullet_lines = [
+        line for line in raw_out.splitlines() if "elapsed)" in ansi_re.sub("", line)
+    ]
+    assert len(bullet_lines) == 2
+    assert all("\x1b[" in line for line in bullet_lines)
+
+    arrow_offsets = [ansi_re.sub("", line).index("→") for line in bullet_lines]
+    assert arrow_offsets == [37, 37]

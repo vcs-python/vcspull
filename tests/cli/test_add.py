@@ -889,6 +889,10 @@ def test_handle_add_command_path_mode(
         config_file.write_text(preexisting_yaml, encoding="utf-8")
 
     expected_input = prompt_response if prompt_response is not None else "y"
+    # Mock stdin as a TTY alongside builtins.input so interactive prompts run.
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
     monkeypatch.setattr("builtins.input", lambda _: expected_input)
 
     repo_arg: str
@@ -1042,6 +1046,10 @@ def test_handle_add_command_abort_uses_private_path(
         merge_duplicates=True,
     )
 
+    # Mock stdin as a TTY alongside builtins.input so interactive prompts run.
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
     monkeypatch.setattr("builtins.input", lambda _: "n")
 
     handle_add_command(args)
@@ -1901,6 +1909,10 @@ def test_handle_add_command_url_mode(
     if preexisting_yaml is not None:
         config_file.write_text(preexisting_yaml, encoding="utf-8")
 
+    # Mock stdin as a TTY alongside builtins.input so interactive prompts run.
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
     monkeypatch.setattr(
         "builtins.input",
         lambda _: prompt_response if prompt_response is not None else "y",
@@ -2034,6 +2046,10 @@ def test_handle_add_command_prompt_declines_non_decimal_digit(
     assert "²".isdigit()
     assert not "²".isdecimal()
 
+    # Mock stdin as a TTY alongside builtins.input so interactive prompts run.
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
     monkeypatch.setattr("builtins.input", lambda _: "²")
 
     args = argparse.Namespace(
@@ -2298,6 +2314,10 @@ def test_handle_add_command_preview_matches_chosen_workspace(
     config_file = tmp_path / ".vcspull.yaml"
     config_file.write_text(TWO_ROOT_CONFIG, encoding="utf-8")
 
+    # Mock stdin as a TTY alongside builtins.input so interactive prompts run.
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
     monkeypatch.setattr("builtins.input", lambda _: "2")
 
     args = argparse.Namespace(
@@ -2499,3 +2519,146 @@ def test_save_config_or_log_error_failure(
 
     assert result is False
     assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+def test_handle_add_command_bounds_large_workspace_menu_and_expands_on_question(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """--yes skips the menu; interactive >10 roots caps at 10 and '?' expands all."""
+    from tests.helpers import write_config
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    config_file = tmp_path / ".vcspull.json"
+    many_roots = {
+        f"~/ws-{idx:02d}/": {f"r{idx}": f"git+https://example.com/r{idx}.git"}
+        for idx in range(1, 15)
+    }
+    write_config(config_file, json.dumps(many_roots, indent=2))
+
+    # --yes on default ~/.vcspull.json discovers JSON home config and skips menu.
+    yes_args = argparse.Namespace(
+        repo_path="https://github.com/pallets/flask.git",
+        url=None,
+        override_name=None,
+        config=None,
+        workspace_root_path=None,
+        dry_run=False,
+        assume_yes=True,
+        merge_duplicates=True,
+    )
+    handle_add_command(yes_args)
+    yes_messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "workspace roots in" not in yes_messages
+    saved = json.loads(config_file.read_text(encoding="utf-8"))
+    assert "flask" in saved["~/ws-01/"]
+
+    caplog.clear()
+    prompts: list[str] = []
+    responses = iter(["?", "14"])
+
+    def _fake_input(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(responses)
+
+    # Mock stdin as a TTY alongside builtins.input to drive '?' expansion.
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
+    monkeypatch.setattr("builtins.input", _fake_input)
+    interactive_args = argparse.Namespace(
+        repo_path="https://github.com/pallets/click.git",
+        url=None,
+        override_name=None,
+        config=None,
+        workspace_root_path=None,
+        dry_run=False,
+        assume_yes=False,
+        merge_duplicates=True,
+    )
+    handle_add_command(interactive_args)
+    plain = re.sub(
+        r"\x1b\[[0-9;]*m",
+        "",
+        "\n".join(record.getMessage() for record in caplog.records),
+    )
+    assert "and 4 more workspace roots (enter '?' to list all)" in plain
+    assert plain.count("1) ~/ws-01/") == 1
+    assert "14) ~/ws-14/" in plain
+    assert "[y/N/1-14/?]" in prompts[0]
+    assert "[y/N/1-14]" in prompts[1]
+    saved_after = json.loads(config_file.read_text(encoding="utf-8"))
+    assert "click" in saved_after["~/ws-14/"]
+
+
+def test_add_respects_no_color_and_non_tty_stdin(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Suppress ANSI under ``NO_COLOR`` and refuse non-TTY ``add`` prompts."""
+    from vcspull.cli import cli
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    repo_path = tmp_path / "code" / "demo-repo"
+    init_git_repo(repo_path, "https://github.com/example/demo-repo.git")
+    config_file = tmp_path / ".vcspull.yaml"
+
+    prompts: list[str] = []
+
+    def _capture_prompt(prompt: str) -> str:
+        prompts.append(prompt)
+        return "n"
+
+    # Mock TTY stdin/stdout with NO_COLOR=1 to verify zero ANSI escapes leak.
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", _capture_prompt)
+
+    cli(["add", str(repo_path), "--file", str(config_file)])
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "\x1b[" not in logged
+    assert len(prompts) == 1
+    assert "\x1b[" not in prompts[0]
+    assert not config_file.exists()
+
+    # --color never also suppresses ANSI when NO_COLOR is unset on a TTY.
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    caplog.clear()
+    prompts.clear()
+    cli(["add", str(repo_path), "--file", str(config_file), "--color", "never"])
+    assert "\x1b[" not in "\n".join(record.getMessage() for record in caplog.records)
+    assert "\x1b[" not in prompts[0]
+
+    # Non-TTY stdin without --yes must fail cleanly without calling input().
+    monkeypatch.setenv("NO_COLOR", "1")
+    caplog.clear()
+
+    def _forbid_input(_prompt: str = "") -> str:
+        msg = "input() must not be called when stdin is not a TTY"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeNonTTY", (), {"isatty": lambda self: False})()
+    )
+    monkeypatch.setattr("builtins.input", _forbid_input)
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli(["add", str(repo_path), "--file", str(config_file)])
+
+    assert excinfo.value.code == 1
+    non_tty_logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Non-interactive mode" in non_tty_logged
+    assert "\x1b[" not in non_tty_logged
+    assert not config_file.exists()
