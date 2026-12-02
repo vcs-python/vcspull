@@ -3,7 +3,8 @@ revision = 3
 requires-python = ">=3.11, <4.0"
 resolution-markers = [
     "python_full_version >= '3.15'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.15'",
+    "python_full_version >= '3.12' and python_full_version < '3.15'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12'",
     "python_full_version < '3.11.5'",
 ]
 
@@ -16,6 +17,7 @@ gp-furo-theme = false
 gp-libs = false
 gp-sphinx = false
 libvcs = false
+libvt = false
 sphinx-autodoc-api-style = false
 sphinx-autodoc-argparse = false
 sphinx-autodoc-docutils = false
@@ -566,6 +568,24 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/aa/16/8e3f68cd3706181df890705a6957680f6875b0f3546cf0394e185e6c8bfa/libvcs-0.48.0.tar.gz", hash = "sha256:d69ec3c3523e3ba31d3bee59e8a79183d92e349fd1ba83880ca28b09a3697305", size = 776746, upload-time = "2026-11-29T21:33:22.472Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/16/09/3a024a2feb6c9144bc7d9325a3200e208a777035d38517169a4cff5e6f1e/libvcs-0.48.0-py3-none-any.whl", hash = "sha256:08106c7ff466e16bd78773dfc489a0c1144b2eaf0c60d21eeae75b04392693ae", size = 164028, upload-time = "2026-11-29T21:33:20.847Z" },
+]
+
+[[package]]
+name = "libvt"
+version = "0.0.1a5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/96/2eb9fb46534a28d767fe67c22df198e39f0634a09c90395f38f825754f8b/libvt-0.0.1a5.tar.gz", hash = "sha256:704af5c37012783a96203fdbf346b60ebe8e3792ee7d5abfc37e2e63cf83c088", size = 401839, upload-time = "2026-12-01T03:22:55.088Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/86/f8/e7c31defff03fec80cc23f22a8d22d4483d3da5816a64954e9105d8ce803/libvt-0.0.1a5-py3-none-any.whl", hash = "sha256:c161e07791fb84acee3491f4b1e9646d15ba1dea8d2c285f1b9f6771799a0fe5", size = 253987, upload-time = "2026-12-01T03:22:53.849Z" },
+]
+
+[package.optional-dependencies]
+pytest = [
+    { name = "pytest" },
+]
+syrupy = [
+    { name = "pytest" },
+    { name = "syrupy" },
 ]
 
 [[package]]
@@ -1332,7 +1352,8 @@ version = "4.1.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.15'",
+    "python_full_version >= '3.12' and python_full_version < '3.15'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/82/77/d59ca6aa338bdd8d880234d15b7c466cb176e44502899a9df81ba2e13cd0/soupsieve-4.1.3.tar.gz", hash = "sha256:13f70186c8f40bf8d0ff7bbab09a18fb149600b465269207b5e5b588f55fda08", size = 181564, upload-time = "2026-11-20T12:58:27.613Z" }
 wheels = [
@@ -1798,6 +1819,7 @@ dev = [
     { name = "gp-libs" },
     { name = "gp-sphinx" },
     { name = "jsonschema" },
+    { name = "libvt", extra = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1833,6 +1855,7 @@ lint = [
 testing = [
     { name = "gp-libs" },
     { name = "jsonschema" },
+    { name = "libvt", extra = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1869,6 +1892,7 @@ dev = [
     { name = "gp-libs", specifier = ">=0.0.19" },
     { name = "gp-sphinx", specifier = "==0.1.0a39" },
     { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a5,<0.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1904,6 +1928,7 @@ lint = [
 testing = [
     { name = "gp-libs", specifier = ">=0.0.19" },
     { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a5,<0.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
