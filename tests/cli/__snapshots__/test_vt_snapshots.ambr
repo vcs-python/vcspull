@@ -1,0 +1,977 @@
+# serializer version: 1
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_always_pipe]
+  size=74x11 cursor=(9,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r1[0..7]: fg=magenta
+    r2[2..3]: fg=blue
+    r2[4..10]: fg=cyan
+    r2[11..12]: fg=blue
+    r3[6..8]: fg=blue
+    r3[9..12]: fg=yellow
+    r3[13..20]: fg=cyan
+    r3[21..22]: fg=blue
+    r4[6..8]: fg=blue
+    r4[9..15]: fg=yellow
+    r4[16..20]: fg=cyan
+    r4[21..22]: fg=blue
+    r5[2..3]: fg=blue
+    r5[4..11]: fg=cyan
+    r5[12..13]: fg=blue
+    r7[0..8]: fg=magenta
+    r8[2..3]: fg=blue
+    r8[4..9]: fg=cyan
+    r8[10..11]: fg=blue
+# ---
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_auto_no_color_env]
+  size=74x11 cursor=(9,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_auto_tty]
+  size=74x11 cursor=(9,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r1[0..7]: fg=magenta
+    r2[2..3]: fg=blue
+    r2[4..10]: fg=cyan
+    r2[11..12]: fg=blue
+    r3[6..8]: fg=blue
+    r3[9..12]: fg=yellow
+    r3[13..20]: fg=cyan
+    r3[21..22]: fg=blue
+    r4[6..8]: fg=blue
+    r4[9..15]: fg=yellow
+    r4[16..20]: fg=cyan
+    r4[21..22]: fg=blue
+    r5[2..3]: fg=blue
+    r5[4..11]: fg=cyan
+    r5[12..13]: fg=blue
+    r7[0..8]: fg=magenta
+    r8[2..3]: fg=blue
+    r8[4..9]: fg=cyan
+    r8[10..11]: fg=blue
+# ---
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_never_tty]
+  size=74x11 cursor=(9,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_always_pipe]
+  size=74x4 cursor=(2,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=blue
+    r0[2..9]: fg=cyan
+    r0[9..13]: fg=magenta
+    r0[13..23]: fg=cyan
+    r0[24..25]: fg=blue
+    r0[40..44]: fg=magenta
+    r1[2..6]: fg=blue
+    r1[44..48]: fg=magenta
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_auto_no_color_env]
+  size=74x4 cursor=(2,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_auto_tty]
+  size=74x4 cursor=(2,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=blue
+    r0[2..9]: fg=cyan
+    r0[9..13]: fg=magenta
+    r0[13..23]: fg=cyan
+    r0[24..25]: fg=blue
+    r0[40..44]: fg=magenta
+    r1[2..6]: fg=blue
+    r1[44..48]: fg=magenta
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_never_tty]
+  size=74x4 cursor=(2,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_status_concurrent_tty_progress_vt_snapshot
+  size=74x8 cursor=(7,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │Progress: 1/1 ✓:1 ✗:0                                                     │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │                                                                          │
+  │Summary: 1 repositories, 1 exist, 0 missing                               │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[14..17]: fg=green
+    r0[18..21]: fg=red
+    r1[0..1]: fg=green
+    r1[2..6]: fg=cyan
+    r1[8..35]: fg=yellow
+    r2[2..7]: fg=blue
+    r3[2..9]: fg=blue
+    r4[2..15]: fg=blue
+    r6[0..8]: fg=cyan
+    r6[25..26]: fg=green
+    r6[34..35]: fg=red
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_always_pipe]
+  size=74x14 cursor=(12,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[2..7]: fg=cyan
+    r0[9..19]: fg=green
+    r1[2..7]: fg=blue
+    r2[2..9]: fg=blue
+    r3[2..15]: fg=blue
+    r4[0..1]: fg=green
+    r4[2..6]: fg=cyan
+    r4[8..35]: fg=yellow
+    r5[2..7]: fg=blue
+    r6[2..9]: fg=blue
+    r7[2..15]: fg=blue
+    r8[0..1]: fg=red
+    r8[2..7]: fg=cyan
+    r8[9..16]: fg=red
+    r9[2..7]: fg=blue
+    r11[0..8]: fg=cyan
+    r11[25..26]: fg=green
+    r11[34..35]: fg=red
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_auto_no_color_env]
+  size=74x14 cursor=(12,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_auto_tty]
+  size=74x14 cursor=(12,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[2..7]: fg=cyan
+    r0[9..19]: fg=green
+    r1[2..7]: fg=blue
+    r2[2..9]: fg=blue
+    r3[2..15]: fg=blue
+    r4[0..1]: fg=green
+    r4[2..6]: fg=cyan
+    r4[8..35]: fg=yellow
+    r5[2..7]: fg=blue
+    r6[2..9]: fg=blue
+    r7[2..15]: fg=blue
+    r8[0..1]: fg=red
+    r8[2..7]: fg=cyan
+    r8[9..16]: fg=red
+    r9[2..7]: fg=blue
+    r11[0..8]: fg=cyan
+    r11[25..26]: fg=green
+    r11[34..35]: fg=red
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_never_tty]
+  size=74x14 cursor=(12,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_always_pipe]
+  size=78x11 cursor=(7,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│W
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[6..7]: fg=green
+    r0[22..23]: fg=yellow
+    r0[39..40]: fg=blue
+    r0[56..57]: fg=yellow
+    r0[71..72]: fg=red
+    r3[0..7]: fg=magenta
+    r4[2..3]: fg=green
+    r4[4..9]: fg=cyan
+    r4[11..23]: fg=blue
+    r4[25..32]: fg=green
+    r5[2..3]: fg=yellow
+    r5[4..9]: fg=cyan
+    r5[11..22]: fg=blue
+    r5[24..48]: fg=yellow
+    r6[0..76]: fg=blue
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_auto_no_color_env]
+  size=78x11 cursor=(8,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Progress: 3/3 +:1 ~:1 ✓:1 ⚠:0 ✗:0                                             │
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│W
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_auto_tty]
+  size=78x11 cursor=(8,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Progress: 3/3 +:1 ~:1 ✓:1 ⚠:0 ✗:0                                             │
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│W
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[14..17]: fg=green
+    r0[18..21]: fg=yellow
+    r0[22..25]: fg=blue
+    r0[26..29]: fg=yellow
+    r0[30..33]: fg=red
+    r1[6..7]: fg=green
+    r1[22..23]: fg=yellow
+    r1[39..40]: fg=blue
+    r1[56..57]: fg=yellow
+    r1[71..72]: fg=red
+    r4[0..7]: fg=magenta
+    r5[2..3]: fg=green
+    r5[4..9]: fg=cyan
+    r5[11..23]: fg=blue
+    r5[25..32]: fg=green
+    r6[2..3]: fg=yellow
+    r6[4..9]: fg=cyan
+    r6[11..22]: fg=blue
+    r6[24..48]: fg=yellow
+    r7[0..76]: fg=blue
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_never_tty]
+  size=78x11 cursor=(8,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Progress: 3/3 +:1 ~:1 ✓:1 ⚠:0 ✗:0                                             │
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│W
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[include_worktrees]
+  size=82x12 cursor=(9,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│W
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing                                                  │
+  │  ~ beta   ~/code/beta  follow configured target                                  │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │  + tag:v1.0.0  ~/wt-alpha-v1 (will create configured worktree)                   │
+  │                                                                                  │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[6..7]: fg=green
+    r0[22..23]: fg=yellow
+    r0[39..40]: fg=blue
+    r0[56..57]: fg=yellow
+    r0[71..72]: fg=red
+    r3[0..7]: fg=magenta
+    r4[2..3]: fg=green
+    r4[4..9]: fg=cyan
+    r4[11..23]: fg=blue
+    r4[25..32]: fg=green
+    r5[2..3]: fg=yellow
+    r5[4..9]: fg=cyan
+    r5[11..22]: fg=blue
+    r5[24..48]: fg=yellow
+    r6[2..3]: fg=blue
+    r6[4..9]: fg=cyan
+    r6[11..23]: fg=blue
+    r6[25..50]: fg=blue
+    r7[0..76]: fg=blue
+    r8[2..3]: fg=green
+    r8[4..14]: fg=cyan
+    r8[16..29]: fg=blue
+    r8[31..62]: fg=green
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[long_view]
+  size=82x15 cursor=(13,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│W
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing git+https://github.com/vcs-python/gamma.git      │
+  │    url: git+https://github.com/vcs-python/gamma.git                              │
+  │  ~ beta   ~/code/beta  follow configured target behind 1                         │
+  │    url: git+https://github.com/vcs-python/beta.git                               │
+  │    ahead/behind: 0/1                                                             │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │    url: git+https://github.com/vcs-python/alpha.git                              │
+  │    ahead/behind: 0/0                                                             │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[6..7]: fg=green
+    r0[22..23]: fg=yellow
+    r0[39..40]: fg=blue
+    r0[56..57]: fg=yellow
+    r0[71..72]: fg=red
+    r3[0..7]: fg=magenta
+    r4[2..3]: fg=green
+    r4[4..9]: fg=cyan
+    r4[11..23]: fg=blue
+    r4[25..76]: fg=green
+    r5[4..52]: fg=blue
+    r6[2..3]: fg=yellow
+    r6[4..9]: fg=cyan
+    r6[11..22]: fg=blue
+    r6[24..57]: fg=yellow
+    r7[4..51]: fg=blue
+    r8[4..21]: fg=blue
+    r9[2..3]: fg=blue
+    r9[4..9]: fg=cyan
+    r9[11..23]: fg=blue
+    r9[25..50]: fg=blue
+    r10[4..52]: fg=blue
+    r11[4..21]: fg=blue
+    r12[0..76]: fg=blue
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[relative_paths]
+  size=82x10 cursor=(8,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│W
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing                                                  │
+  │  ~ beta   ~/code/beta  follow configured target                                  │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[6..7]: fg=green
+    r0[22..23]: fg=yellow
+    r0[39..40]: fg=blue
+    r0[56..57]: fg=yellow
+    r0[71..72]: fg=red
+    r3[0..7]: fg=magenta
+    r4[2..3]: fg=green
+    r4[4..9]: fg=cyan
+    r4[11..23]: fg=blue
+    r4[25..32]: fg=green
+    r5[2..3]: fg=yellow
+    r5[4..9]: fg=cyan
+    r5[11..22]: fg=blue
+    r5[24..48]: fg=yellow
+    r6[2..3]: fg=blue
+    r6[4..9]: fg=cyan
+    r6[11..23]: fg=blue
+    r6[25..50]: fg=blue
+    r7[0..76]: fg=blue
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[show_unchanged]
+  size=82x10 cursor=(8,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│W
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing                                                  │
+  │  ~ beta   ~/code/beta  follow configured target                                  │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[6..7]: fg=green
+    r0[22..23]: fg=yellow
+    r0[39..40]: fg=blue
+    r0[56..57]: fg=yellow
+    r0[71..72]: fg=red
+    r3[0..7]: fg=magenta
+    r4[2..3]: fg=green
+    r4[4..9]: fg=cyan
+    r4[11..23]: fg=blue
+    r4[25..32]: fg=green
+    r5[2..3]: fg=yellow
+    r5[4..9]: fg=cyan
+    r5[11..22]: fg=blue
+    r5[24..48]: fg=yellow
+    r6[2..3]: fg=blue
+    r6[4..9]: fg=cyan
+    r6[11..23]: fg=blue
+    r6[25..50]: fg=blue
+    r7[0..76]: fg=blue
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[summary_only]
+  size=82x5 cursor=(3,0,vis=True) alt=False modes=[LNM]
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│W
+  │)                                                                                 │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[6..7]: fg=green
+    r0[22..23]: fg=yellow
+    r0[39..40]: fg=blue
+    r0[56..57]: fg=yellow
+    r0[71..72]: fg=red
+    r2[0..76]: fg=blue
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[narrow][sync_pty_done_narrow]
+  size=48x8 cursor=(5,0,vis=True) alt=False modes=[]
+  ┌────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                   │
+  │✓ Synced opentelemetry-service → ~/code/opentele│W
+  │metry-service                                   │
+  │                                                │
+  │Summary: 2 repos, 2 synced, 0 failed            │
+  │                                                │
+  │                                                │
+  │                                                │
+  └────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..14]: fg=cyan
+    r0[15..16]: fg=blue
+    r1[0..1]: fg=green
+    r1[9..30]: fg=cyan
+    r1[31..32]: fg=blue
+    r4[0..8]: fg=cyan
+    r4[9..10]: fg=cyan
+    r4[18..19]: fg=green
+    r4[28..29]: fg=red
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[narrow][sync_pty_mid_narrow]
+  size=48x8 cursor=(3,41,vis=False) alt=False modes=[]
+  ┌────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                   │
+  │Cloning into 'opentelemetry-service'...         │
+  │Receiving objects: 64% (32/50)                  │
+  │⠋ Syncing opentelemetry-service ...  0.1s       │
+  │                                                │
+  │                                                │
+  │                                                │
+  │                                                │
+  └────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..14]: fg=cyan
+    r0[15..16]: fg=blue
+    r3[0..1]: fg=cyan
+    r3[10..31]: fg=cyan
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[normal][sync_pty_done_normal]
+  size=76x8 cursor=(4,0,vis=True) alt=False modes=[]
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                                               │
+  │✓ Synced opentelemetry-service → ~/code/opentelemetry-service               │
+  │                                                                            │
+  │Summary: 2 repos, 2 synced, 0 failed                                        │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  └────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..14]: fg=cyan
+    r0[15..16]: fg=blue
+    r1[0..1]: fg=green
+    r1[9..30]: fg=cyan
+    r1[31..32]: fg=blue
+    r3[0..8]: fg=cyan
+    r3[9..10]: fg=cyan
+    r3[18..19]: fg=green
+    r3[28..29]: fg=red
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[normal][sync_pty_mid_normal]
+  size=76x8 cursor=(3,41,vis=False) alt=False modes=[]
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                                               │
+  │Cloning into 'opentelemetry-service'...                                     │
+  │Receiving objects: 64% (32/50)                                              │
+  │⠋ Syncing opentelemetry-service ...  0.1s                                   │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  └────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..14]: fg=cyan
+    r0[15..16]: fg=blue
+    r3[0..1]: fg=cyan
+    r3[10..31]: fg=cyan
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_always_pipe]
+  size=68x4 cursor=(3,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..15]: fg=cyan
+    r0[16..17]: fg=blue
+    r1[0..38]: fg=yellow
+    r2[0..1]: fg=red
+    r2[17..23]: fg=cyan
+    r2[25..43]: fg=red
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_auto_no_color_env]
+  size=68x4 cursor=(3,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_auto_tty]
+  size=68x4 cursor=(3,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..15]: fg=cyan
+    r0[16..17]: fg=blue
+    r1[0..38]: fg=yellow
+    r2[0..1]: fg=red
+    r2[17..23]: fg=cyan
+    r2[25..43]: fg=red
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_never_tty]
+  size=68x4 cursor=(3,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_compacted_step]
+  size=72x7 cursor=(4,46,vis=False) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                         │
+  │✓ Synced vcspull → ~/code/vcspull                                       │
+  │⠋ Syncing [2/5] · 0.1s                                                  │
+  │⠋ Syncing tmuxp  0.1s · Fetching origin                                 │
+  │⠋ Syncing libtmux  0.1s · Counting objects: 12                          │
+  │                                                                        │
+  │                                                                        │
+  └────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..15]: fg=cyan
+    r0[16..17]: fg=blue
+    r1[0..1]: fg=green
+    r1[9..16]: fg=cyan
+    r1[17..18]: fg=blue
+    r2[0..1]: fg=cyan
+    r2[10..15]: fg=blue
+    r2[16..17]: fg=blue
+    r3[0..1]: fg=cyan
+    r3[10..15]: fg=cyan
+    r3[22..23]: fg=blue
+    r3[24..39]: fg=blue
+    r4[0..1]: fg=cyan
+    r4[10..17]: fg=cyan
+    r4[24..25]: fg=blue
+    r4[26..46]: fg=blue
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_compaction_delta]
+  header: size=72x7 cursor=(3,19,vis=False) alt=False modes=[LNM] -> size=72x7 cursor=(4,46,vis=False) alt=False modes=[LNM]
+  row 0 cols 0..31: '⠋ Syncing [0/5] · 0.1s         ' -> '✓ Synced libvcs → ~/code/libvcs'
+  row 1 cols 0..55: '⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)' -> '✓ Synced vcspull → ~/code/vcspull                      '
+  row 2 cols 10..54: 'vcspull  0.1s · Resolving deltas: 50% (7/14)' -> '[2/5] · 0.1s                                '
+  styles: ['  r0[0..1]: fg=cyan', '  r0[10..15]: fg=blue', '  r0[16..17]: fg=blue', '  r1[0..1]: fg=cyan', '  r1[10..16]: fg=cyan', '  r1[23..24]: fg=blue', '  r1[25..55]: fg=blue', '  r2[0..1]: fg=cyan', '  r2[10..17]: fg=cyan', '  r2[24..25]: fg=blue', '  r2[26..54]: fg=blue', '  r3[0..19]: fg=blue'] -> ['  r0[0..1]: fg=green', '  r0[9..15]: fg=cyan', '  r0[16..17]: fg=blue', '  r1[0..1]: fg=green', '  r1[9..16]: fg=cyan', '  r1[17..18]: fg=blue', '  r2[0..1]: fg=cyan', '  r2[10..15]: fg=blue', '  r2[16..17]: fg=blue', '  r3[0..1]: fg=cyan', '  r3[10..15]: fg=cyan', '  r3[22..23]: fg=blue', '  r3[24..39]: fg=blue', '  r4[0..1]: fg=cyan', '  r4[10..17]: fg=cyan', '  r4[24..25]: fg=blue', '  r4[26..46]: fg=blue']
+  - size=72x7 cursor=(3,19,vis=False) alt=False modes=[LNM]
+  + size=72x7 cursor=(4,46,vis=False) alt=False modes=[LNM]
+    ┌────────────────────────────────────────────────────────────────────────┐
+  + │✓ Synced libvcs → ~/code/libvcs                                         │
+  + │✓ Synced vcspull → ~/code/vcspull                                       │
+  - │⠋ Syncing [0/5] · 0.1s                                                  │
+  + │⠋ Syncing [2/5] · 0.1s                                                  │
+    │           ^                                                            │
+  + │⠋ Syncing tmuxp  0.1s · Fetching origin                                 │
+  + │⠋ Syncing libtmux  0.1s · Counting objects: 12                          │
+  - │⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)                 │
+  - │⠋ Syncing vcspull  0.1s · Resolving deltas: 50% (7/14)                  │
+  - │  … +2 more syncing                                                     │
+  - │                                                                        │
+    │                                                                        │
+    │                                                                        │
+    └────────────────────────────────────────────────────────────────────────┘
+    styles:
+  -   r0[0..1]: fg=cyan
+  +   r0[0..1]: fg=green
+  -   r0[10..15]: fg=blue
+  +   r0[9..15]: fg=cyan
+      r0[16..17]: fg=blue
+  -   r1[0..1]: fg=cyan
+  +   r1[0..1]: fg=green
+  -   r1[10..16]: fg=cyan
+  +   r1[9..16]: fg=cyan
+  -   r1[23..24]: fg=blue
+  +   r1[17..18]: fg=blue
+  -   r1[25..55]: fg=blue
+      r2[0..1]: fg=cyan
+  -   r2[10..17]: fg=cyan
+  -   r2[24..25]: fg=blue
+  -   r2[26..54]: fg=blue
+  -   r3[0..19]: fg=blue
+  +   r2[10..15]: fg=blue
+  +   r2[16..17]: fg=blue
+  +   r3[0..1]: fg=cyan
+  +   r3[10..15]: fg=cyan
+  +   r3[22..23]: fg=blue
+  +   r3[24..39]: fg=blue
+  +   r4[0..1]: fg=cyan
+  +   r4[10..17]: fg=cyan
+  +   r4[24..25]: fg=blue
+  +   r4[26..46]: fg=blue
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_done]
+  size=72x7 cursor=(4,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                         │
+  │✓ Synced vcspull → ~/code/vcspull                                       │
+  │✓ Synced tmuxp → ~/code/tmuxp                                           │
+  │✓ Synced libtmux → ~/code/libtmux                                       │
+  │                                                                        │
+  │                                                                        │
+  │                                                                        │
+  └────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..15]: fg=cyan
+    r0[16..17]: fg=blue
+    r1[0..1]: fg=green
+    r1[9..16]: fg=cyan
+    r1[17..18]: fg=blue
+    r2[0..1]: fg=green
+    r2[9..14]: fg=cyan
+    r2[15..16]: fg=blue
+    r3[0..1]: fg=green
+    r3[9..16]: fg=cyan
+    r3[17..18]: fg=blue
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_mid_overflow]
+  size=72x7 cursor=(3,19,vis=False) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────────┐
+  │⠋ Syncing [0/5] · 0.1s                                                  │
+  │⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)                 │
+  │⠋ Syncing vcspull  0.1s · Resolving deltas: 50% (7/14)                  │
+  │  … +2 more syncing                                                     │
+  │                                                                        │
+  │                                                                        │
+  │                                                                        │
+  └────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=cyan
+    r0[10..15]: fg=blue
+    r0[16..17]: fg=blue
+    r1[0..1]: fg=cyan
+    r1[10..16]: fg=cyan
+    r1[23..24]: fg=blue
+    r1[25..55]: fg=blue
+    r2[0..1]: fg=cyan
+    r2[10..17]: fg=cyan
+    r2[24..25]: fg=blue
+    r2[26..54]: fg=blue
+    r3[0..19]: fg=blue
+# ---
+# name: test_sync_indicator_sequential_vt_snapshots[seq_after_stop]
+  size=68x7 cursor=(2,0,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │✓ Synced vcspull → ~/code/vcspull                                   │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  styles:
+    r0[0..1]: fg=green
+    r0[9..15]: fg=cyan
+    r0[16..17]: fg=blue
+    r1[0..1]: fg=green
+    r1[9..16]: fg=cyan
+    r1[17..18]: fg=blue
+# ---
+# name: test_sync_indicator_sequential_vt_snapshots[seq_collapse_delta]
+  header: size=68x7 cursor=(3,26,vis=False) alt=False modes=[LNM] -> size=68x7 cursor=(2,0,vis=True) alt=False modes=[LNM]
+  row 0 cols 0..41: 'From https://github.com/vcs-python/libvcs' -> '✓ Synced libvcs → ~/code/libvcs          '
+  row 1 cols 0..40: '│ Receiving objects: 100% (42/42), done.' -> '✓ Synced vcspull → ~/code/vcspull       '
+  row 2 cols 0..39: '│ Resolving deltas: 100% (14/14), done.' -> '                                       '
+  styles: ['  r3[0..1]: fg=cyan', '  r3[10..16]: fg=cyan'] -> ['  r0[0..1]: fg=green', '  r0[9..15]: fg=cyan', '  r0[16..17]: fg=blue', '  r1[0..1]: fg=green', '  r1[9..16]: fg=cyan', '  r1[17..18]: fg=blue']
+  - size=68x7 cursor=(3,26,vis=False) alt=False modes=[LNM]
+  + size=68x7 cursor=(2,0,vis=True) alt=False modes=[LNM]
+    ┌────────────────────────────────────────────────────────────────────┐
+  - │From https://github.com/vcs-python/libvcs                           │
+  - ││ Receiving objects: 100% (42/42), done.                            │
+  - ││ Resolving deltas: 100% (14/14), done.                             │
+  - │⠋ Syncing libvcs ...  0.1s                                          │
+  + │✓ Synced libvcs → ~/code/libvcs                                     │
+    │^     ^^^^^^^^^^^^^^^^^^^^^^^^^                                     │
+  + │✓ Synced vcspull → ~/code/vcspull                                   │
+  + │                                                                    │
+  + │                                                                    │
+    │                                                                    │
+    │                                                                    │
+    ...
+    └────────────────────────────────────────────────────────────────────┘
+    styles:
+  -   r3[0..1]: fg=cyan
+  +   r0[0..1]: fg=green
+  -   r3[10..16]: fg=cyan
+  +   r0[9..15]: fg=cyan
+  +   r0[16..17]: fg=blue
+  +   r1[0..1]: fg=green
+  +   r1[9..16]: fg=cyan
+  +   r1[17..18]: fg=blue
+# ---
+# name: test_sync_indicator_sequential_vt_snapshots[seq_mid_sync]
+  size=68x7 cursor=(3,26,vis=False) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────┐
+  │From https://github.com/vcs-python/libvcs                           │
+  ││ Receiving objects: 100% (42/42), done.                            │
+  ││ Resolving deltas: 100% (14/14), done.                             │
+  │⠋ Syncing libvcs ...  0.1s                                          │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  styles:
+    r3[0..1]: fg=cyan
+    r3[10..16]: fg=cyan
+# ---
+# name: test_vcspull_help_formatter_vt_snapshots[ansi_theme]
+  size=76x14 cursor=(9,34,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │Synchronize VCS repositories.                                               │
+  │                                                                            │
+  │examples:                                                                   │
+  │  vcspull sync --all                                                        │
+  │  vcspull sync --jobs 4 --all                                               │
+  │  vcspull sync "django-*"                                                   │
+  │  vcspull sync --include-worktrees --all                                    │
+  │  vcspull sync --dry-run --all                                              │
+  │  vcspull sync -f ./myrepos.yaml --all                                      │
+  │  vcspull sync -w ~/code myproject                                          │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  └────────────────────────────────────────────────────────────────────────────┘
+  styles:
+    r2[0..9]: bold fg=blue
+    r3[2..9]: bold fg=magenta
+    r3[10..14]: bold fg=green
+    r3[15..20]: bold fg=cyan
+    r4[2..9]: bold fg=magenta
+    r4[10..14]: bold fg=green
+    r4[15..21]: bold fg=cyan
+    r4[22..23]: bold fg=yellow
+    r4[24..29]: bold fg=cyan
+    r5[2..9]: bold fg=magenta
+    r5[10..14]: bold fg=green
+    r6[2..9]: bold fg=magenta
+    r6[10..14]: bold fg=green
+    r6[15..34]: bold fg=cyan
+    r6[35..40]: bold fg=cyan
+    r7[2..9]: bold fg=magenta
+    r7[10..14]: bold fg=green
+    r7[15..24]: bold fg=cyan
+    r7[25..30]: bold fg=cyan
+    r8[2..9]: bold fg=magenta
+    r8[10..14]: bold fg=green
+    r8[15..17]: bold fg=green
+    r8[18..32]: bold fg=yellow
+    r8[33..38]: bold fg=cyan
+    r9[2..9]: bold fg=magenta
+    r9[10..14]: bold fg=green
+    r9[15..17]: bold fg=green
+    r9[18..24]: bold fg=yellow
+# ---
+# name: test_vcspull_help_formatter_vt_snapshots[no_color_plain]
+  size=76x14 cursor=(9,34,vis=True) alt=False modes=[LNM]
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │Synchronize VCS repositories.                                               │
+  │                                                                            │
+  │examples:                                                                   │
+  │  vcspull sync --all                                                        │
+  │  vcspull sync --jobs 4 --all                                               │
+  │  vcspull sync "django-*"                                                   │
+  │  vcspull sync --include-worktrees --all                                    │
+  │  vcspull sync --dry-run --all                                              │
+  │  vcspull sync -f ./myrepos.yaml --all                                      │
+  │  vcspull sync -w ~/code myproject                                          │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  └────────────────────────────────────────────────────────────────────────────┘
+# ---
