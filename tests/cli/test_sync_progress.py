@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import time
 
 import pytest
@@ -155,13 +156,14 @@ def test_build_indicator_enabled_in_human_mode() -> None:
 
 
 def test_write_clears_spinner_line_before_emitting_in_tty() -> None:
-    r"""A concurrent writer clears the spinner's in-flight line first.
+    r"""A concurrent writer deletes the spinner's in-flight line first.
 
     Models the real-world interleave: libvcs emits a log record while the
-    spinner is mid-draw. Without the clear-then-write sequence the log
-    message would tack onto the spinner line and produce artefacts like
-    ``Already on 'main'ec ...  1.1s``. The guard: every ``write()`` in a
-    TTY must emit ``\r\033[2K`` when the spinner has a drawn line.
+    spinner is mid-draw. Without clearing first, the log message would tack
+    onto the spinner line and produce artefacts like
+    ``Already on 'main'ec ...  1.1s``. Every ``write()`` in sequential TTY
+    mode deletes the rendered block via DL (``\r\x1b[1M`` when no panel rows
+    are visible) before printing the permanent text.
     """
     stream = io.StringIO()
     indicator = SyncStatusIndicator(enabled=True, stream=stream, tty=True)
@@ -173,10 +175,10 @@ def test_write_clears_spinner_line_before_emitting_in_tty() -> None:
     indicator.write("|git| (codex) Updating to 'main'\n")
 
     out = stream.getvalue()
-    # CR + ERASE_LINE must appear before the message, not after it.
-    clear_idx = out.find("\r\x1b[2K")
+    # CR + DL(1) must appear before the message, not after it.
+    clear_idx = out.find("\r\x1b[1M")
     msg_idx = out.find("Updating")
-    assert clear_idx != -1, "expected clear-line sequence before the write"
+    assert clear_idx != -1, "expected DL sequence before the write"
     assert msg_idx > clear_idx, "clear must precede the actual text"
     # After a concurrent write, the spinner should redraw from scratch; the
     # lingering line-length counter is reset so the next frame does a full
@@ -932,3 +934,128 @@ def test_multirow_reassembles_split_chunks_and_preserves_start_order() -> None:
     assert quiet_ind._slots[0] is not None
     assert quiet_ind._slots[0].last_message == ""
     quiet_ind.close()
+
+
+_CSI_TOKEN_RE = re.compile(r"\x1b\[([0-9;?]*)([@-~])|\r|\n|[^\x1b\r\n]+")
+
+
+def _replay_sequential_ansi(raw: str) -> list[str]:
+    """Replay sequential TTY output onto a line buffer supporting CUU, EL, and DL."""
+    lines: list[str] = [""]
+    row = 0
+    col = 0
+    for match in _CSI_TOKEN_RE.finditer(raw):
+        token = match.group(0)
+        if token == "\r":
+            col = 0
+        elif token == "\n":
+            row += 1
+            col = 0
+            if row >= len(lines):
+                lines.append("")
+        elif token.startswith("\x1b["):
+            params, final = match.group(1), match.group(2)
+            if params.startswith("?") or final == "m":
+                continue
+            if final == "A":
+                count = int(params) if params else 1
+                row = max(0, row - count)
+            elif final == "K":
+                mode = int(params) if params else 0
+                if mode == 2:
+                    lines[row] = ""
+                elif mode == 0:
+                    lines[row] = lines[row][:col]
+            elif final == "M":
+                count = int(params) if params else 1
+                del lines[row : row + count]
+                if row >= len(lines):
+                    lines.append("")
+        else:
+            while len(lines) <= row:
+                lines.append("")
+            if col > len(lines[row]):
+                lines[row] += " " * (col - len(lines[row]))
+            lines[row] = lines[row][:col] + token + lines[row][col + len(token) :]
+            col += len(token)
+    return lines
+
+
+def test_write_deletes_panel_and_spinner_rows_via_dl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r"""``write()`` collapses panel + spinner rows with DL so no blank rows linger."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        output_lines=3,
+        slots=1,
+        size_provider=lambda: (80, 10),
+    )
+    # Prevent background refresh ticks so frame rendering is deterministic.
+    monkeypatch.setattr(indicator, "_tty_loop", lambda: None)
+
+    indicator.start_repo("alpha")
+    indicator.add_output_line("Receiving objects: 50%\nResolving deltas: 20%\n")
+    indicator._render_tty(frame="⠋", name="alpha", elapsed=0.1)
+
+    before_write = len(stream.getvalue())
+    indicator.write("logged mid-sync\n")
+    write_delta = stream.getvalue()[before_write:]
+
+    assert write_delta == "\x1b[2A\r\x1b[3Mlogged mid-sync\n"
+    assert _replay_sequential_ansi(stream.getvalue()) == ["logged mid-sync", ""]
+
+    indicator._render_tty(frame="⠙", name="alpha", elapsed=0.2)
+    assert _replay_sequential_ansi(stream.getvalue()) == [
+        "logged mid-sync",
+        "Receiving objects: 50%",
+        "Resolving deltas: 20%",
+        "⠙ Syncing alpha ...  0.2s",
+    ]
+
+    assert indicator.stop_repo() is False
+    indicator.write("✓ Synced alpha\n")
+
+    before_close = len(stream.getvalue())
+    indicator.close()
+    close_delta = stream.getvalue()[before_close:]
+
+    assert "\x1b[1M" not in close_delta
+    assert close_delta == "\x1b[?25h"
+    assert _replay_sequential_ansi(stream.getvalue()) == [
+        "logged mid-sync",
+        "✓ Synced alpha",
+        "",
+    ]
+
+
+def test_clear_block_noop_when_nothing_rendered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r"""``close()`` / ``_clear_block()`` does not delete cursor row when idle."""
+    stream = io.StringIO()
+    indicator = SyncStatusIndicator(
+        enabled=True,
+        stream=stream,
+        tty=True,
+        output_lines=3,
+        slots=1,
+    )
+    # Prevent background refresh ticks so nothing renders before close().
+    monkeypatch.setattr(indicator, "_tty_loop", lambda: None)
+
+    indicator.start_repo("alpha")
+    assert indicator.stop_repo() is False
+    # Leave the cursor resting on a populated line without a trailing newline.
+    indicator.write("✓ Synced alpha")
+
+    before_close = len(stream.getvalue())
+    indicator.close()
+    indicator.close()
+    close_delta = stream.getvalue()[before_close:]
+
+    assert "M" not in close_delta
+    assert _replay_sequential_ansi(stream.getvalue()) == ["✓ Synced alpha"]

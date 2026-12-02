@@ -59,6 +59,19 @@ drill-down (`?` / `??`), write the prompt text to `stderr` (requiring both
 {ref}`cli-import` (`--prune-untracked`), {ref}`cli-add`, {ref}`cli-fmt`,
 {ref}`cli-migrate`, and {ref}`cli-sync` timeout recipes (#600).
 
+#### Sequential progress panel cleanup, ANSI column alignment, and non-TTY prompt guards (#602, #603)
+
+Sequential TTY runs of {ref}`cli-sync` now delete rendered progress panel and
+spinner rows before printing mid-repository log lines and leave the cursor row
+intact when closing an idle indicator (#602).
+
+Colored {ref}`cli-worktree` plan listings and `vcspull sync` timeout rerun
+recipes now pad visible column widths before applying ANSI colors so columns
+stay aligned across `--color always` and `--color never` (#603). {ref}`cli-add`
+and {ref}`cli-discover` now honor `NO_COLOR` and `--color {auto,always,never}`,
+and exit cleanly with an error instead of reading from `stdin` when invoked
+non-interactively without `--yes` (#603).
+
 ## vcspull v1.70.1 (2026-11-29)
 
 vcspull v1.70.1 recognizes unprefixed `git://` and `svn://` daemon URLs,
