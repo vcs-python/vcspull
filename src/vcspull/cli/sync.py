@@ -1210,7 +1210,7 @@ def _emit_rerun_recipe(
     for repo in shown_timed_out:
         display_path = str(PrivatePath(repo.path))
         formatter.emit_text(
-            f"  {colors.warning('-')} {colors.info(repo.name):<32} "
+            f"  {colors.warning('-')} {colors.info(repo.name.ljust(32))} "
             f"{colors.muted('→')} {display_path}  "
             f"({colors.muted(f'{repo.duration:.1f}s elapsed')})",
         )

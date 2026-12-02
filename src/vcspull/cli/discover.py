@@ -8,10 +8,9 @@ import logging
 import os
 import pathlib
 import subprocess
+import sys
 import traceback
 import typing as t
-
-from colorama import Fore, Style
 
 from vcspull._internal import preview
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
@@ -38,6 +37,8 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import MultipleConfigError, VCSPullError
+
+from ._colors import Colors, get_color_mode
 
 log = logging.getLogger(__name__)
 
@@ -273,6 +274,12 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         dest="include_worktrees",
         help="include git worktrees in discovery (excluded by default)",
     )
+    parser.add_argument(
+        "--color",
+        choices=["auto", "always", "never"],
+        default="auto",
+        help="when to use colors (default: auto)",
+    )
     parser.set_defaults(merge_duplicates=True)
 
 
@@ -320,7 +327,8 @@ def discover_repos(
     shallow: bool = False,
     depth: int | None = None,
     include_project: bool = True,
-) -> None:
+    color: str = "auto",
+) -> int:
     """Scan filesystem for git repositories and add to vcspull config.
 
     Parameters
@@ -348,10 +356,36 @@ def discover_repos(
         overrides ``shallow``.
     include_project : bool
         Whether project configs count when checking for handle collisions.
+    color : str
+        Color output mode (``auto``, ``always``, or ``never``).
+
+    Returns
+    -------
+    int
+        Exit code (``0`` on success or interactive abort, ``1`` when
+        confirmation is required on a non-TTY stdin).
+
+    Examples
+    --------
+    >>> scan = tmp_path / "empty"
+    >>> scan.mkdir()
+    >>> discover_repos(
+    ...     scan_dir_str=str(scan),
+    ...     config_file_path_str=str(tmp_path / ".vcspull.yaml"),
+    ...     recursive=False,
+    ...     workspace_root_override=None,
+    ...     yes=True,
+    ...     dry_run=True,
+    ...     trust_project=True,
+    ...     color="never",
+    ... )
+    0
     """
+    colors = Colors(get_color_mode(color))
+
     if depth is not None and depth < 1:
         log.error("--depth must be a positive integer (got %s)", depth)
-        return
+        return 0
 
     scan_dir = expand_dir(pathlib.Path(scan_dir_str))
 
@@ -371,17 +405,13 @@ def discover_repos(
             log.error(
                 "Multiple home_config files found, please specify one with -f/--file",
             )
-            return
+            return 0
         if not home_configs:
             config_file_path = pathlib.Path.cwd() / ".vcspull.yaml"
             log.info(
-                "%si%s No config specified and no default "
-                "home config, will use/create %s%s%s",
-                Fore.CYAN,
-                Style.RESET_ALL,
-                Fore.BLUE,
-                PrivatePath(config_file_path),
-                Style.RESET_ALL,
+                "%s No config specified and no default home config, will use/create %s",
+                colors.info("i"),
+                colors.muted(str(PrivatePath(config_file_path))),
             )
         else:
             config_file_path = home_configs[0]
@@ -399,7 +429,7 @@ def discover_repos(
         trust_project=trust_project,
         explicit=bool(config_file_path_str),
     ):
-        return
+        return 0
 
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
@@ -415,7 +445,7 @@ def discover_repos(
                 "Config file %s is not a valid YAML dictionary.",
                 display_config_path,
             )
-            return
+            return 0
         except Exception:
             log.exception(
                 "Error loading YAML from %s. Aborting.",
@@ -423,7 +453,7 @@ def discover_repos(
             )
             if log.isEnabledFor(logging.DEBUG):
                 traceback.print_exc()
-            return
+            return 0
         if raw_config is None:
             raw_config = {}
         elif not isinstance(raw_config, dict):
@@ -431,17 +461,14 @@ def discover_repos(
                 "Config file %s is not a valid YAML dictionary.",
                 display_config_path,
             )
-            return
+            return 0
     else:
         raw_config = {}
         duplicate_root_occurrences = {}
         log.info(
-            "%si%s Config file %s%s%s not found. A new one will be created.",
-            Fore.CYAN,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
+            "%s Config file %s not found. A new one will be created.",
+            colors.info("i"),
+            colors.muted(display_config_path),
         )
 
     duplicate_merge_conflicts: list[str] = []
@@ -460,16 +487,11 @@ def discover_repos(
         if duplicate_merge_changes and duplicate_merge_details:
             for label, occurrence_count in duplicate_merge_details:
                 log.info(
-                    "%s•%s Merged %s%d%s duplicate entr%s for workspace root %s%s%s",
-                    Fore.BLUE,
-                    Style.RESET_ALL,
-                    Fore.YELLOW,
-                    occurrence_count,
-                    Style.RESET_ALL,
+                    "%s Merged %s duplicate entr%s for workspace root %s",
+                    colors.muted("•"),
+                    colors.warning(str(occurrence_count)),
                     "y" if occurrence_count == 1 else "ies",
-                    Fore.MAGENTA,
-                    label,
-                    Style.RESET_ALL,
+                    colors.highlight(label),
                 )
     elif duplicate_root_occurrences:
         duplicate_merge_details = [
@@ -477,16 +499,11 @@ def discover_repos(
         ]
         for label, occurrence_count in duplicate_merge_details:
             log.warning(
-                "%s•%s Duplicate workspace root %s%s%s appears %s%d%s time%s; "
+                "%s Duplicate workspace root %s appears %s time%s; "
                 "skipping merge because --no-merge was provided.",
-                Fore.BLUE,
-                Style.RESET_ALL,
-                Fore.MAGENTA,
-                label,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                occurrence_count,
-                Style.RESET_ALL,
+                colors.muted("•"),
+                colors.highlight(label),
+                colors.warning(str(occurrence_count)),
                 "" if occurrence_count == 1 else "s",
             )
 
@@ -614,14 +631,11 @@ def discover_repos(
 
     if not found_repos:
         log.info(
-            "%s!%s No git repositories found in %s%s%s. Nothing to import.",
-            Fore.YELLOW,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            PrivatePath(scan_dir),
-            Style.RESET_ALL,
+            "%s No git repositories found in %s. Nothing to import.",
+            colors.warning("!"),
+            colors.muted(str(PrivatePath(scan_dir))),
         )
-        return
+        return 0
 
     repos_to_add: list[_FoundRepo] = []
     existing_repos: list[_FoundRepo] = []
@@ -691,9 +705,8 @@ def discover_repos(
             explicit=explicit_target,
         ):
             log.warning(
-                "%s!%s Skipping '%s': %s. Rename or remove that alias to add it.",
-                Fore.YELLOW,
-                Style.RESET_ALL,
+                "%s Skipping '%s': %s. Rename or remove that alias to add it.",
+                colors.warning("!"),
                 name,
                 conflict,
             )
@@ -711,22 +724,16 @@ def discover_repos(
         # Show summary only when there are many existing repos
         if len(existing_repos) > 5:
             log.info(
-                "%s!%s Found %s%d%s existing repositories already in configuration.",
-                Fore.YELLOW,
-                Style.RESET_ALL,
-                Fore.CYAN,
-                len(existing_repos),
-                Style.RESET_ALL,
+                "%s Found %s existing repositories already in configuration.",
+                colors.warning("!"),
+                colors.info(str(len(existing_repos))),
             )
         else:
             # Show details only for small numbers
             log.info(
-                "%s!%s Found %s%d%s existing repositories in configuration:",
-                Fore.YELLOW,
-                Style.RESET_ALL,
-                Fore.CYAN,
-                len(existing_repos),
-                Style.RESET_ALL,
+                "%s Found %s existing repositories in configuration:",
+                colors.warning("!"),
+                colors.info(str(len(existing_repos))),
             )
             for name, url, workspace_path, _shallow, _depth in existing_repos:
                 workspace_label = workspace_map.get(workspace_path)
@@ -740,22 +747,12 @@ def discover_repos(
                     workspace_map[workspace_path] = workspace_label
                     raw_config.setdefault(workspace_label, {})
                 log.info(
-                    "  %s•%s %s%s%s (%s%s%s) at %s%s%s%s in %s%s%s",
-                    Fore.BLUE,
-                    Style.RESET_ALL,
-                    Fore.CYAN,
-                    name,
-                    Style.RESET_ALL,
-                    Fore.YELLOW,
-                    url,
-                    Style.RESET_ALL,
-                    Fore.MAGENTA,
-                    workspace_label,
-                    name,
-                    Style.RESET_ALL,
-                    Fore.BLUE,
-                    display_config_path,
-                    Style.RESET_ALL,
+                    "  %s %s (%s) at %s in %s",
+                    colors.muted("•"),
+                    colors.info(name),
+                    colors.warning(url),
+                    colors.highlight(f"{workspace_label}{name}"),
+                    colors.muted(display_config_path),
                 )
 
     changes_made = merge_duplicates and (
@@ -765,23 +762,17 @@ def discover_repos(
     if not repos_to_add:
         if existing_repos:
             log.info(
-                "%s✓%s All found repositories already exist in the configuration. "
-                "%sNothing to do.%s",
-                Fore.GREEN,
-                Style.RESET_ALL,
-                Fore.GREEN,
-                Style.RESET_ALL,
+                "%s All found repositories already exist in the configuration. %s",
+                colors.success("✓"),
+                colors.success("Nothing to do."),
             )
         if changes_made and not dry_run:
             try:
                 save_config(config_file_path, raw_config)
                 log.info(
-                    "%s✓%s Successfully updated %s%s%s.",
-                    Fore.GREEN,
-                    Style.RESET_ALL,
-                    Fore.BLUE,
-                    display_config_path,
-                    Style.RESET_ALL,
+                    "%s Successfully updated %s.",
+                    colors.success("✓"),
+                    colors.muted(display_config_path),
                 )
             except Exception:
                 log.exception(
@@ -790,17 +781,17 @@ def discover_repos(
                 )
                 if log.isEnabledFor(logging.DEBUG):
                     traceback.print_exc()
-            return
-        return
+            return 0
+        return 0
 
     # Show what will be added
     log.info(
-        "\n%sFound %d new %s to %s:%s",
-        Fore.GREEN,
-        len(repos_to_add),
-        "repository" if len(repos_to_add) == 1 else "repositories",
-        "preview" if dry_run else "import",
-        Style.RESET_ALL,
+        "\n%s",
+        colors.success(
+            f"Found {len(repos_to_add)} new "
+            f"{'repository' if len(repos_to_add) == 1 else 'repositories'} "
+            f"to {'preview' if dry_run else 'import'}:"
+        ),
     )
     shown_to_add, remaining_to_add = preview.slice_preview(
         repos_to_add,
@@ -814,74 +805,61 @@ def discover_repos(
         repo_depth,
     ) in shown_to_add:
         log.info(
-            "  %s+%s %s%s%s (%s%s%s)",
-            Fore.GREEN,
-            Style.RESET_ALL,
-            Fore.CYAN,
-            repo_name,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            repo_url,
-            Style.RESET_ALL,
+            "  %s %s (%s)",
+            colors.success("+"),
+            colors.info(repo_name),
+            colors.warning(repo_url),
         )
         if rev:
             log.info(
-                "    %s•%s rev: %s%s%s",
-                Fore.BLUE,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                rev,
-                Style.RESET_ALL,
+                "    %s rev: %s",
+                colors.muted("•"),
+                colors.warning(rev),
             )
         if repo_depth is not None:
             log.info(
-                "    %s•%s depth: %s%s%s",
-                Fore.BLUE,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                repo_depth,
-                Style.RESET_ALL,
+                "    %s depth: %s",
+                colors.muted("•"),
+                colors.warning(str(repo_depth)),
             )
         elif repo_shallow:
             log.info(
-                "    %s•%s shallow: %strue%s",
-                Fore.BLUE,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                Style.RESET_ALL,
+                "    %s shallow: %s",
+                colors.muted("•"),
+                colors.warning("true"),
             )
     if remaining_to_add > 0:
         log.info(
-            "  %s…%s and %s%d%s more %s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            remaining_to_add,
-            Style.RESET_ALL,
+            "  %s and %s more %s",
+            colors.muted("…"),
+            colors.warning(str(remaining_to_add)),
             "repository" if remaining_to_add == 1 else "repositories",
         )
 
     if dry_run:
         log.info(
-            "\n%s→%s Dry run complete. No changes made to %s%s%s.",
-            Fore.YELLOW,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
+            "\n%s Dry run complete. No changes made to %s.",
+            colors.warning("→"),
+            colors.muted(display_config_path),
         )
-        return
+        return 0
 
     if not yes:
+        if not sys.stdin.isatty():
+            log.info(
+                "%s Non-interactive mode: use --yes to skip confirmation.",
+                colors.error("✗"),
+            )
+            return 1
         try:
             confirm = input(
-                f"\n{Fore.CYAN}Import these repositories? [y/N]: {Style.RESET_ALL}",
+                f"\n{colors.info('Import these repositories? [y/N]: ')}",
             ).lower()
         except EOFError:
             confirm = ""
         if confirm not in {"y", "yes"}:
-            log.info("%s✗%s Aborted by user.", Fore.RED, Style.RESET_ALL)
-            return
+            log.info("%s Aborted by user.", colors.error("✗"))
+            return 0
 
     imported_count = 0
     for repo_name, repo_url, workspace_path, repo_shallow, repo_depth in repos_to_add:
@@ -918,34 +896,24 @@ def discover_repos(
                 )
             except VCSPullError as error:
                 log.error("%s: %s", repo_name, error)  # noqa: TRY400
-                return
+                return 0
             imported_count += 1
             if imported_count <= preview.LIST_PREVIEW_LIMIT:
                 log.info(
-                    "%s+%s Importing %s'%s'%s (%s%s%s) under '%s%s%s'.",
-                    Fore.GREEN,
-                    Style.RESET_ALL,
-                    Fore.CYAN,
-                    repo_name,
-                    Style.RESET_ALL,
-                    Fore.YELLOW,
-                    repo_url,
-                    Style.RESET_ALL,
-                    Fore.MAGENTA,
-                    workspace_label,
-                    Style.RESET_ALL,
+                    "%s Importing %s (%s) under '%s'.",
+                    colors.success("+"),
+                    colors.info(f"'{repo_name}'"),
+                    colors.warning(repo_url),
+                    colors.highlight(workspace_label),
                 )
             changes_made = True
 
     remaining_imported = imported_count - preview.LIST_PREVIEW_LIMIT
     if remaining_imported > 0:
         log.info(
-            "  %s…%s and %s%d%s more %s",
-            Fore.BLUE,
-            Style.RESET_ALL,
-            Fore.YELLOW,
-            remaining_imported,
-            Style.RESET_ALL,
+            "  %s and %s more %s",
+            colors.muted("…"),
+            colors.warning(str(remaining_imported)),
             "repository" if remaining_imported == 1 else "repositories",
         )
 
@@ -953,12 +921,9 @@ def discover_repos(
         try:
             save_config(config_file_path, raw_config)
             log.info(
-                "%s✓%s Successfully updated %s%s%s.",
-                Fore.GREEN,
-                Style.RESET_ALL,
-                Fore.BLUE,
-                display_config_path,
-                Style.RESET_ALL,
+                "%s Successfully updated %s.",
+                colors.success("✓"),
+                colors.muted(display_config_path),
             )
         except Exception:
             log.exception(
@@ -967,10 +932,10 @@ def discover_repos(
             )
             if log.isEnabledFor(logging.DEBUG):
                 traceback.print_exc()
-            return
+            return 0
     else:
         log.info(
-            "%s✓%s No changes made to the configuration.",
-            Fore.GREEN,
-            Style.RESET_ALL,
+            "%s No changes made to the configuration.",
+            colors.success("✓"),
         )
+    return 0
