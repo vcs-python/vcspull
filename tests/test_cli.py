@@ -2555,24 +2555,25 @@ def test_closed_pipe_stops_before_a_question_nobody_can_see(
 
 
 @pytest.mark.parametrize("command", ["discover", "add"])
-def test_closed_pipe_still_takes_an_answer_that_is_piped_in(
+def test_piped_answer_is_left_unread(
     command: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``yes | vcspull discover ~/code | head`` needs nobody to see the question."""
+    """``yes | vcspull discover ~/code`` adds nothing and leaves the input alone."""
     config_file = tmp_path / "repos.yaml"
     checkout = _checkout_with_remote(tmp_path / "code" / "flask")
     target = checkout if command == "add" else checkout.parent
     # Replace stdin: pytest closes the real one.
-    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    piped = io.StringIO("y\n")
+    monkeypatch.setattr("sys.stdin", piped)
 
-    status = _exit_status_with_closed_stdout(
-        [command, str(target), "--file", str(config_file)]
-    )
+    with pytest.raises(SystemExit) as excinfo:
+        cli([command, str(target), "--file", str(config_file)])
 
-    assert status == 0
-    assert "flask" in config_file.read_text(encoding="utf-8")
+    assert excinfo.value.code == 1
+    assert piped.read() == "y\n"
+    assert not config_file.exists()
 
 
 def test_sync_checks_out_into_a_path_in_the_home_directory(

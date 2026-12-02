@@ -4003,3 +4003,45 @@ def test_cli_worktree_matches_alias_and_displays_alias_header(
     )
     sync_out = capsys.readouterr().out
     assert f"{repo.path.name} (alias libtmux-docs)" in sync_out
+
+
+def test_emit_plan_entry_aligns_visible_columns_with_ansi_colors(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """Colored worktree plan rows pad visible ref width before SGR wrapping."""
+    import re
+
+    from vcspull._internal.private_path import PrivatePath
+    from vcspull.cli._colors import ColorMode, Colors
+    from vcspull.cli._output import OutputFormatter, OutputMode
+    from vcspull.cli.worktree import _emit_worktree_entry
+
+    formatter = OutputFormatter(OutputMode.HUMAN)
+    colors = Colors(ColorMode.ALWAYS)
+    refs = ("v1.0.0", "feat/long-topic")
+
+    for ref in refs:
+        _emit_worktree_entry(
+            WorktreePlanEntry(
+                worktree_path=tmp_path / ref,
+                ref_type="tag",
+                ref_value=ref,
+                action=WorktreeAction.CREATE,
+            ),
+            formatter,
+            colors,
+        )
+    formatter.finalize()
+
+    raw_lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert len(raw_lines) == 2
+    assert all("\x1b[" in line for line in raw_lines)
+
+    ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+    plain_lines = [ansi_re.sub("", line) for line in raw_lines]
+    offsets = [
+        plain.index(str(PrivatePath(tmp_path / ref)))
+        for plain, ref in zip(plain_lines, refs, strict=True)
+    ]
+    assert offsets == [25, 25]
