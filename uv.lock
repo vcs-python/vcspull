@@ -573,11 +573,7 @@ wheels = [
 [[package]]
 name = "libvt"
 version = "0.0.1a5"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/bb/96/2eb9fb46534a28d767fe67c22df198e39f0634a09c90395f38f825754f8b/libvt-0.0.1a5.tar.gz", hash = "sha256:704af5c37012783a96203fdbf346b60ebe8e3792ee7d5abfc37e2e63cf83c088", size = 401839, upload-time = "2026-12-01T03:22:55.088Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/86/f8/e7c31defff03fec80cc23f22a8d22d4483d3da5816a64954e9105d8ce803/libvt-0.0.1a5-py3-none-any.whl", hash = "sha256:c161e07791fb84acee3491f4b1e9646d15ba1dea8d2c285f1b9f6771799a0fe5", size = 253987, upload-time = "2026-12-01T03:22:53.849Z" },
-]
+source = { git = "https://github.com/tmux-python/libvt.git?rev=3de1c6b440209901dffa6cdbd11740a791bad44c#3de1c6b440209901dffa6cdbd11740a791bad44c" }
 
 [package.optional-dependencies]
 pytest = [
@@ -1892,7 +1888,7 @@ dev = [
     { name = "gp-libs", specifier = ">=0.0.19" },
     { name = "gp-sphinx", specifier = "==0.1.0a39" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a5,<0.1" },
+    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", git = "https://github.com/tmux-python/libvt.git?rev=3de1c6b440209901dffa6cdbd11740a791bad44c" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1928,7 +1924,7 @@ lint = [
 testing = [
     { name = "gp-libs", specifier = ">=0.0.19" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a5,<0.1" },
+    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", git = "https://github.com/tmux-python/libvt.git?rev=3de1c6b440209901dffa6cdbd11740a791bad44c" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
