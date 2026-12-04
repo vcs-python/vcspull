@@ -146,6 +146,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 
+[tool.uv.sources]
+# Select vt_snapshot tests in marker-filtered Syrupy runs (libvt#189).
+libvt = { git = "https://github.com/tmux-python/libvt.git", rev = "3de1c6b440209901dffa6cdbd11740a791bad44c" }
+
 [tool.uv.exclude-newer-package]
 # vcspull's release cadence is tightly coupled to libvcs -- a libvcs
 # release blocking on a 3-day cooldown blocks every contributor's
