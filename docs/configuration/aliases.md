@@ -38,10 +38,14 @@ and keep `docs` matching both entries as before.
 
 `alias:` differs from `name:` and `path:`:
 
-- `name:` renames both the repository entry and its checkout directory, and the
-  old key stops matching.
-- `path:` overrides the entry's destination path directly rather than deriving
-  it from the workspace root and key.
+- `name:` renames the repository entry and (unless `path:` is also set) its
+  checkout directory; the old key stops matching {mod}`fnmatch` handles in
+  `sync`, {ref}`list <cli-list>`, `status`, and {ref}`worktree <cli-worktree>`
+  (anchor regexes such as `'name:^docs$'` in
+  {ref}`vcspull search <cli-search>`).
+- `path:` overrides the entry's destination path verbatim without `~` or `$HOME`
+  expansion, so pairing `name:` with `path:` requires a machine-specific
+  absolute path, and unscoped `vcspull search` still matches `path` and `url`.
 - `alias:` adds a second command-line handle and leaves the directory and
   `name` unchanged.
 
