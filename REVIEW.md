@@ -36,7 +36,7 @@ Do not `BLOCK` against `<base>:REVIEW.md`'s prior owner row when a pull request 
 
 1. For bug fixes and behavioral changes, prove the test fails on `<base>` (or on `<pre_fix_head>` when fixing a defect introduced earlier in the same open pull request) through the public CLI or orchestrator API.
 2. Check partial failure on every multi-step filesystem or worktree operation: verify what persisted on disk if step `N` fails and what a retry does without discarding uncommitted work.
-3. Run the production-only revert check (for behavioral changes), `uv run ruff check .`, `uv run ruff format . --check`, `uv run ty check --error-on-warning .`, `uv run py.test`, and `PYTHONDONTWRITEBYTECODE=1 uv run python -B scripts/check_workarounds.py`.
+3. Run the production-only revert check (for behavioral changes), `uv run ruff check .`, `uv run ruff format . --check`, `uv run ty check --error-on-warning .`, `uv run py.test`, and the shared `libtmux/.github/actions/check-workarounds` action, which CI runs.
 4. Emit `BLOCK` or `NO FINDINGS` (plus optional non-blocking `NOTE` items). Before emitting `BLOCK` on placement, weigh any boundary-adapter or ownership-transfer counter-case and name a concrete observation or command that would prove the finding wrong.
 
 ## 3. Verdict

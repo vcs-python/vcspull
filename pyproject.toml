@@ -189,7 +189,6 @@ omit = [
   "*/_compat.py",
   "docs/conf.py",
   "docs/_ext/*",
-  "scripts/*",
   "tests/*",
 ]
 
