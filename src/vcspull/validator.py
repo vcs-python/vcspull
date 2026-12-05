@@ -16,6 +16,7 @@ from libvcs.url import registry as url_tools
 
 from vcspull import exc
 
+# workaround: vcspull-daemon-url-schemes
 EXTRA_EXPLICIT_URL_PATTERNS: dict[VCSLiteral, tuple[str, ...]] = {
     "git": (
         r"^(?:git\+git|git)://(?:[^/:@\u0000\r\n]+@)?[^/:@\u0000\r\n]+(?::[0-9]{1,5})?",

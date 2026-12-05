@@ -51,6 +51,9 @@ jobs:
       - name: Check types with ty
         run: uv run ty check --error-on-warning --python-version "$UV_PYTHON" .
 
+      - name: Check declared workarounds
+        uses: libtmux/.github/actions/check-workarounds@22703e1b8ee1c176ca72d9ffc9520f2ca0ce3a85 # main
+
       - name: Test with pytest
         run: uv run py.test -ra --cov=./ --cov-append --cov-report=xml
         env:
