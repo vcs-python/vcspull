@@ -89,7 +89,7 @@ dev = [
   "pytest-cov",
   # Lint
   "ruff>=0.17.3",
-  "ty==0.0.113",
+  "ty==1.2.0",
   # Exercise optional shell completion during development.
   "shtab",
   # Annotations
@@ -128,7 +128,7 @@ coverage =[
 ]
 lint = [
   "ruff>=0.17.3",
-  "ty==0.0.113",
+  "ty==1.2.0",
 ]
 typings = [
   "types-docutils",
