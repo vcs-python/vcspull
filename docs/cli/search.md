@@ -19,7 +19,8 @@ scope to specific fields, and can emit structured JSON for automation.
 
 ## Basic usage
 
-Search all fields (name, path, url, workspace) with regex:
+Search all fields (name, {ref}`alias <config-aliases>`, path, url, workspace)
+with regex:
 
 ```vcspull-console
 $ vcspull search django
@@ -38,9 +39,16 @@ $ vcspull search name:django url:github
 
 Available field prefixes:
 - `name:`
+- `alias:`
 - `path:`
 - `url:`
 - `workspace:` (alias: `root:` or `ws:`)
+
+```vcspull-console
+$ vcspull search alias:libtmux
+• docs (alias libtmux-docs) → ~/work/libtmux/docs
+• assets (alias libtmux-assets) → ~/work/libtmux/assets
+```
 
 Limit unscoped query terms to specific fields with `--field` (repeatable or
 comma-separated):
@@ -106,6 +114,7 @@ Output format:
 [
   {
     "name": "django",
+    "alias": null,
     "url": "git+https://github.com/django/django.git",
     "path": "~/code/django",
     "workspace_root": "~/code/",

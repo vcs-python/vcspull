@@ -144,7 +144,7 @@ $ vcspull sync '*'
 Patterns starting with `./`, `/`, `~`, or `$HOME` match checkout directory
 paths (both parent workspace directories and full repository paths); patterns
 starting with `http`, `git`, `svn`, or `hg` match configured VCS URLs; all
-other patterns match repository names:
+other patterns match repository names and {ref}`aliases <config-aliases>`:
 
 ```console
 $ vcspull sync 'django-*'
@@ -352,7 +352,7 @@ $ vcspull sync --ndjson --all
 
 Live runs emit one `"reason": "sync"` object per repository (`"status"` is
 `"synced"`, `"error"`, `"timed_out"`, or `"interrupted"`, accompanied by
-`"name"`, `"path"`, `"workspace_root"`, `"update_state"`,
+`"name"`, `"alias"`, `"path"`, `"workspace_root"`, `"update_state"`,
 `"preservation_state"`, `"recovery"`, `"conflicts"`, `"errors"`, and optional
 `"retained_recoveries"`, `"duration_ms"`, or `"details"`), optional
 `"reason": "worktree-sync"` objects when `--include-worktrees` is active, and a
@@ -365,6 +365,7 @@ closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
   {
     "reason": "sync",
     "name": "flask",
+    "alias": null,
     "path": "~/code/flask",
     "workspace_root": "~/code/",
     "ok": true,
@@ -403,6 +404,7 @@ $ vcspull sync --dry-run --json --all
     "format_version": "1",
     "type": "operation",
     "name": "tiktoken",
+    "alias": null,
     "path": "~/study/ai/tiktoken",
     "workspace_root": "~/study/ai/",
     "action": "clone",
@@ -428,7 +430,7 @@ $ vcspull sync --dry-run --ndjson --all
 ```
 
 ```vcspull-output
-{"format_version": "1", "type": "operation", "name": "tiktoken", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "action": "clone", "detail": "missing", "url": "git+https://github.com/openai/tiktoken.git"}
+{"format_version": "1", "type": "operation", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "action": "clone", "detail": "missing", "url": "git+https://github.com/openai/tiktoken.git"}
 {"format_version": "1", "type": "summary", "clone": 1, "update": 0, "unchanged": 1, "blocked": 0, "errors": 0, "total": 2, "duration_ms": 7}
 ```
 

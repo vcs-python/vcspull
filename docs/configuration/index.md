@@ -14,13 +14,19 @@ Most users can start with one `~/.vcspull.yaml` file:
     repo: git+https://github.com/pallets/flask.git
 ```
 
-::::{grid} 1 1 2 2
+::::{grid} 1 1 3 3
 :gutter: 2 2 3 3
 
 :::{grid-item-card} Configuration scopes
 :link: scopes
 :link-type: doc
 Where vcspull looks, in what order, and how project configs are trusted.
+:::
+
+:::{grid-item-card} Repository aliases
+:link: aliases
+:link-type: doc
+Give repeated directory names like `docs` a distinct command-line handle.
 :::
 
 :::{grid-item-card} Config Generation
@@ -102,6 +108,21 @@ $ vcspull sync kaptan
 
 ````
 
+````{tab} Aliases
+
+```{literalinclude} ../../examples/aliases.yaml
+:language: yaml
+
+```
+
+Select the `libtmux` documentation entry without matching `~/study/python/docs`:
+
+```console
+$ vcspull sync libtmux-docs
+```
+
+````
+
 ````{tab} Complex
 
 **Christmas tree**
@@ -130,6 +151,25 @@ YAML:
 ```
 
 ````
+
+## Repository aliases
+
+Add {ref}`alias: <config-aliases>` to a repository entry when generic directory
+names such as `docs` or `assets` repeat across workspace roots and you want a
+distinct command-line handle without renaming the directory on disk:
+
+```yaml
+~/work/libtmux/:
+  docs:
+    repo: git+https://github.com/tmux-python/libtmux-docs.git
+    alias: libtmux-docs
+```
+
+`docs` continues to match, `libtmux-docs` and `'libtmux-*'` select the entry
+across {ref}`vcspull sync <cli-sync>`, {ref}`vcspull list <cli-list>`,
+{ref}`vcspull status <cli-status>`, {ref}`vcspull search <cli-search>`, and
+{ref}`vcspull worktree <cli-worktree>`, and {ref}`vcspull add <cli-add>`
+`--alias` can attach an alias to an entry that is already configured.
 
 ## Checkout targets
 
@@ -447,5 +487,6 @@ git+ssh://git@github.com/tony/kaptan.git
 :hidden:
 
 scopes
+aliases
 generation
 ```

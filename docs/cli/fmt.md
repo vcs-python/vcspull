@@ -23,17 +23,23 @@ place while still showing a warning.
 
 ## What gets formatted
 
-The formatter performs five tasks on unpinned entries:
+The formatter normalizes unpinned entries:
 
 - Expands string-only entries into verbose dictionaries using the `repo` key.
 - Converts legacy `url` keys to `repo` for consistency with the rest of the
   tooling.
+- Removes redundant self-aliases where `alias` equals the entry's own `name`
+  (see {ref}`config-aliases-value`).
 - Migrates legacy `options`, `<vcs>_options`, and top-level `rev` / `shallow` /
   `depth` settings into `working_copy`, `git` / `hg` / `svn` backend blocks, and
   entry-level `pin` fields (matching {ref}`vcspull migrate <cli-migrate>`).
 - Sorts directory keys and repository names alphabetically to minimize diffs.
 - Consolidates duplicate workspace roots into a single merged section while
   logging any conflicts.
+
+When a formatted file contains shared {ref}`repository aliases <config-aliases>`
+or pinned entries with redundant self-aliases, `vcspull fmt` prints a `Notes`
+section naming each entry without altering non-redundant aliases.
 
 ### Pinned entries
 
@@ -81,9 +87,11 @@ $ vcspull fmt \
     --write
 ```
 
-Entries carrying extra configuration (`working_copy`, `git`/`hg`/`svn` blocks,
-`shell_command_after`, custom remotes, or a `vcs` declaration on an unprefixed
-URL) emit a warning and stay in mapping form so fields are never discarded.
+Entries carrying `alias` keep `{repo, alias}` without warning because a bare URL
+string cannot hold an alias. Entries carrying other configuration
+(`working_copy`, `git`/`hg`/`svn` blocks, `shell_command_after`, custom remotes,
+or a `vcs` declaration on an unprefixed URL) emit a warning and stay in mapping
+form so fields are never discarded.
 
 Expand entries with `vcs` and `remotes` (reading local Git remotes when the
 checkout exists on disk, and omitting `remotes` on Subversion entries):
