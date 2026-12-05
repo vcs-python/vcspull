@@ -50,6 +50,7 @@ shareable; content does not matter.
 
 from __future__ import annotations
 
+import argparse
 import email.message
 import io
 import json
@@ -65,9 +66,12 @@ import pytest
 import yaml
 
 from tests._internal.remotes.conftest import MockHTTPResponse
+from vcspull._internal.config_reader import ConfigReader
 from vcspull._internal.remotes.base import ImportMode, ImportOptions
 from vcspull._internal.remotes.gitlab import GitLabImporter
 from vcspull.cli.import_cmd._common import _run_import
+from vcspull.cli.import_cmd.gitlab import handle_gitlab
+from vcspull.config import save_config_yaml
 
 
 def test_gitlab_fetch_user(
@@ -2529,3 +2533,321 @@ def test_gitlab_self_hosted_group_and_descendant_errors_degrade_gracefully(
     assert [r.name for r in repos] == expected_repos
     debug_records = [r for r in caplog.records if r.levelno == logging.DEBUG]
     assert bool(debug_records) is expect_debug_log
+
+
+def test_gitlab_cli_sync_prunes_archived_subgroup_and_removes_empty_section(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """GitLab < 18.8 --sync prunes an archived subgroup and drops its section."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    host = "gitlab.example.org"
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+
+    save_config_yaml(
+        config_file,
+        {
+            "~/repos/": {
+                "top-repo": {
+                    "repo": f"git+git@{host}:mygroup/top-repo.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+            "~/repos/archived-sub/": {
+                "sub-repo": {
+                    "repo": f"git+git@{host}:mygroup/archived-sub/sub-repo.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+            "~/preexisting-empty/": {},
+        },
+    )
+
+    projects = [
+        _make_ns_project("top-repo", "mygroup", host=host),
+        _make_ns_project("sub-repo", "mygroup/archived-sub", host=host),
+    ]
+    descendants = [_make_group_payload("mygroup/archived-sub", archived=True)]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: GitLab 18.7 returns archived-sub project, filtered by fallback
+        path = urllib.parse.urlsplit(request.full_url).path
+        if path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        if path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "18.7.2"}).encode("utf-8"))
+        if path == "/api/v4/groups/mygroup":
+            return MockHTTPResponse(
+                json.dumps(_make_group_payload("mygroup", group_id=1)).encode("utf-8")
+            )
+        if path == "/api/v4/groups/mygroup/descendant_groups":
+            return MockHTTPResponse(json.dumps(descendants).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    result = _run_import(
+        GitLabImporter(token="glpat-legacy", base_url=f"https://{host}"),
+        service_name="gitlab",
+        target="mygroup",
+        workspace=str(workspace),
+        mode="org",
+        language=None,
+        topics=None,
+        min_stars=0,
+        include_archived=False,
+        include_forks=False,
+        limit=100,
+        config_path_str=str(config_file),
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+        sync=True,
+        import_source="gitlab:mygroup",
+    )
+
+    assert result == 0
+    written = ConfigReader.from_file(config_file).content
+    assert "top-repo" in written["~/repos/"]
+    assert "~/repos/archived-sub/" not in written
+    assert written["~/preexisting-empty/"] == {}
+
+
+class GitLabDirectTargetSyncFixture(t.NamedTuple):
+    """Fixture for 0-repo --sync on direct GitLab group targets.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    base_url : str | None
+        GitLab base URL (``None`` for ``gitlab.com``).
+    token : str | None
+        GitLab API token (``None`` for unauthenticated).
+    target : str
+        Targeted group path.
+    projects_on_api : list[dict[str, object]]
+        Projects returned by ``GET /groups/{target}/projects``.
+    group_payloads : dict[str, dict[str, object]]
+        Payloads returned by ``GET /groups/{prefix}``.
+    expect_pruned : bool
+        Whether the stale ``imported_from`` entry should be pruned and its
+        emptied section removed.
+    """
+
+    test_id: str
+    base_url: str | None
+    token: str | None
+    target: str
+    projects_on_api: list[dict[str, object]]
+    group_payloads: dict[str, dict[str, object]]
+    expect_pruned: bool
+
+
+GITLAB_DIRECT_TARGET_SYNC_FIXTURES: list[GitLabDirectTargetSyncFixture] = [
+    GitLabDirectTargetSyncFixture(
+        test_id="gitlab-com-direct-archived-subgroup-prunes-and-drops-section",
+        base_url=None,
+        token="glpat-test",
+        target="mygroup/archived-sub",
+        projects_on_api=[],
+        group_payloads={
+            "/api/v4/groups/mygroup%2Farchived-sub": _make_group_payload(
+                "mygroup/archived-sub", archived=True
+            ),
+        },
+        expect_pruned=True,
+    ),
+    GitLabDirectTargetSyncFixture(
+        test_id="self-hosted-legacy-archived-ancestor-prunes-and-reuses-cache",
+        base_url="https://gitlab.example.org",
+        token="glpat-legacy",
+        target="archived-parent/unarchived-child",
+        projects_on_api=[
+            _make_ns_project(
+                "sub-repo",
+                "archived-parent/unarchived-child",
+                host="gitlab.example.org",
+            )
+        ],
+        group_payloads={
+            "/api/v4/groups/archived-parent%2Funarchived-child": _make_group_payload(
+                "archived-parent/unarchived-child", archived=False
+            ),
+            "/api/v4/groups/archived-parent": _make_group_payload(
+                "archived-parent", archived=True
+            ),
+        },
+        expect_pruned=True,
+    ),
+    GitLabDirectTargetSyncFixture(
+        test_id="unauthenticated-public-active-group-with-private-repos-never-prunes",
+        base_url=None,
+        token=None,
+        target="mygroup/public-sub",
+        projects_on_api=[],
+        group_payloads={
+            "/api/v4/groups/mygroup%2Fpublic-sub": _make_group_payload(
+                "mygroup/public-sub", archived=False
+            ),
+            "/api/v4/groups/mygroup": _make_group_payload("mygroup", archived=False),
+        },
+        expect_pruned=False,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(GitLabDirectTargetSyncFixture._fields),
+    GITLAB_DIRECT_TARGET_SYNC_FIXTURES,
+    ids=[f.test_id for f in GITLAB_DIRECT_TARGET_SYNC_FIXTURES],
+)
+def test_gitlab_cli_sync_direct_target_reconciles_only_confirmed_inactive_groups(
+    test_id: str,
+    base_url: str | None,
+    token: str | None,
+    target: str,
+    projects_on_api: list[dict[str, object]],
+    group_payloads: dict[str, dict[str, object]],
+    expect_pruned: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Direct 0-repo --sync prunes inactive targets while keeping active ones."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GL_TOKEN", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    workspace = tmp_path / "repos" / "sub"
+    workspace.mkdir(parents=True)
+    config_file = tmp_path / ".vcspull.yaml"
+    initial: dict[str, object] = {
+        "~/repos/sub/": {
+            "sub-repo": {
+                "repo": f"git+git@gitlab.com:{target}/sub-repo.git",
+                "metadata": {"imported_from": f"gitlab:{target}"},
+            },
+        },
+    }
+    save_config_yaml(config_file, initial)
+
+    encoded_target = urllib.parse.quote(target, safe="")
+    group_call_counts: dict[str, int] = {}
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: serve projects, /version (for self-hosted), and /groups/{prefix}
+        path = urllib.parse.urlsplit(request.full_url).path
+        if path == f"/api/v4/groups/{encoded_target}/projects":
+            return MockHTTPResponse(json.dumps(projects_on_api).encode("utf-8"))
+        if path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "18.7.0"}).encode("utf-8"))
+        if path in group_payloads:
+            group_call_counts[path] = group_call_counts.get(path, 0) + 1
+            return MockHTTPResponse(json.dumps(group_payloads[path]).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    result = _run_import(
+        GitLabImporter(token=token, base_url=base_url),
+        service_name="gitlab",
+        target=target,
+        workspace=str(workspace),
+        mode="org",
+        language=None,
+        topics=None,
+        min_stars=0,
+        include_archived=False,
+        include_forks=False,
+        limit=100,
+        config_path_str=str(config_file),
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+        sync=True,
+        import_source=f"gitlab:{target}",
+    )
+
+    assert result == 0
+    written = ConfigReader.from_file(config_file).content
+    if expect_pruned:
+        assert written == {}
+        # _checked_targets prevents duplicate /groups/{prefix} calls across fetch + sync
+        assert all(count == 1 for count in group_call_counts.values())
+    else:
+        assert written == initial
+
+
+def test_handle_gitlab_normalizes_trailing_slash_and_case_mismatched_subgroup_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """handle_gitlab strips trailing slash on target and preserves subgroup casing."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+    projects = [_make_ns_project("api-svc", "mygroup/Platform")]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: return lowercase group root with mixed-case subgroup
+        path = urllib.parse.urlsplit(request.full_url).path
+        assert path == "/api/v4/groups/MyGroup/projects"
+        return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    args = argparse.Namespace(
+        target="MyGroup/",
+        workspace=str(workspace),
+        mode="org",
+        token="glpat-test",
+        base_url=None,
+        language=None,
+        topics=None,
+        min_stars=0,
+        include_archived=False,
+        include_forks=False,
+        limit=100,
+        config=str(config_file),
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+        use_https=False,
+        flatten_groups=False,
+        with_shared=False,
+        skip_groups=None,
+        sync=True,
+        prune=False,
+        prune_untracked=False,
+        no_project=False,
+        trust_project=False,
+    )
+
+    assert handle_gitlab(args) == 0
+    written = ConfigReader.from_file(config_file).content
+    assert "~/repos/Platform/" in written
+    entry = written["~/repos/Platform/"]["api-svc"]
+    assert entry["metadata"]["imported_from"] == "gitlab:MyGroup"
