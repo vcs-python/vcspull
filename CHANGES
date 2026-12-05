@@ -38,6 +38,25 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### Exclude archived GitLab subgroups and drop emptied workspace roots (#579)
+
+{ref}`cli-import-gitlab` now excludes projects belonging to archived groups,
+archived ancestor subgroups, and groups or projects scheduled for delayed
+deletion unless `--archived` is passed, in both `--mode org` and `--mode
+search`. Self-hosted GitLab instances earlier than 18.8 fall back automatically
+to inspecting group and descendant-group metadata when filtering subgroup
+projects.
+
+Running {ref}`cli-import` with `--sync`, `--prune`, or `--prune-untracked` now
+removes workspace root sections that become empty during pruning — such as a
+subgroup directory whose repositories were all archived — while preserving
+pre-existing empty workspace sections and {ref}`pinned <config-pin>` entries.
+Directly syncing a GitLab group or subgroup that has been archived reconciles
+its stale `metadata.imported_from` entries after confirming the group's
+inactive state with GitLab.
+
 ## vcspull v1.71.0 (2026-12-05)
 
 vcspull v1.71.0 adds optional repository aliases ({ref}`config-aliases`) so

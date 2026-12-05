@@ -309,7 +309,11 @@ import source are candidates for removal. This means:
 - Repos imported from a different source (e.g. `"github:other-org"`) are
   never pruned when syncing `"github:myorg"`
 
-Pruning is **config-only** — cloned directories on disk are not deleted.
+Pruning is **config-only** — cloned directories on disk are not deleted. When
+pruning removes the last repository entry from a workspace root section (for
+example, an archived {ref}`GitLab subgroup <cli-import-gitlab>`), vcspull also
+removes that emptied workspace root section from the configuration file while
+leaving pre-existing empty sections untouched.
 
 ### Pruning stale entries
 
@@ -463,7 +467,7 @@ details.
 | Service    | Env var(s)                       | Token type            | Min scope / permissions                                          |
 |------------|----------------------------------|-----------------------|------------------------------------------------------------------|
 | GitHub     | `GITHUB_TOKEN` / `GH_TOKEN`     | PAT (classic or fine) | None (public), `repo` (private)                                  |
-| GitLab     | `GITLAB_TOKEN` / `GL_TOKEN`     | PAT                   | `read_api`                                                       |
+| GitLab     | `GITLAB_TOKEN` / `GL_TOKEN`     | PAT (classic or fine) | `read_api`, or Group: Read + Project: Read                       |
 | Codeberg   | `CODEBERG_TOKEN` / `GITEA_TOKEN` | API token            | None (public), any token (private)                               |
 | Gitea      | `GITEA_TOKEN`                    | API token             | `read:repository`                                                |
 | Forgejo    | `FORGEJO_TOKEN` / `GITEA_TOKEN`  | API token            | `read:repository`                                                |

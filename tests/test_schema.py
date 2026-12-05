@@ -699,3 +699,26 @@ def test_aliases_example_validates_with_schema_and_loader(
     by_alias = {repo["alias"]: repo for repo in repos if "alias" in repo}
     assert sorted(by_alias) == ["libtmux-assets", "libtmux-docs"]
     assert by_alias["libtmux-docs"]["name"] == "docs"
+
+
+def test_gitlab_subgroups_example_and_empty_mapping_validate_with_schema(
+    validator: jsonschema.Draft202012Validator,
+    tmp_path: pathlib.Path,
+) -> None:
+    """``examples/gitlab-subgroups.yaml`` and emptied ``{}`` configs validate."""
+    example = ROOT / "examples" / "gitlab-subgroups.yaml"
+    document = yaml.safe_load(example.read_text(encoding="utf-8"))
+    assert validator.is_valid(document)
+    repos = load_configs([example], warn_legacy_options=False)
+    assert sorted(repo["name"] for repo in repos) == [
+        "billing",
+        "compliance-audit",
+        "gateway",
+        "handbook",
+    ]
+
+    # An emptied config file ({}) after pruning all sections stays schema-valid
+    assert validator.is_valid({})
+    empty_cfg = tmp_path / ".vcspull.yaml"
+    empty_cfg.write_text("{}\n", encoding="utf-8")
+    assert load_configs([empty_cfg], warn_legacy_options=False) == []
