@@ -3,39 +3,63 @@
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import copy
+import dataclasses
 import enum
 import logging
+import os
 import pathlib
 import subprocess
 import traceback
 import typing as t
 
+import yaml
 from colorama import Fore, Style
 from libvcs.url.git import GitURL
 
+from vcspull._internal import scopes
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
 )
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    Holder,
+    KnownEntry,
+    ScopeLabel,
+    active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
+    check_alias_conflict,
+    effective_entries,
     ensure_config_trusted,
+    entry_directory,
     expand_dir,
+    expand_single_entry,
+    file_scope,
     find_home_config_files,
     get_pin_reason,
     is_pinned_for_op,
+    known_entries_for_writer,
+    loader_order,
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
+    project_handle_warning,
+    render_config_items,
     resolve_clone_depth,
     save_config,
+    save_config_items,
     save_config_json,
     save_config_yaml_with_items,
+    scope_of_file,
+    shorten_reason,
+    source_escapes,
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
+from vcspull.types import ConfigDict
+from vcspull.validator import alias_problem
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +145,17 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         help=(
             "Override the repository name detected from the path or URL. "
             "Required when a URL has no path segment to name."
+        ),
+    )
+    parser.add_argument(
+        "--alias",
+        dest="alias",
+        metavar="HANDLE",
+        help=(
+            "Record an extra handle ('alias') matched by sync, list, status, "
+            "search, and worktree in addition to the name. On a checkout that "
+            "is already configured, attach the alias to that entry and change "
+            "nothing else."
         ),
     )
     parser.add_argument(
@@ -840,6 +875,1172 @@ def _extract_current_url(existing_config: t.Any) -> str:
     return str(existing_config)
 
 
+class _Located(t.NamedTuple):
+    """An entry found in a raw configuration mapping.
+
+    Attributes
+    ----------
+    label : str
+        Workspace root key written in the configuration file.
+    section : collections.abc.MutableMapping[str, object]
+        Mutable workspace mapping holding ``key``.
+    key : str
+        Entry key inside ``section``.
+    value : object
+        Raw entry value stored under ``key``.
+    checkout : pathlib.Path
+        Normalized absolute checkout directory of the entry.
+    file : pathlib.Path | None
+        Configuration file holding ``section``.
+    scope : ScopeLabel | None
+        Configuration scope tier of ``file``.
+    index : int
+        Index of ``(label, section)`` inside top-level ``items``.
+    merge_identity : pathlib.Path | None
+        Merge identity ``path.parent / name`` as expanded by the loader.
+    """
+
+    label: str
+    section: collections.abc.MutableMapping[str, object]
+    key: str
+    value: object
+    checkout: pathlib.Path
+    file: pathlib.Path | None = None
+    scope: ScopeLabel | None = None
+    index: int = -1
+    merge_identity: pathlib.Path | None = None
+
+    @property
+    def name(self) -> str:
+        """Resolved entry name (``name:`` override, else key)."""
+        if isinstance(self.value, collections.abc.Mapping) and isinstance(
+            self.value.get("name"), str
+        ):
+            return str(self.value["name"])
+        return self.key
+
+    @property
+    def identity(self) -> pathlib.Path:
+        """Merge identity, ``path.parent / name``."""
+        return self.merge_identity or (self.checkout.parent / self.name)
+
+
+@dataclasses.dataclass(frozen=True)
+class _AliasPlan:
+    """Target file and located definition for ``add --alias``, or a refusal.
+
+    Attributes
+    ----------
+    target : pathlib.Path | None
+        Resolved target file when different from the default write path.
+    refusal : str | None
+        Pre-prompt refusal reason, or ``None`` when the edit is permitted.
+    subject : str | None
+        Formatted entry subject for refusal messages.
+    attaching : bool
+        Whether the command is attaching to an existing entry.
+    located : _Located | None
+        Located existing definition to attach to, or ``None`` for a new entry.
+    items : collections.abc.Sequence[tuple[str, object]]
+        Parsed top-level ``(label, section)`` pairs of the target file.
+    """
+
+    target: pathlib.Path | None = None
+    refusal: str | None = None
+    subject: str | None = None
+    attaching: bool = False
+    located: _Located | None = None
+    items: collections.abc.Sequence[tuple[str, object]] = ()
+
+
+def _definitions_of(
+    checkout: pathlib.Path,
+    items: collections.abc.Sequence[tuple[str, object]],
+    *,
+    file: pathlib.Path,
+    scope: ScopeLabel,
+    cwd: pathlib.Path,
+) -> list[_Located]:
+    """Return entries in *items* that resolve to *checkout*, in loader order.
+
+    Examples
+    --------
+    >>> items = [
+    ...     (
+    ...         "/w/",
+    ...         {
+    ...             "docs": "git+https://e.com/d.git",
+    ...             "x": {"repo": "git+https://e.com/d.git", "path": "/w/docs"},
+    ...         },
+    ...     )
+    ... ]
+    >>> [d.key for d in _definitions_of(
+    ...     pathlib.Path("/w/docs"), items, file=pathlib.Path("/c.yaml"),
+    ...     scope="user", cwd=pathlib.Path("/"),
+    ... )]
+    ['docs', 'x']
+    """
+    target_checkout = pathlib.Path(os.path.normpath(checkout))
+    found: list[_Located] = []
+    for index, label, key, value in loader_order(items):
+        if not isinstance(label, str) or not isinstance(key, str):
+            continue
+        repo = expand_single_entry(label, key, value, cwd=cwd)
+        if repo is None:
+            continue
+        where = entry_directory(repo, cwd)
+        if where != target_checkout:
+            continue
+        section = items[index][1]
+        assert isinstance(section, collections.abc.MutableMapping)
+        merge_key = pathlib.Path(repo["path"]).parent / repo["name"]
+        found.append(
+            _Located(
+                label,
+                section,
+                key,
+                value,
+                where,
+                file,
+                scope,
+                index,
+                merge_key,
+            )
+        )
+    return found
+
+
+def _read_items(config_file_path: pathlib.Path) -> list[tuple[str, object]]:
+    """Return top-level ``(label, section)`` pairs of *config_file_path*, or ``[]``.
+
+    Examples
+    --------
+    >>> _read_items(pathlib.Path("/nonexistent.yaml"))
+    []
+    """
+    if not config_file_path.is_file():
+        return []
+    try:
+        items = DuplicateAwareConfigReader.load_items(config_file_path)
+    except (OSError, TypeError, ValueError, yaml.YAMLError, NotImplementedError):
+        return []
+    return [(str(k), v) for k, v in items if isinstance(k, str)]
+
+
+def _plan_alias_target(
+    checkout: pathlib.Path,
+    config_file_path: pathlib.Path,
+    *,
+    explicit: bool,
+    known: collections.abc.Sequence[KnownEntry],
+    cwd: pathlib.Path,
+    include_project: bool = True,
+    trust_project: bool = False,
+) -> _AliasPlan:
+    """Resolve which entry ``add PATH --alias X`` edits, or why it refuses.
+
+    Examples
+    --------
+    >>> held = KnownEntry(
+    ...     pathlib.Path("/w/docs"), "docs", None, pathlib.Path("/c/a.yaml"), "user"
+    ... )
+    >>> _plan_alias_target(
+    ...     pathlib.Path("/w/other"), pathlib.Path("/h/.vcspull.yaml"),
+    ...     explicit=False, known=[held], cwd=pathlib.Path("/"),
+    ... ).attaching
+    False
+    """
+    stack_scope: dict[str, ScopeLabel] = {}
+    files: list[pathlib.Path] = []
+    known_real = {os.path.realpath(entry.file) for entry in known}
+    consent = trust_project or scopes.env_flag("VCSPULL_YES")
+    for source_path, source_scope in active_scope_files(
+        cwd=cwd, include_project=include_project
+    ):
+        real = os.path.realpath(source_path)
+        if real in stack_scope:
+            continue
+        if (
+            source_scope == "project"
+            and real not in known_real
+            and not consent
+            and source_escapes(
+                scopes.ConfigSource("project", source_path, source_path.parent),
+                cwd=cwd,
+            )
+        ):
+            continue
+        stack_scope[real] = source_scope
+        files.append(source_path)
+    for entry in known:
+        real = os.path.realpath(entry.file)
+        if real not in stack_scope:
+            stack_scope[real] = entry.scope
+            files.append(entry.file)
+    here = os.path.realpath(config_file_path)
+    outside = here not in stack_scope
+    if outside:
+        stack_scope[here] = scope_of_file(
+            config_file_path, known, explicit=explicit, cwd=cwd
+        )
+        files.append(config_file_path)
+
+    def holder(definition: _Located) -> Holder:
+        assert definition.file is not None
+        return Holder(
+            definition.checkout,
+            "name",
+            definition.file,
+            stack_scope[os.path.realpath(definition.file)],
+            root=definition.label,
+            entry=definition.key,
+        )
+
+    definitions: list[_Located] = []
+    items_of: dict[str, list[tuple[str, object]]] = {}
+    for file in files:
+        real = os.path.realpath(file)
+        items_of[real] = _read_items(file)
+        definitions.extend(
+            _definitions_of(
+                checkout,
+                items_of[real],
+                file=file,
+                scope=stack_scope[real],
+                cwd=cwd,
+            )
+        )
+    if not definitions:
+        return _AliasPlan()
+
+    entries: dict[str, _Located] = {}
+    for definition in definitions:
+        entries[str(definition.identity)] = definition
+    if len(entries) > 1:
+        keys = [f"'{d.key}'" for d in entries.values()]
+        names = f"{', '.join(keys[:-1])} and {keys[-1]}"
+        holders = "\n".join(
+            f"    {holder(definition).detailed()}" for definition in entries.values()
+        )
+        return _AliasPlan(
+            subject=f"the entries {names}",
+            refusal=(
+                f"{len(entries)} entries are configured for the directory:\n"
+                f"{holders}\n"
+                "vcspull list shows each of them, so add --alias cannot tell "
+                "which one to edit. Add 'alias: <alias>' by hand to the entry "
+                "you want (each may carry its own alias), or remove the others"
+            ),
+        )
+
+    loaded = [
+        d
+        for d in definitions
+        if not (outside and d.file and os.path.realpath(d.file) == here)
+    ]
+    if explicit and outside and loaded:
+        used = ([d for d in loaded if d.scope == "user"] or loaded)[-1]
+        assert used.file is not None
+        return _AliasPlan(
+            subject=f"'{used.name}'",
+            refusal=(
+                f"vcspull uses the definition {holder(used)}, and "
+                f"{PrivatePath(config_file_path)} is not a file it reads for "
+                f"this directory; pass -f {PrivatePath(used.file)} to attach "
+                "the alias there"
+            ),
+        )
+
+    own = [d for d in definitions if d.scope in {"user", "explicit"}]
+    winner = (own or definitions)[-1]
+    assert winner.file is not None
+    chosen = winner
+    if explicit:
+        in_here = [
+            d for d in definitions if d.file and os.path.realpath(d.file) == here
+        ]
+        if not in_here:
+            return _AliasPlan(
+                subject=f"'{winner.name}'",
+                refusal=(
+                    f"{holder(winner)} defines the checkout, not "
+                    f"{PrivatePath(config_file_path)}; pass -f "
+                    f"{PrivatePath(winner.file)} to attach the alias there"
+                ),
+            )
+        chosen = in_here[-1]
+        if chosen.scope == "project":
+            protected = [
+                d
+                for d in definitions
+                if d.scope in {"system", "user"}
+                and _own_alias(d.value, d.name) is not None
+            ]
+            effective_winner = protected[-1] if protected else definitions[-1]
+        else:
+            effective_winner = winner
+        assert effective_winner.file is not None
+        if os.path.realpath(effective_winner.file) != here:
+            return _AliasPlan(
+                subject=f"'{effective_winner.name}'",
+                refusal=(
+                    f"vcspull uses the definition {holder(effective_winner)}, "
+                    f"not the one in {PrivatePath(config_file_path)}; pass -f "
+                    f"{PrivatePath(effective_winner.file)} to attach the alias "
+                    "there"
+                ),
+            )
+    elif winner.scope not in {"user", "explicit"}:
+        return _AliasPlan(
+            subject=f"'{winner.name}'",
+            refusal=(
+                f"{holder(winner)} is the definition vcspull uses, and it is "
+                "not in one of your own config files; pass -f "
+                f"{PrivatePath(winner.file)} to attach the alias there"
+            ),
+        )
+    assert chosen.file is not None
+    chosen_real = os.path.realpath(chosen.file)
+    return _AliasPlan(
+        target=None if chosen_real == here else chosen.file,
+        attaching=True,
+        located=chosen,
+        items=items_of[chosen_real],
+    )
+
+
+def _own_alias(value: object, name: str) -> str | None:
+    """Return the non-redundant alias carried by *value*, or ``None``.
+
+    Examples
+    --------
+    >>> _own_alias({"repo": "u", "alias": "x"}, "docs")
+    'x'
+    >>> _own_alias({"repo": "u", "alias": "docs"}, "docs") is None
+    True
+    >>> _own_alias("u", "docs") is None
+    True
+    """
+    if not isinstance(value, collections.abc.Mapping):
+        return None
+    alias = value.get("alias")
+    if not isinstance(alias, str) or alias == name:
+        return None
+    return alias
+
+
+def _refusal_line(
+    name: str,
+    alias: str,
+    reason: str,
+    *,
+    attaching: bool,
+    subject: str | None = None,
+) -> str:
+    """Format the refusal error message for ``add --alias``.
+
+    Examples
+    --------
+    >>> _refusal_line("docs", "x", "it is taken", attaching=True)
+    "Cannot attach alias 'x' to 'docs': it is taken"
+    >>> _refusal_line("docs", "x", "it is taken", attaching=False)
+    "Cannot add 'docs': it is taken"
+    """
+    if attaching:
+        what = subject or f"'{name}'"
+        return f"Cannot attach alias '{alias}' to {what}: {reason}"
+    return f"Cannot add '{name}': {reason}"
+
+
+def _find_key_collision(
+    sections: collections.abc.Iterable[tuple[str, object]],
+    *,
+    workspace_path: pathlib.Path,
+    name: str,
+    cwd: pathlib.Path,
+) -> _Located | None:
+    """Find an entry in *sections* under *workspace_path* with key *name*."""
+    found: _Located | None = None
+    for label, section in sections:
+        if not isinstance(label, str) or not isinstance(
+            section, collections.abc.MutableMapping
+        ):
+            continue
+        try:
+            in_workspace = canonicalize_workspace_path(label, cwd=cwd) == workspace_path
+        except (OSError, ValueError, TypeError):
+            in_workspace = False
+        if in_workspace and name in section:
+            found = _Located(label, section, name, section[name], workspace_path / name)
+    return found
+
+
+def _entry_url(value: object) -> str:
+    """Return the normalized URL carried by a raw entry.
+
+    Examples
+    --------
+    >>> _entry_url({"repo": "https://example.com/a.git"})
+    'git+https://example.com/a.git'
+    """
+    return _normalize_detected_url(_extract_current_url(value))[1]
+
+
+class _AttachFlags(t.NamedTuple):
+    """CLI flags forbidden when attaching an alias to an existing entry.
+
+    Attributes
+    ----------
+    pin : str | None
+        Revision passed via ``--pin``, or ``None``.
+    depth : int | None
+        Clone depth passed via ``--depth``, or ``None``.
+    shallow : bool
+        Whether ``--shallow`` was passed.
+    name : str | None
+        Override name passed via ``--name``, or ``None``.
+    url : str | None
+        Explicit repository URL passed on the CLI, or ``None``.
+    workspace : str | None
+        Workspace override passed via ``-w``/``--workspace``, or ``None``.
+    """
+
+    pin: str | None = None
+    depth: int | None = None
+    shallow: bool = False
+    name: str | None = None
+    url: str | None = None
+    workspace: str | None = None
+
+
+def _attach_flag_refusal(
+    located: _Located,
+    flags: _AttachFlags,
+    *,
+    path_mode: bool,
+) -> str | None:
+    """Return why *flags* cannot be combined with an attach, or ``None``.
+
+    Examples
+    --------
+    >>> held = _Located("/w/", {}, "docs", {"repo": "git+https://e.com/d.git"},
+    ...                 pathlib.Path("/w/docs"))
+    >>> print(
+    ...     _attach_flag_refusal(held, _AttachFlags(pin="v1"), path_mode=True)
+    ... )
+    an attach changes only the alias; --pin would change the entry (edit ...
+    >>> _attach_flag_refusal(held, _AttachFlags(), path_mode=True) is None
+    True
+    """
+    changed: list[str] = []
+    if flags.pin:
+        changed.append("--pin")
+    if flags.depth is not None:
+        changed.append("--depth")
+    if flags.shallow:
+        changed.append("--shallow")
+    if changed:
+        return (
+            f"an attach changes only the alias; {', '.join(changed)} would change "
+            "the entry (edit the config file, or remove the entry and add it "
+            "again)"
+        )
+    if flags.workspace and path_mode:
+        return (
+            "the checkout is already configured, so -w/--workspace has no "
+            "effect on an attach (drop it)"
+        )
+    if flags.name is not None:
+        if flags.name != located.name:
+            return (
+                f"the entry is named '{located.name}' but --name says '{flags.name}'; "
+                "an attach changes only the alias (drop --name)"
+            )
+        return "an attach changes only the alias (drop --name)"
+    if flags.url is not None:
+        existing = _entry_url(located.value)
+        if _normalize_detected_url(flags.url)[1] != existing:
+            return (
+                f"the entry has the URL {existing} but the URL given is "
+                f"{_normalize_detected_url(flags.url)[1]}; an attach changes only "
+                "the alias (drop the URL, or edit the config file to change it)"
+            )
+    return None
+
+
+def _with_next_step(conflict: str | None) -> str | None:
+    """Append the remediation hint to a handle conflict message.
+
+    Examples
+    --------
+    >>> _with_next_step("alias 'x' equals its own name")
+    "alias 'x' equals its own name; choose another alias"
+    >>> print(_with_next_step("name 'x' equals the alias of '/r' (...)"))
+    name 'x' equals the alias of '/r' (...); rename or remove that alias
+    """
+    if conflict is None:
+        return None
+    if conflict.startswith("name "):
+        return f"{conflict}; rename or remove that alias"
+    return f"{conflict}; choose another alias"
+
+
+def _alias_refusal(
+    existing: object | None,
+    *,
+    name: str,
+    alias: str,
+    raw_config: collections.abc.Mapping[str, object],
+    known: collections.abc.Sequence[KnownEntry],
+    identity: pathlib.Path,
+    target: pathlib.Path,
+    checkout: pathlib.Path | None = None,
+    cwd: pathlib.Path | None = None,
+    as_loaded: bool = False,
+    explicit: bool = False,
+) -> str | None:
+    """Return why ``add --alias`` must refuse *name*/*alias*, or ``None``.
+
+    Examples
+    --------
+    >>> print(_alias_refusal(
+    ...     {"repo": "u", "alias": "a"}, name="docs", alias="b", raw_config={},
+    ...     known=[], identity=pathlib.Path("/w/docs"), target=pathlib.Path("/c.yaml"),
+    ...     checkout=pathlib.Path("/w/docs"), explicit=True,
+    ... ))
+    'docs' already has the alias 'a', held as '/w/docs' (alias, /c.yaml
+    (explicit scope)); edit /c.yaml to change it
+    """
+    problem = alias_problem(alias)
+    if problem is not None:
+        return f"invalid alias {alias!r}: {problem}"
+    if existing is not None:
+        current = _own_alias(existing, name)
+        if current is not None:
+            scope = scope_of_file(target, known, explicit=explicit, cwd=cwd)
+            held = Holder(checkout or identity, "alias", target, scope)
+            return (
+                f"'{name}' already has the alias '{current}', held as {held}; "
+                f"edit {PrivatePath(target)} to change it"
+            )
+    return _with_next_step(
+        check_alias_conflict(
+            raw_config,
+            name,
+            alias,
+            known=known,
+            identity=identity,
+            target=target,
+            cwd=cwd,
+            as_loaded=as_loaded,
+            explicit=explicit,
+        )
+    )
+
+
+def _items_view(
+    items: collections.abc.Sequence[tuple[str, object]],
+) -> dict[str, object]:
+    """Aggregate *items* into a single mapping view."""
+    return _aggregate_from_ordered_items(
+        [{"label": label, "section": section} for label, section in items]
+    )
+
+
+def _attached_entry(value: object, alias: str) -> dict[str, object] | None:
+    """Return *value* as a mapping with *alias* attached, preserving key order.
+
+    Examples
+    --------
+    >>> _attached_entry("git+https://e.com/d.git", "x")
+    {'repo': 'git+https://e.com/d.git', 'alias': 'x'}
+    >>> _attached_entry({"repo": "u", "worktrees": [{"dir": "d"}]}, "x")
+    {'repo': 'u', 'worktrees': [{'dir': 'd'}], 'alias': 'x'}
+    """
+    if isinstance(value, str):
+        return {"repo": value, "alias": alias}
+    if isinstance(value, collections.abc.Mapping):
+        entry: dict[str, object] = dict(value)
+        entry["alias"] = alias
+        return entry
+    return None
+
+
+def _effect_problem(
+    before: collections.abc.Sequence[ConfigDict | collections.abc.Mapping[str, object]],
+    after: collections.abc.Sequence[ConfigDict | collections.abc.Mapping[str, object]],
+    checkout: pathlib.Path,
+    alias: str,
+    cwd: pathlib.Path,
+) -> str | None:
+    """Verify the rendered attach edit changes only *checkout*'s ``alias``.
+
+    Examples
+    --------
+    >>> docs = {"name": "docs", "path": pathlib.Path("/w/docs")}
+    >>> other = {"name": "o", "path": pathlib.Path("/w/o")}
+    >>> root = pathlib.Path("/")
+    >>> _effect_problem(
+    ...     [docs, other], [{**docs, "alias": "x"}, other], pathlib.Path("/w/docs"),
+    ...     "x", root,
+    ... ) is None
+    True
+    >>> _effect_problem(
+    ...     [docs, other], [docs, other], pathlib.Path("/w/docs"), "x", root
+    ... )
+    'the alias would not take effect'
+    """
+    target_checkout = pathlib.Path(os.path.normpath(checkout))
+    hits = [
+        index
+        for index, repo in enumerate(before)
+        if entry_directory(repo, cwd) == target_checkout
+    ]
+    if len(before) != len(after) or len(hits) != 1:
+        return (
+            "writing it back would change another entry"
+            if len(before) != len(after)
+            else "the alias would not take effect"
+        )
+    target = hits[0]
+    for index, (old, new) in enumerate(zip(before, after, strict=True)):
+        if index != target and old != new:
+            return (
+                "writing it back would change another entry "
+                f"('{old['name']}' at '{PrivatePath(entry_directory(old, cwd))}')"
+            )
+    edited = after[target]
+    if edited.get("alias") != alias:
+        return "the alias would not take effect"
+    if {k: v for k, v in edited.items() if k != "alias"} != {
+        k: v for k, v in before[target].items() if k != "alias"
+    }:
+        return "writing it back would change more than the alias"
+    return None
+
+
+def _attach_edit(
+    items: collections.abc.Sequence[tuple[str, object]],
+    located: _Located,
+    entry: dict[str, object],
+    target: pathlib.Path,
+    *,
+    known: collections.abc.Sequence[KnownEntry],
+    alias: str,
+    explicit: bool,
+    cwd: pathlib.Path,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+) -> tuple[list[tuple[str, object]], str | None]:
+    r"""Render *items* with *entry* attached and verify the reload result.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "c.yaml"
+    >>> _ = config_file.write_text(
+    ...     "/w/:\n  docs: git+https://e.com/d.git\n  o: git+https://e.com/o.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> items = _read_items(config_file)
+    >>> section = items[0][1]
+    >>> held = _Located("/w/", section, "docs", section["docs"],
+    ...                 pathlib.Path("/w/docs"), config_file, "user", 0)
+    >>> edited, problem = _attach_edit(
+    ...     items, held,
+    ...     {"repo": "git+https://e.com/d.git", "alias": "x"},
+    ...     config_file, known=[], alias="x", explicit=True,
+    ...     cwd=pathlib.Path("/"),
+    ... )
+    >>> problem is None, edited[0][1]["docs"]["alias"], section["docs"]
+    (True, 'x', 'git+https://e.com/d.git')
+    """
+    edited = copy.deepcopy(list(items))
+    edited_section = (
+        edited[located.index][1] if 0 <= located.index < len(edited) else None
+    )
+    if not isinstance(edited_section, collections.abc.MutableMapping):
+        return edited, "the entry could not be found again in the file"
+    edited_section[located.key] = copy.deepcopy(entry)
+    fmt = config_format_from_path(target)
+    if fmt is None:
+        return edited, "its format is not supported"
+    try:
+        written = render_config_items(target, edited, sort_keys=False)
+    except (TypeError, ValueError, yaml.YAMLError, NotImplementedError) as error:
+        return edited, f"it cannot be written back unchanged ({error})"
+
+    stack: list[pathlib.Path] = []
+    labels: dict[pathlib.Path, str] = {}
+    seen: set[str] = set()
+    for known_entry in known:
+        real = os.path.realpath(known_entry.file)
+        if real not in seen:
+            seen.add(real)
+            stack.append(known_entry.file)
+            labels[known_entry.file] = known_entry.scope
+    in_stack = os.path.realpath(target) in seen
+    if expanded is None:
+        expanded = {}
+    views: list[tuple[list[pathlib.Path], dict[pathlib.Path, str]]] = []
+    if in_stack:
+        views.append((stack, labels))
+    if explicit or not in_stack:
+        views.append(([target], {target: "explicit"}))
+    for files, scope_labels in views:
+        try:
+            before = effective_entries(
+                files, cwd=cwd, scope_labels=scope_labels, expanded=expanded
+            )
+            after = effective_entries(
+                files,
+                cwd=cwd,
+                scope_labels=scope_labels,
+                texts={target: written},
+                expanded=expanded,
+            )
+        except (
+            VCSPullError,
+            yaml.YAMLError,
+            TypeError,
+            ValueError,
+            OSError,
+            AssertionError,
+            AttributeError,
+            NotImplementedError,
+        ) as error:
+            reason = " ".join(str(error).split())
+            for file in (*files, target):
+                reason = reason.replace(str(file), str(PrivatePath(file)))
+            return edited, (
+                f"the files would not load as vcspull reads them "
+                f"({shorten_reason(reason)})"
+            )
+        if problem := _effect_problem(before, after, located.checkout, alias, cwd):
+            return edited, problem
+    return edited, None
+
+
+def _pin_refusal(located: _Located, target: pathlib.Path) -> str | None:
+    """Return why a pinned entry refuses an attach, or ``None`` if unpinned.
+
+    Examples
+    --------
+    >>> held = _Located("/w/", {}, "tools", {"repo": "u", "options": {"pin": True}},
+    ...                 pathlib.Path("/w/tools"))
+    >>> print(_pin_refusal(held, pathlib.Path("/c/a.yaml")))
+    the entry is pinned; a pin protects it from every vcspull writer. Add the ...
+    """
+    if not is_pinned_for_op(located.value, "add"):
+        return None
+    reason = get_pin_reason(located.value)
+    return (
+        f"the entry is pinned{f' ({reason})' if reason else ''}; a pin protects "
+        "it from every vcspull writer. Add the alias by hand to the entry "
+        f"'{located.key}' under '{located.label}' in {PrivatePath(target)}"
+    )
+
+
+def _unsafe_reason(
+    problem: str,
+    alias: str,
+    target: pathlib.Path,
+    located: _Located,
+) -> str:
+    """Format the refusal when the attach reload verification fails.
+
+    Examples
+    --------
+    >>> held = _Located("~/w/", {}, "docs", "u", pathlib.Path("/w/docs"))
+    >>> print(_unsafe_reason(
+    ...     "the alias would not take effect", "x", pathlib.Path("/c.yaml"), held
+    ... ))
+    the alias would not take effect, so /c.yaml is left as it is. Add
+    'alias: x' by hand to the entry 'docs' under '~/w/' in /c.yaml
+    """
+    by_hand = (
+        f"'alias: {alias}' by hand to the entry '{located.key}' under "
+        f"'{located.label}' in {PrivatePath(target)}"
+    )
+    if problem.startswith("the files would not load"):
+        return (
+            f"{problem}, so {PrivatePath(target)} is left as it is. Fix that "
+            f"first, then run the command again (or add {by_hand})"
+        )
+    return f"{problem}, so {PrivatePath(target)} is left as it is. Add {by_hand}"
+
+
+def _attach_alias(
+    *,
+    located: _Located,
+    items: collections.abc.Sequence[tuple[str, object]],
+    alias: str,
+    known: collections.abc.Sequence[KnownEntry],
+    target: pathlib.Path,
+    dry_run: bool,
+    display_config_path: str,
+    cwd: pathlib.Path,
+    explicit: bool = False,
+    checked: list[tuple[str, object]] | None = None,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+) -> None:
+    """Write *alias* onto *located* without altering any other entry or key order."""
+    name = located.name
+    entry = _attached_entry(located.value, alias)
+    if entry is None:
+        log.error("Cannot attach alias to '%s': unsupported entry", name)
+        return
+
+    edited, unsafe = [], None
+    if checked is None:
+        refusal = _alias_refusal(
+            located.value,
+            name=name,
+            alias=alias,
+            raw_config=_items_view(items),
+            known=known,
+            identity=located.identity,
+            target=target,
+            checkout=located.checkout,
+            cwd=cwd,
+            explicit=explicit,
+        )
+        if refusal:
+            log.error("%s", _refusal_line(name, alias, refusal, attaching=True))
+            return
+        edited, unsafe = _attach_edit(
+            items,
+            located,
+            entry,
+            target,
+            known=known,
+            alias=alias,
+            explicit=explicit,
+            cwd=cwd,
+            expanded=expanded,
+        )
+    else:
+        edited = checked
+    if unsafe:
+        log.error(
+            "%s",
+            _refusal_line(
+                name,
+                alias,
+                _unsafe_reason(unsafe, alias, target, located),
+                attaching=True,
+            ),
+        )
+        return
+    if warning := project_handle_warning(
+        known, name, alias, identity=located.identity, target=target
+    ):
+        log.warning("Attaching alias '%s' to '%s': %s", alias, name, warning)
+
+    if dry_run:
+        log.info(
+            "%s→%s Would attach alias %s'%s'%s to %s'%s'%s in %s%s%s under '%s'.",
+            Fore.YELLOW,
+            Style.RESET_ALL,
+            Fore.CYAN,
+            alias,
+            Style.RESET_ALL,
+            Fore.CYAN,
+            name,
+            Style.RESET_ALL,
+            Fore.BLUE,
+            display_config_path,
+            Style.RESET_ALL,
+            located.label,
+        )
+        return
+    if _save_config_or_log_error(
+        lambda: save_config_items(target, edited, sort_keys=False),
+        config_file_path=target,
+    ):
+        log.info(
+            "%s✓%s Attached alias %s'%s'%s to %s'%s'%s in %s%s%s under '%s'.",
+            Fore.GREEN,
+            Style.RESET_ALL,
+            Fore.CYAN,
+            alias,
+            Style.RESET_ALL,
+            Fore.CYAN,
+            name,
+            Style.RESET_ALL,
+            Fore.BLUE,
+            display_config_path,
+            Style.RESET_ALL,
+            located.label,
+        )
+
+
+_LoadedFile = tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]
+
+
+def _peek_loaded(config_file_path: pathlib.Path) -> _LoadedFile | None:
+    """Read *config_file_path* silently for preflight checks, or return ``None``."""
+    if not config_file_path.is_file():
+        return None
+    try:
+        return DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
+    except (OSError, TypeError, ValueError, yaml.YAMLError):
+        return None
+
+
+class _Preflight(t.NamedTuple):
+    """Outcome of pre-prompt checks for ``add --alias``.
+
+    Attributes
+    ----------
+    plan : _AliasPlan
+        Resolved target file and attach plan.
+    refusal : str | None
+        Formatted pre-prompt refusal message, or ``None``.
+    known : list[KnownEntry]
+        Effective entries resolved across active scopes.
+    located : _Located | None
+        Located existing definition when attaching, else ``None``.
+    edited : list[tuple[str, object]] | None
+        Verified rendered items ready to write on attach, else ``None``.
+    expanded : dict[str, list[ConfigDict]] | None
+        Cached expanded repository entries by real file path.
+    loaded : _LoadedFile | None
+        Pre-read target file contents when adding a new entry.
+    """
+
+    plan: _AliasPlan
+    refusal: str | None
+    known: list[KnownEntry]
+    located: _Located | None
+    edited: list[tuple[str, object]] | None = None
+    expanded: dict[str, list[ConfigDict]] | None = None
+    loaded: _LoadedFile | None = None
+
+
+def _preflight_alias(
+    *,
+    name: str,
+    alias: str,
+    workspace_path: pathlib.Path,
+    checkout: pathlib.Path,
+    config_file_path: pathlib.Path,
+    explicit: bool,
+    include_project: bool,
+    trust_project: bool,
+    cwd: pathlib.Path,
+    report_unreadable: bool = True,
+    flags: _AttachFlags | None = None,
+    path_mode: bool = True,
+    known: list[KnownEntry] | None = None,
+    plan: _AliasPlan | None = None,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+) -> _Preflight:
+    """Run all ``add --alias`` refusal and reload checks before prompting."""
+    identity = workspace_path / name
+    if expanded is None:
+        expanded = {}
+    if known is None:
+        known = known_entries_for_writer(
+            cwd=cwd,
+            include_project=include_project,
+            trust_project=trust_project,
+            report=report_unreadable,
+            expanded=expanded,
+        )
+    if plan is None:
+        plan = _plan_alias_target(
+            checkout,
+            config_file_path,
+            explicit=explicit,
+            known=known,
+            cwd=cwd,
+            include_project=include_project,
+            trust_project=trust_project,
+        )
+    if plan.refusal:
+        return _Preflight(
+            plan,
+            _refusal_line(
+                name, alias, plan.refusal, attaching=True, subject=plan.subject
+            ),
+            known,
+            None,
+        )
+    target = plan.target or config_file_path
+    located = plan.located
+    items = plan.items
+    loaded: _LoadedFile | None = None
+    if located is not None:
+        raw_config: collections.abc.Mapping[str, object] = _items_view(items)
+    else:
+        loaded = _peek_loaded(target)
+        raw_config = dict(loaded[0]) if loaded is not None else {}
+
+    other = (
+        _find_key_collision(
+            raw_config.items(),
+            workspace_path=workspace_path,
+            name=name,
+            cwd=cwd,
+        )
+        if located is None
+        else None
+    )
+    if other is not None:
+        other_repo = expand_single_entry(other.label, other.key, other.value, cwd=cwd)
+        where = entry_directory(other_repo, cwd) if other_repo is not None else None
+        why = (
+            f"the entry '{other.key}' under '{other.label}' in "
+            f"{PrivatePath(target)} does not load, so vcspull cannot tell "
+            "whether it is this directory (fix it first)"
+            if where is None
+            else (
+                f"the entry '{other.key}' under '{other.label}' in "
+                f"{PrivatePath(target)} is for another checkout "
+                f"({PrivatePath(where)}), and an alias is never added to it. To "
+                f"alias {PrivatePath(checkout)}, add an entry for it by hand "
+                f"under another key in {PrivatePath(target)} with 'path: "
+                f"{PrivatePath(checkout)}', or change the entry '{other.key}'"
+            )
+        )
+        return _Preflight(
+            plan,
+            _refusal_line(name, alias, why, attaching=False),
+            known,
+            None,
+        )
+
+    if located is not None:
+        flag_refusal = _pin_refusal(located, target) or _attach_flag_refusal(
+            located, flags or _AttachFlags(), path_mode=path_mode
+        )
+        if flag_refusal:
+            return _Preflight(
+                plan,
+                _refusal_line(located.name, alias, flag_refusal, attaching=True),
+                known,
+                located,
+            )
+
+    refusal = _alias_refusal(
+        located.value if located else None,
+        name=located.name if located else name,
+        alias=alias,
+        raw_config=raw_config,
+        known=known,
+        identity=located.identity if located else identity,
+        target=target,
+        checkout=located.checkout if located else None,
+        cwd=cwd,
+        as_loaded=True,
+        explicit=explicit,
+    )
+    edited: list[tuple[str, object]] | None = None
+    if (
+        refusal is None
+        and located is not None
+        and (entry := _attached_entry(located.value, alias)) is not None
+    ):
+        edited, unsafe = _attach_edit(
+            items,
+            located,
+            entry,
+            target,
+            known=known,
+            alias=alias,
+            explicit=explicit,
+            cwd=cwd,
+            expanded=expanded,
+        )
+        if unsafe:
+            refusal = _unsafe_reason(unsafe, alias, target, located)
+            edited = None
+    if refusal:
+        refusal = _refusal_line(
+            located.name if located else name,
+            alias,
+            refusal,
+            attaching=located is not None,
+        )
+    return _Preflight(plan, refusal, known, located, edited, expanded, loaded)
+
+
+class _ConfiguredForAttach(t.NamedTuple):
+    """Configuration read once when checking if ``add PATH --alias`` is an attach.
+
+    Attributes
+    ----------
+    known : list[KnownEntry]
+        Effective entries resolved across active scopes.
+    plan : _AliasPlan
+        Target file and attach plan resolved for the checkout path.
+    expanded : dict[str, list[ConfigDict]]
+        Cached expanded repository entries by real file path.
+    problems : list[str]
+        Diagnostics for unreadable or untrusted scope files.
+    """
+
+    known: list[KnownEntry]
+    plan: _AliasPlan
+    expanded: dict[str, list[ConfigDict]]
+    problems: list[str]
+
+    @property
+    def found(self) -> bool:
+        """Whether a loaded file defines the checkout or refuses the attach."""
+        return self.plan.located is not None or self.plan.refusal is not None
+
+    @property
+    def located(self) -> _Located | None:
+        """Located definition to edit, or ``None``."""
+        return self.plan.located
+
+
+def _configured_for_attach(
+    repo_path: pathlib.Path,
+    args: argparse.Namespace,
+    *,
+    cwd: pathlib.Path,
+) -> _ConfiguredForAttach | None:
+    """Inspect loaded configs once to see if *repo_path* is already configured."""
+    resolution = _resolve_config_file(getattr(args, "config", None))
+    if resolution.ambiguous or resolution.path is None:
+        return None
+    include_project = not getattr(args, "no_project", False)
+    trust_project = getattr(args, "trust_project", False)
+    expanded: dict[str, list[ConfigDict]] = {}
+    problems: list[str] = []
+    known = known_entries_for_writer(
+        cwd=cwd,
+        include_project=include_project,
+        trust_project=trust_project,
+        report=False,
+        expanded=expanded,
+        problems=problems,
+    )
+    plan = _plan_alias_target(
+        pathlib.Path(os.path.normpath(repo_path)),
+        resolution.path,
+        explicit=bool(getattr(args, "config", None)),
+        known=known,
+        cwd=cwd,
+        include_project=include_project,
+        trust_project=trust_project,
+    )
+    return _ConfiguredForAttach(known, plan, expanded, problems)
+
+
+def _trust_may_ask(
+    config_file_path: pathlib.Path,
+    *,
+    named: bool,
+    trust_project: bool,
+) -> bool:
+    """Return whether :func:`ensure_config_trusted` may have waited for input."""
+    if named or trust_project or scopes.env_flag("VCSPULL_YES"):
+        return False
+    return config_file_path.is_file() and file_scope(config_file_path) == "project"
+
+
 def handle_add_command(args: argparse.Namespace) -> None:
     """Entry point for the ``vcspull add`` CLI command."""
     repo_input = getattr(args, "repo_path", None)
@@ -850,13 +2051,30 @@ def handle_add_command(args: argparse.Namespace) -> None:
     cwd = pathlib.Path.cwd()
     repo_path = expand_dir(pathlib.Path(repo_input), cwd=cwd)
     explicit_url = getattr(args, "url", None)
+    alias_arg: str | None = getattr(args, "alias", None)
 
     # An existing directory always wins, so every path-mode invocation keeps
     # behaving as before; a URL is only considered when nothing is on disk.
     url_mode = not repo_path.exists() and GitURL.is_valid(repo_input)
 
-    if not url_mode:
+    configured = (
+        _configured_for_attach(repo_path, args, cwd=cwd)
+        if alias_arg is not None and not url_mode
+        else None
+    )
+    found = configured is not None and configured.found
+
+    if not url_mode and not found:
         if not repo_path.exists():
+            if configured is not None and configured.problems:
+                log.error(
+                    "Repository path %s does not exist, and the config does not "
+                    "load, so no entry for it can be looked up:\n    %s\nFix "
+                    "the file, then run the command again.",
+                    PrivatePath(repo_path),
+                    "\n    ".join(configured.problems),
+                )
+                return
             log.error("Repository path %s does not exist.", PrivatePath(repo_path))
             return
 
@@ -914,6 +2132,12 @@ def handle_add_command(args: argparse.Namespace) -> None:
         url_rev = parsed_url.rev
         repo_name = derived_name
         display_url, config_url = _normalize_detected_url(parsed_url.url)
+    elif found and configured is not None:
+        repo_name = override_name or repo_path.name
+        configured_url = (
+            _entry_url(configured.located.value) if configured.located else ""
+        )
+        display_url, config_url = configured_url, configured_url
     else:
         repo_name = override_name or repo_path.name
         if explicit_url:
@@ -993,21 +2217,114 @@ def handle_add_command(args: argparse.Namespace) -> None:
         log.error("--depth must be a positive integer (got %s)", explicit_depth)
         return
 
-    log.info("%sFound new repository to import:%s", Fore.GREEN, Style.RESET_ALL)
+    preflight: _Preflight | None = None
+    attach_target: _Located | None = None
+    if alias_arg is not None:
+        workspace_path = _resolve_workspace_path(
+            workspace_root_input,
+            None if url_mode else str(repo_path),
+            cwd=cwd,
+        )
+        checkout = (
+            workspace_path / repo_name
+            if url_mode
+            else pathlib.Path(os.path.normpath(repo_path))
+        )
+        preflight = _preflight_alias(
+            name=repo_name,
+            alias=alias_arg,
+            workspace_path=workspace_path,
+            checkout=checkout,
+            config_file_path=config_file_path,
+            explicit=bool(getattr(args, "config", None)),
+            include_project=not getattr(args, "no_project", False),
+            trust_project=getattr(args, "trust_project", False),
+            cwd=cwd,
+            flags=_AttachFlags(
+                pin=pin_rev,
+                depth=explicit_depth,
+                shallow=bool(getattr(args, "shallow", False)),
+                name=override_name,
+                url=repo_input if url_mode else explicit_url,
+                workspace=workspace_root_arg,
+            ),
+            path_mode=not url_mode,
+            known=configured.known if configured is not None else None,
+            plan=configured.plan if configured is not None else None,
+            expanded=configured.expanded if configured is not None else None,
+        )
+        if configured is not None:
+            for problem in configured.problems:
+                log.warning("%s", problem)
+        if preflight.refusal:
+            log.error("%s", preflight.refusal)
+            return
+        if preflight.plan.target is not None:
+            log.info(
+                "'%s' is defined in %s; editing that file.",
+                repo_name,
+                PrivatePath(preflight.plan.target),
+            )
+            config_file_path = preflight.plan.target
+        attach_target = preflight.located
+
+    attaching = attach_target is not None
+    question = (
+        f"Attach alias '{alias_arg}' to this repository?"
+        if attaching
+        else (
+            f"Import this repository with alias '{alias_arg}'?"
+            if alias_arg is not None
+            else "Import this repository?"
+        )
+    )
+
+    log.info(
+        "%sFound %s repository to %s:%s",
+        Fore.GREEN,
+        "configured" if attaching else "new",
+        "alias" if attaching else "import",
+        Style.RESET_ALL,
+    )
     log.info(
         "  %s+%s %s%s%s (%s%s%s)",
         Fore.GREEN,
         Style.RESET_ALL,
         Fore.CYAN,
-        repo_name,
+        attach_target.name if attach_target is not None else repo_name,
         Style.RESET_ALL,
         Fore.YELLOW,
         summary_url,
         Style.RESET_ALL,
     )
-    if workspace_settled:
+    if attach_target is not None:
+        log.info(
+            "  %s•%s workspace: %s%s%s",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            Fore.MAGENTA,
+            attach_target.label,
+            Style.RESET_ALL,
+        )
+        log.info(
+            "  %s↳%s path: %s%s%s",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            Fore.BLUE,
+            PrivatePath(attach_target.checkout),
+            Style.RESET_ALL,
+        )
+        log.info(
+            "  %s•%s file: %s%s%s",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            Fore.BLUE,
+            PrivatePath(config_file_path),
+            Style.RESET_ALL,
+        )
+    elif workspace_settled:
         announce_placement()
-    effective_rev = pin_rev or url_rev
+    effective_rev = None if attaching else pin_rev or url_rev
     if effective_rev:
         log.info(
             "  %s•%s rev: %s%s%s",
@@ -1018,11 +2335,14 @@ def handle_add_command(args: argparse.Namespace) -> None:
             Style.RESET_ALL,
         )
 
-    shallow, depth = resolve_clone_depth(
-        repo_path,
-        explicit_shallow=bool(getattr(args, "shallow", False)),
-        explicit_depth=explicit_depth,
-    )
+    if attaching:
+        shallow, depth = False, None
+    else:
+        shallow, depth = resolve_clone_depth(
+            repo_path,
+            explicit_shallow=bool(getattr(args, "shallow", False)),
+            explicit_depth=explicit_depth,
+        )
     if depth is not None:
         log.info(
             "  %s•%s depth: %s%s%s",
@@ -1062,27 +2382,31 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 " (default)" if index == 1 else "",
             )
 
-    prompt_text = f"{Fore.CYAN}?{Style.RESET_ALL} Import this repository? {answers}: "
+    prompt_text = f"{Fore.CYAN}?{Style.RESET_ALL} {question} {answers}: "
+    prompted = False
 
     if args.dry_run:
         log.info(
-            "%s?%s Import this repository? %s: %sskipped (dry-run)%s",
+            "%s?%s %s %s: %sskipped (dry-run)%s",
             Fore.CYAN,
             Style.RESET_ALL,
+            question,
             answers,
             Fore.YELLOW,
             Style.RESET_ALL,
         )
     elif getattr(args, "assume_yes", False):
         log.info(
-            "%s?%s Import this repository? %s: %sy (auto-confirm)%s",
+            "%s?%s %s %s: %sy (auto-confirm)%s",
             Fore.CYAN,
             Style.RESET_ALL,
+            question,
             answers,
             Fore.GREEN,
             Style.RESET_ALL,
         )
     else:
+        prompted = True
         try:
             response = input(prompt_text)
         except EOFError:
@@ -1100,23 +2424,35 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 chosen = workspace_candidates[index - 1]
 
         if chosen is None:
-            log.info(
-                "Aborted import of '%s' from %s",
-                repo_name,
-                repo_input if url_mode else PrivatePath(repo_path),
-            )
+            if attach_target is not None:
+                log.info(
+                    "Aborted: alias '%s' was not attached to '%s'; nothing changed.",
+                    alias_arg,
+                    attach_target.name,
+                )
+            else:
+                log.info(
+                    "Aborted import of '%s' from %s",
+                    repo_name,
+                    repo_input if url_mode else PrivatePath(repo_path),
+                )
             return
         workspace_root_input = chosen
 
-    if not workspace_settled:
+    if not workspace_settled and not attaching:
         # The answer above may have swapped in a different declared root, so
         # the placement is only announced once it can no longer change.
         announce_placement()
 
+    target_str = (
+        str(preflight.plan.target)
+        if preflight is not None and preflight.plan.target is not None
+        else args.config
+    )
     add_repo(
         name=repo_name,
         url=config_url,
-        config_file_path_str=args.config,
+        config_file_path_str=target_str,
         path=None if url_mode else str(repo_path),
         workspace_root_path=workspace_root_input,
         dry_run=args.dry_run,
@@ -1125,6 +2461,11 @@ def handle_add_command(args: argparse.Namespace) -> None:
         rev=effective_rev,
         shallow=shallow,
         depth=depth,
+        alias=alias_arg,
+        include_project=not getattr(args, "no_project", False),
+        report_unreadable=False,
+        explicit=bool(getattr(args, "config", None)),
+        preflight=None if prompted else preflight,
     )
 
 
@@ -1141,6 +2482,11 @@ def add_repo(
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
+    alias: str | None = None,
+    include_project: bool = True,
+    report_unreadable: bool = True,
+    explicit: bool | None = None,
+    preflight: _Preflight | None = None,
 ) -> None:
     """Add a repository to the vcspull configuration.
 
@@ -1164,6 +2510,16 @@ def add_repo(
         If ``True``, record ``git.depth: 1`` for the repository.
     depth : int | None
         If set, record ``git.depth: N`` for the repository.
+    alias : str | None
+        Extra handle to record as ``alias``, or attach to an existing entry.
+    include_project : bool
+        Whether project configs count when checking for handle collisions.
+    report_unreadable : bool
+        Whether to log unreadable sibling config files.
+    explicit : bool, optional
+        Whether the target file was explicitly named with ``-f``.
+    preflight : _Preflight, optional
+        Pre-validated state from :func:`handle_add_command`.
     """
     # Determine config file
     resolution = _resolve_config_file(config_file_path_str)
@@ -1179,6 +2535,57 @@ def add_repo(
             PrivatePath(config_file_path),
         )
 
+    cwd = pathlib.Path.cwd()
+    home = pathlib.Path.home()
+    workspace_path = _resolve_workspace_path(
+        workspace_root_path,
+        path,
+        cwd=cwd,
+    )
+    identity = workspace_path / name
+    checkout = (
+        pathlib.Path(os.path.normpath(expand_dir(pathlib.Path(path), cwd)))
+        if path is not None
+        else identity
+    )
+    named = bool(config_file_path_str) if explicit is None else explicit
+    attach_flags = _AttachFlags(
+        pin=rev,
+        depth=depth,
+        shallow=shallow,
+        url=url,
+    )
+
+    if alias is not None:
+        if preflight is None:
+            preflight = _preflight_alias(
+                name=name,
+                alias=alias,
+                workspace_path=workspace_path,
+                checkout=checkout,
+                config_file_path=config_file_path,
+                explicit=named,
+                include_project=include_project,
+                trust_project=trust_project,
+                cwd=cwd,
+                report_unreadable=report_unreadable,
+                flags=attach_flags,
+                path_mode=path is not None,
+            )
+            if preflight.plan.target is not None:
+                log.info(
+                    "'%s' is defined in %s; editing that file.",
+                    name,
+                    PrivatePath(preflight.plan.target),
+                )
+                config_file_path = preflight.plan.target
+                config_file_path_str = str(preflight.plan.target)
+        else:
+            config_file_path = preflight.plan.target or config_file_path
+        if preflight.refusal:
+            log.error("%s", preflight.refusal)
+            return
+
     if not ensure_config_trusted(
         config_file_path,
         trust_project=trust_project,
@@ -1186,13 +2593,58 @@ def add_repo(
     ):
         return
 
+    if alias is not None and _trust_may_ask(
+        config_file_path, named=named, trust_project=trust_project
+    ):
+        preflight = _preflight_alias(
+            name=name,
+            alias=alias,
+            workspace_path=workspace_path,
+            checkout=checkout,
+            config_file_path=config_file_path,
+            explicit=named,
+            include_project=include_project,
+            trust_project=trust_project,
+            cwd=cwd,
+            report_unreadable=False,
+            flags=attach_flags,
+            path_mode=path is not None,
+        )
+        if preflight.refusal:
+            log.error("%s", preflight.refusal)
+            return
+
+    display_config_path = str(PrivatePath(config_file_path))
+    if alias is not None and preflight is not None and preflight.located is not None:
+        attach_file = preflight.plan.target or config_file_path
+        _attach_alias(
+            located=preflight.located,
+            items=preflight.plan.items,
+            alias=alias,
+            known=preflight.known,
+            target=attach_file,
+            dry_run=dry_run,
+            display_config_path=str(PrivatePath(attach_file)),
+            cwd=cwd,
+            explicit=named,
+            checked=preflight.edited,
+            expanded=preflight.expanded,
+        )
+        return
+
+    known = preflight.known if preflight is not None else []
+    reuse_loaded = preflight.loaded if preflight is not None else None
+
     # Load existing config
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
     top_level_items: list[tuple[str, object]]
-    display_config_path = str(PrivatePath(config_file_path))
 
-    if config_file_path.exists() and config_file_path.is_file():
+    if reuse_loaded is not None:
+        raw_config, duplicate_root_occurrences, top_level_items = copy.deepcopy(
+            reuse_loaded
+        )
+    elif config_file_path.exists() and config_file_path.is_file():
         try:
             (
                 raw_config,
@@ -1222,15 +2674,6 @@ def add_repo(
             display_config_path,
         )
 
-    cwd = pathlib.Path.cwd()
-    home = pathlib.Path.home()
-
-    workspace_path = _resolve_workspace_path(
-        workspace_root_path,
-        path,
-        cwd=cwd,
-    )
-
     explicit_dot = workspace_root_path in {".", "./"}
 
     preferred_label = workspace_root_label(
@@ -1240,8 +2683,18 @@ def add_repo(
         preserve_cwd_label=explicit_dot,
     )
 
+    if alias is not None and (
+        project_warning := project_handle_warning(
+            known, name, alias, identity=identity, target=config_file_path
+        )
+    ):
+        log.warning("Adding '%s': %s", name, project_warning)
+
+    alias_note = f" with alias '{alias}'" if alias is not None else ""
     try:
-        new_repo_entry = build_repo_entry(url, rev=rev, shallow=shallow, depth=depth)
+        new_repo_entry = build_repo_entry(
+            url, rev=rev, shallow=shallow, depth=depth, alias=alias
+        )
     except VCSPullError as error:
         log.error("%s: %s", name, error)  # noqa: TRY400
         return
@@ -1428,11 +2881,30 @@ def add_repo(
                 )
             return
 
+        if (
+            alias is not None
+            and duplicate_merge_changes
+            and (
+                conflict := check_alias_conflict(
+                    raw_config,
+                    name,
+                    alias,
+                    known=known,
+                    identity=identity,
+                    target=config_file_path,
+                    cwd=cwd,
+                    explicit=named,
+                )
+            )
+        ):
+            log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
+            return
+
         workspace_section[name] = copy.deepcopy(new_repo_entry)
 
         if dry_run:
             log.info(
-                "%s→%s Would add %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
+                "%s→%s Would add %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'%s.",
                 Fore.YELLOW,
                 Style.RESET_ALL,
                 Fore.CYAN,
@@ -1447,6 +2919,7 @@ def add_repo(
                 Fore.MAGENTA,
                 workspace_label,
                 Style.RESET_ALL,
+                alias_note,
             )
             return
 
@@ -1455,7 +2928,8 @@ def add_repo(
             config_file_path=config_file_path,
         ):
             log.info(
-                "%s✓%s Successfully added %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
+                "%s✓%s Successfully added %s'%s'%s (%s%s%s) to %s%s%s "
+                "under '%s%s%s'%s.",
                 Fore.GREEN,
                 Style.RESET_ALL,
                 Fore.CYAN,
@@ -1470,6 +2944,7 @@ def add_repo(
                 Fore.MAGENTA,
                 workspace_label,
                 Style.RESET_ALL,
+                alias_note,
             )
         return
 
@@ -1586,12 +3061,27 @@ def add_repo(
         )
         return
 
+    if alias is not None and (
+        conflict := check_alias_conflict(
+            raw_config_view,
+            name,
+            alias,
+            known=known,
+            identity=identity,
+            target=config_file_path,
+            cwd=cwd,
+            explicit=named,
+        )
+    ):
+        log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
+        return
+
     target_section[name] = copy.deepcopy(new_repo_entry)
     workspace_section_view[name] = copy.deepcopy(new_repo_entry)
 
     if dry_run:
         log.info(
-            "%s→%s Would add %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
+            "%s→%s Would add %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'%s.",
             Fore.YELLOW,
             Style.RESET_ALL,
             Fore.CYAN,
@@ -1606,6 +3096,7 @@ def add_repo(
             Fore.MAGENTA,
             workspace_label,
             Style.RESET_ALL,
+            alias_note,
         )
         return
 
@@ -1614,7 +3105,7 @@ def add_repo(
         config_file_path=config_file_path,
     ):
         log.info(
-            "%s✓%s Successfully added %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'.",
+            "%s✓%s Successfully added %s'%s'%s (%s%s%s) to %s%s%s under '%s%s%s'%s.",
             Fore.GREEN,
             Style.RESET_ALL,
             Fore.CYAN,
@@ -1629,4 +3120,5 @@ def add_repo(
             Fore.MAGENTA,
             workspace_label,
             Style.RESET_ALL,
+            alias_note,
         )

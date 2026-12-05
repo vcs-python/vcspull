@@ -9,10 +9,12 @@ import subprocess
 import typing as t
 
 import pytest
+import yaml
 
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import ConfigScope, classify_scope
 from vcspull.cli.discover import discover_repos
+from vcspull.config import save_config_yaml
 
 if t.TYPE_CHECKING:
     from _pytest.monkeypatch import MonkeyPatch
@@ -1262,3 +1264,99 @@ def test_classify_discover_action(
     """Test _classify_discover_action covers all permutations."""
     action = _classify_discover_action(existing_entry)
     assert action == expected_action
+
+
+def test_discover_shared_handle_refusal_project_warning_and_aliased_checkout(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``discover`` skips shared handles, warns on project, and skips aliased repos."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("VCSPULL_YES", "1")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
+
+    scan = tmp_path / "scan"
+    init_git_repo(scan / "taken-handle", "git+https://example.com/taken.git")
+    init_git_repo(scan / "proj-handle", "git+https://example.com/proj.git")
+    init_git_repo(scan / "docs", "git+https://example.com/docs.git")
+    init_git_repo(scan / "scoped-docs", "git+https://example.com/scoped-docs.git")
+
+    config_dir = tmp_path / ".config" / "vcspull"
+    config_dir.mkdir(parents=True)
+    save_config_yaml(
+        config_dir / "user.yaml",
+        {
+            "~/other/": {
+                "manual": {
+                    "repo": "git+https://example.com/manual.git",
+                    "alias": "taken-handle",
+                },
+            },
+            "~/scan/": {
+                "scoped-docs": {
+                    "repo": "git+https://example.com/scoped-docs.git",
+                    "alias": "scoped-alias",
+                },
+            },
+        },
+    )
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    save_config_yaml(
+        project / ".vcspull.yaml",
+        {
+            "./": {
+                "inside": {
+                    "repo": "git+https://example.com/inside.git",
+                    "alias": "proj-handle",
+                },
+            },
+        },
+    )
+    monkeypatch.chdir(project)
+
+    target = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        target,
+        {
+            "~/custom/": {
+                "aliased_key": {
+                    "repo": "git+https://example.com/docs.git",
+                    "path": str(scan / "docs"),
+                    "alias": "libtmux-docs",
+                },
+            },
+        },
+    )
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.cli.discover"):
+        discover_repos(
+            scan_dir_str=str(scan),
+            config_file_path_str=None,
+            recursive=False,
+            workspace_root_override=None,
+            yes=True,
+            dry_run=False,
+        )
+
+    written = yaml.safe_load(target.read_text(encoding="utf-8"))
+    scan_section = written.get("~/scan/", {})
+    assert "taken-handle" not in scan_section
+    assert "docs" not in scan_section
+    assert "scoped-docs" not in scan_section
+    assert scan_section["proj-handle"] == {"repo": "git+https://example.com/proj.git"}
+    assert "alias" not in scan_section["proj-handle"]
+    assert written["~/custom/"]["aliased_key"]["alias"] == "libtmux-docs"
+    warning_messages = [r.getMessage() for r in caplog.records]
+    assert any(
+        "Skipping 'taken-handle': name 'taken-handle' equals the alias" in msg
+        for msg in warning_messages
+    )
+    assert any(
+        "Adding 'proj-handle': name 'proj-handle' equals the alias" in msg
+        for msg in warning_messages
+    )

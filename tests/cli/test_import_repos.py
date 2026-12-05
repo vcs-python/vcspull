@@ -11,6 +11,7 @@ import typing as t
 
 import pytest
 
+from vcspull._internal.config_reader import ConfigReader
 from vcspull._internal.remotes import (
     AuthenticationError,
     ConfigurationError,
@@ -20,6 +21,7 @@ from vcspull._internal.remotes import (
     RemoteRepo,
     ServiceUnavailableError,
 )
+from vcspull.cli import create_parser
 from vcspull.cli.import_cmd._common import (
     ImportAction,
     _classify_import_action,
@@ -5056,3 +5058,111 @@ def test_import_prune_same_source_across_workspaces(
     # myrepo should be pruned from BOTH workspaces (both stale, both match tag)
     assert "myrepo" not in final_case2.get("~/code/", {})
     assert "myrepo" not in final_case2.get("~/projects/", {})
+
+
+def test_import_shared_handle_refusal_project_warning_and_aliased_checkout(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``import`` skips shared handles, warns on project, and keeps aliased repos."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("VCSPULL_YES", "1")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
+
+    config_dir = tmp_path / ".config" / "vcspull"
+    config_dir.mkdir(parents=True)
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    save_config_yaml(
+        project / ".vcspull.yaml",
+        {
+            "./": {
+                "inside": {
+                    "repo": "git+https://github.com/testuser/inside.git",
+                    "alias": "proj-handle",
+                },
+            },
+        },
+    )
+    monkeypatch.chdir(project)
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    save_config_yaml(
+        config_dir / "user.yaml",
+        {
+            "~/study/": {
+                "manual": {
+                    "repo": "git+https://github.com/testuser/manual.git",
+                    "alias": "taken-handle",
+                },
+            },
+            "~/repos/": {
+                "scoped-docs": {
+                    "repo": "git+git@github.com:testuser/scoped-docs.git",
+                    "alias": "scoped-alias",
+                },
+            },
+        },
+    )
+
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/custom/": {
+                "aliased_docs": {
+                    "repo": "git+ssh://git@github.com/testuser/docs.git",
+                    "path": str(workspace / "docs"),
+                    "alias": "libtmux-docs",
+                },
+            },
+        },
+    )
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.cli.import_cmd._common"):
+        _run_import_defaults(
+            MockImporter(
+                repos=[
+                    _make_repo("taken-handle"),
+                    _make_repo("proj-handle"),
+                    _make_repo("docs"),
+                    _make_repo("scoped-docs"),
+                    _make_repo("fresh"),
+                ]
+            ),
+            workspace=str(workspace),
+            config_path_str=None,
+        )
+
+    written = ConfigReader.from_file(config_file).content
+    repos_section = written["~/repos/"]
+    assert "taken-handle" not in repos_section
+    assert "docs" not in repos_section
+    assert "scoped-docs" not in repos_section
+    assert repos_section["proj-handle"] == {
+        "repo": "git+git@github.com:testuser/proj-handle.git"
+    }
+    assert repos_section["fresh"] == {"repo": "git+git@github.com:testuser/fresh.git"}
+    assert "alias" not in repos_section["fresh"]
+    assert written["~/custom/"]["aliased_docs"]["alias"] == "libtmux-docs"
+    warning_messages = [r.getMessage() for r in caplog.records]
+    assert any(
+        "Skipping taken-handle: name 'taken-handle' equals the alias" in msg
+        for msg in warning_messages
+    )
+    assert any(
+        "Adding proj-handle: name 'proj-handle' equals the alias" in msg
+        for msg in warning_messages
+    )
+
+    caplog.clear()
+    parsed = create_parser(return_subparsers=False).parse_args(
+        ["import", "gh", "testuser", "--workspace", str(workspace), "--no-project"]
+    )
+    assert parsed.no_project is True

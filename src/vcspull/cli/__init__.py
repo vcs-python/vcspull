@@ -240,6 +240,9 @@ STATUS_DESCRIPTION = build_description(
 ADD_DESCRIPTION = build_description(
     """
     Add a single repository to the configuration.
+
+    --alias records an extra handle; on a checkout that is already
+    configured it attaches the alias to that entry and changes nothing else.
     """,
     (
         (
@@ -250,6 +253,13 @@ ADD_DESCRIPTION = build_description(
                 "vcspull add ~/src/mylib --workspace ~/code",
                 "vcspull add https://git.example.com/.git --name mylib",
                 ("vcspull add ~/code/mylib --url https://github.com/example/mylib.git"),
+            ],
+        ),
+        (
+            "Aliases",
+            [
+                "vcspull add ~/code/mylib --alias mylib-core",
+                "vcspull add ~/code/mylib --alias mylib-core --dry-run",
             ],
         ),
         (
@@ -549,7 +559,7 @@ def create_parser(
         help="discover repositories from filesystem",
         formatter_class=VcspullHelpFormatter,
         description=DISCOVER_DESCRIPTION,
-        parents=[trust_parent],
+        parents=[scope_parent],
     )
     create_discover_subparser(discover_parser)
 
@@ -579,6 +589,7 @@ def create_parser(
         help="import repositories from remote services",
         formatter_class=VcspullHelpFormatter,
         description=IMPORT_DESCRIPTION,
+        parents=[scope_parent],
     )
     create_import_subparser(import_parser)
 
@@ -775,6 +786,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             rev=getattr(args, "pin", None),
             shallow=getattr(args, "shallow", False),
             depth=getattr(args, "depth", None),
+            include_project=not getattr(args, "no_project", False),
         )
     elif args.subparser_name == "fmt":
         result = format_config_file(

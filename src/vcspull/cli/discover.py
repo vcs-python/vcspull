@@ -17,16 +17,21 @@ from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
+    active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
+    check_alias_conflict,
     ensure_config_trusted,
     expand_dir,
     find_home_config_files,
+    find_raw_entry_at_checkout,
     get_pin_reason,
     is_pinned_for_op,
+    known_entries_for_writer,
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
     normalize_workspace_roots,
+    project_handle_warning,
     resolve_clone_depth,
     save_config,
     workspace_root_label,
@@ -313,6 +318,7 @@ def discover_repos(
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
+    include_project: bool = True,
 ) -> None:
     """Scan filesystem for git repositories and add to vcspull config.
 
@@ -339,6 +345,8 @@ def discover_repos(
     depth : int | None
         If set, record ``git.depth: N`` for every discovered repository;
         overrides ``shallow``.
+    include_project : bool
+        Whether project configs count when checking for handle collisions.
     """
     if depth is not None and depth < 1:
         log.error("--depth must be a positive integer (got %s)", depth)
@@ -612,6 +620,17 @@ def discover_repos(
     repos_to_add: list[_FoundRepo] = []
     existing_repos: list[_FoundRepo] = []
 
+    known = known_entries_for_writer(
+        cwd=cwd,
+        include_project=include_project,
+        trust_project=trust_project,
+    )
+    explicit_target = bool(config_file_path_str)
+    target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
+        os.path.realpath(file)
+        for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
+    }
+
     for found in found_repos:
         name, url, workspace_path = found.name, found.url, found.workspace_path
         workspace_label = workspace_map.get(workspace_path)
@@ -625,10 +644,24 @@ def discover_repos(
             workspace_map[workspace_path] = workspace_label
             raw_config.setdefault(workspace_label, {})
 
+        checkout_dir = pathlib.Path(os.path.normpath(workspace_path / name))
         target_section = raw_config.get(workspace_label, {})
-        existing_entry = (
+        existing_entry: object = (
             target_section.get(name) if isinstance(target_section, dict) else None
         )
+        if existing_entry is None:
+            located_raw = find_raw_entry_at_checkout(raw_config, checkout_dir, cwd=cwd)
+            if located_raw is not None:
+                existing_entry = located_raw[2]
+        if (
+            existing_entry is None
+            and target_in_stack
+            and any(
+                entry.where == checkout_dir and entry.alias is not None
+                for entry in known
+            )
+        ):
+            existing_entry = {"repo": url}
         discover_action = _classify_discover_action(existing_entry)
         if discover_action in {
             DiscoverAction.SKIP_EXISTING,
@@ -642,7 +675,30 @@ def discover_repos(
                     f" ({reason})" if reason else "",
                 )
             existing_repos.append(found)
+        elif conflict := check_alias_conflict(
+            raw_config,
+            name,
+            known=known,
+            identity=workspace_path / name,
+            target=config_file_path,
+            cwd=cwd,
+            explicit=explicit_target,
+        ):
+            log.warning(
+                "%s!%s Skipping '%s': %s. Rename or remove that alias to add it.",
+                Fore.YELLOW,
+                Style.RESET_ALL,
+                name,
+                conflict,
+            )
         else:
+            if project_warning := project_handle_warning(
+                known,
+                name,
+                identity=workspace_path / name,
+                target=config_file_path,
+            ):
+                log.warning("Adding '%s': %s", name, project_warning)
             repos_to_add.append(found)
 
     if existing_repos:

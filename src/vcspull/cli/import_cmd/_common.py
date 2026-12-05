@@ -10,6 +10,7 @@ import argparse
 import copy
 import enum
 import logging
+import os
 import pathlib
 import sys
 import typing as t
@@ -31,13 +32,18 @@ from vcspull._internal.remotes import (
     ServiceUnavailableError,
 )
 from vcspull.config import (
+    active_scope_files,
     canonicalize_workspace_path,
+    check_alias_conflict,
     find_home_config_files,
+    find_raw_entry_at_checkout,
     get_pin_reason,
     is_pinned_for_op,
+    known_entries_for_writer,
     merge_duplicate_workspace_roots,
     migrate_repo_entry,
     normalize_config_file_path,
+    project_handle_warning,
     save_config,
     workspace_root_label,
 )
@@ -488,6 +494,21 @@ def _create_shared_parent() -> argparse.ArgumentParser:
         default="auto",
         help="When to use colors (default: auto)",
     )
+    parent.add_argument(
+        "--trust-project",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=(
+            "load project configs that check repositories out beyond their "
+            "own directory (also VCSPULL_YES=1)"
+        ),
+    )
+    parent.add_argument(
+        "--no-project",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="skip .vcspull.* files found above the working directory",
+    )
     return parent
 
 
@@ -613,6 +634,8 @@ def _run_import(
     prune: bool = False,
     prune_untracked: bool = False,
     import_source: str | None = None,
+    include_project: bool = True,
+    trust_project: bool = False,
 ) -> int:
     """Run the import workflow for a single service.
 
@@ -677,6 +700,10 @@ def _run_import(
         Provenance tag for imported repos, e.g. ``"github:myorg"``.
         When provided, repos are tagged with ``metadata.imported_from``
         and stale tagged entries are pruned when ``sync`` is True.
+    include_project : bool
+        Whether project configs count when checking for handle collisions.
+    trust_project : bool
+        Whether escaping project configs are trusted without prompting.
 
     Returns
     -------
@@ -893,6 +920,17 @@ def _run_import(
             log.info("%s Aborted by user.", colors.error("✗"))
             return 0
 
+    known = known_entries_for_writer(
+        cwd=cwd,
+        include_project=include_project,
+        trust_project=trust_project,
+    )
+    explicit_target = bool(config_path_str)
+    target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
+        os.path.realpath(file)
+        for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
+    }
+
     # Load existing config or create new
     raw_config: dict[str, t.Any]
     if config_file_path.exists():
@@ -1037,15 +1075,61 @@ def _run_import(
             raw_config[repo_workspace_label] = {}
 
         incoming_url = repo.to_vcspull_url(use_ssh=not use_https)
+        entry_label = repo_workspace_label
+        entry_key = repo.name
+        checkout_dir = pathlib.Path(os.path.normpath(repo_workspace_path / repo.name))
         existing_raw: t.Any = raw_config[repo_workspace_label].get(repo.name)
-        action = _classify_import_action(
-            incoming_url=incoming_url,
-            existing_entry=existing_raw,
-            sync=sync,
+        if existing_raw is None:
+            located_raw = find_raw_entry_at_checkout(raw_config, checkout_dir, cwd=cwd)
+            if located_raw is not None and isinstance(
+                raw_config.get(located_raw[0]), dict
+            ):
+                entry_label, entry_key, existing_raw = located_raw
+        cross_scope_aliased = (
+            existing_raw is None
+            and target_in_stack
+            and any(
+                entry.where == checkout_dir and entry.alias is not None
+                for entry in known
+            )
         )
-        imported_workspace_repos.add((repo_workspace_label, repo.name))
+        action = (
+            ImportAction.SKIP_EXISTING
+            if cross_scope_aliased
+            else _classify_import_action(
+                incoming_url=incoming_url,
+                existing_entry=existing_raw,
+                sync=sync,
+            )
+        )
+        imported_workspace_repos.add((entry_label, entry_key))
 
-        if action == ImportAction.ADD:
+        if action == ImportAction.ADD and (
+            conflict := check_alias_conflict(
+                raw_config,
+                repo.name,
+                known=known,
+                identity=repo_workspace_path / repo.name,
+                target=config_file_path,
+                cwd=cwd,
+                explicit=explicit_target,
+            )
+        ):
+            log.warning(
+                "%s Skipping %s: %s. Rename or remove that alias to import it.",
+                colors.warning("⊘"),
+                repo.name,
+                conflict,
+            )
+            skip_existing_count += 1
+        elif action == ImportAction.ADD:
+            if project_warning := project_handle_warning(
+                known,
+                repo.name,
+                identity=repo_workspace_path / repo.name,
+                target=config_file_path,
+            ):
+                log.warning("Adding %s: %s", repo.name, project_warning)
             if not dry_run:
                 entry: dict[str, t.Any] = {"repo": incoming_url}
                 if import_source:
@@ -1076,19 +1160,19 @@ def _run_import(
                     log.error(  # noqa: TRY400
                         "%s: %r -> %r -> %s",
                         display_config_path,
-                        repo_workspace_label,
-                        repo.name,
+                        entry_label,
+                        entry_key,
                         error,
                     )
                     return 1
-                raw_config[repo_workspace_label][repo.name] = updated
+                raw_config[entry_label][entry_key] = updated
             else:
                 log.info("[DRY-RUN] Would update URL: %s", repo.name)
             updated_url_count += 1
         elif action == ImportAction.SKIP_UNCHANGED:
             skip_unchanged_count += 1
             if import_source and not is_pinned_for_op(existing_raw, "import"):
-                live = raw_config[repo_workspace_label].get(repo.name)
+                live = raw_config[entry_label].get(entry_key)
                 if isinstance(live, dict):
                     existing_meta = live.get("metadata")
                     needs_tag = (
@@ -1109,16 +1193,16 @@ def _run_import(
                                 log.error(  # noqa: TRY400
                                     "%s: %r -> %r -> %s",
                                     display_config_path,
-                                    repo_workspace_label,
-                                    repo.name,
+                                    entry_label,
+                                    entry_key,
                                     error,
                                 )
                                 return 1
-                            raw_config[repo_workspace_label][repo.name] = live
+                            raw_config[entry_label][entry_key] = live
                         provenance_tagged_count += 1
                 elif isinstance(live, str):
                     if not dry_run:
-                        raw_config[repo_workspace_label][repo.name] = {
+                        raw_config[entry_label][entry_key] = {
                             "repo": live,
                             "metadata": {"imported_from": import_source},
                         }
