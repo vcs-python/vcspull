@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import logging
 import os
 import pathlib
@@ -13,7 +14,13 @@ from vcspull import exc
 from vcspull._internal import scopes
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import extract_repos, source_escapes
+from vcspull.config import (
+    extract_repos,
+    handle_notices,
+    holder_lines,
+    source_escapes,
+)
+from vcspull.types import ConfigDict
 from vcspull.validator import is_valid_config
 
 if t.TYPE_CHECKING:
@@ -124,12 +131,72 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
 
 
 class _ScopeRow(t.NamedTuple):
-    """One line of ``vcspull config ls``."""
+    """One line of ``vcspull config ls``.
+
+    Attributes
+    ----------
+    scope : str
+        Scope tier label (``system``, ``user``, or ``project``).
+    path : str
+        Display path of the configuration file.
+    declared : list[pathlib.Path]
+        Merge identities declared in the configuration file.
+    untrusted : bool
+        Whether the file is an escaping project config awaiting trust.
+    """
 
     scope: str
     path: str
     declared: list[pathlib.Path]
     untrusted: bool
+
+
+_AUDIT_SECTIONS = (
+    ("shared", "shared handles (a term selects every entry listed):"),
+    ("kept", "aliases kept because a project file redefines the entry:"),
+    ("ignored", "project aliases ignored because the entry keeps another alias:"),
+    ("lost", "aliases lost because a nearer file replaced the entry:"),
+    (
+        "dropped",
+        (
+            "aliases dropped because a repeated workspace section defines the "
+            "entry again (the first definition is kept):"
+        ),
+    ),
+)
+
+
+def _print_handle_audit(
+    sources: collections.abc.Sequence[scopes.ConfigSource],
+    *,
+    cwd: pathlib.Path,
+    trust_project: bool,
+) -> None:
+    """Print every handle notice of the merge, grouped by kind."""
+    by_path = {source.path: source for source in sources}
+
+    def gate(path: pathlib.Path, _repos: collections.abc.Sequence[ConfigDict]) -> bool:
+        return trust_project or not source_escapes(by_path[path], cwd=cwd)
+
+    try:
+        notices = handle_notices(
+            [source.path for source in sources],
+            cwd=cwd,
+            gate=gate,
+            scope_labels={source.path: source.scope for source in sources},
+        )
+    except (OSError, TypeError, ValueError, yaml.YAMLError, exc.VCSPullError) as error:
+        print(f"\nhandles not checked: {' '.join(str(error).split())}")
+        return
+    for kind, heading in _AUDIT_SECTIONS:
+        section = [notice for notice in notices if notice.kind == kind]
+        if not section:
+            continue
+        print(f"\n{heading}")
+        for notice in section:
+            print(f"  {notice.summary}")
+            for line in holder_lines(notice.holders):
+                print(f"    {line}")
 
 
 def config_ls(
@@ -189,6 +256,7 @@ def config_ls(
         print(f"{row.scope:<{scope_width}}  {row.path:<{path_width}}  {count}")
 
     print(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
+    _print_handle_audit(sources, cwd=cwd, trust_project=trust_project)
     if any(row.untrusted for row in rows):
         print("Untrusted configs are not loaded. Allow one with 'vcspull trust DIR'.")
 

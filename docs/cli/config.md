@@ -64,3 +64,35 @@ $ vcspull config ls --no-project
 Both `vcspull --no-project config ls` and `vcspull config ls --no-project`
 work, or export `VCSPULL_NO_PROJECT=1` to omit ancestor project configs across
 your shell session.
+
+## Auditing aliases
+
+When any loaded {ref}`repository alias <config-aliases>` is shared across
+entries, kept across a project redefinition, ignored on a project entry because
+a user or system alias stays in effect, lost because a nearer file replaced the
+entry without repeating `alias:`, or dropped in a duplicate workspace section,
+`vcspull config ls` lists each case beneath the repository count:
+
+```vcspull-console
+$ vcspull config ls
+user     ~/.config/vcspull/base.yaml   2 repos (2 overridden)
+user     ~/.vcspull.yaml               3 repos
+project  ~/work/libtmux/.vcspull.yaml  1 repo
+
+4 repositories in effect.
+
+shared handles (a term selects every entry listed):
+  handle 'shared-lt'
+    '~/study/tmux/manual' (alias, ~/.vcspull.yaml (user scope))
+    '~/work/libtmux/libtmux-haskell' (alias, ~/.vcspull.yaml (user scope))
+
+project aliases ignored because the entry keeps another alias:
+  alias 'project-docs' ignored, alias 'libtmux-docs' kept
+    '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))
+    '~/work/libtmux/docs' (alias, entry 'docs' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))
+
+aliases lost because a nearer file replaced the entry:
+  alias 'old-assets' lost
+    '~/work/libtmux/assets' (alias, entry 'assets' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))
+    '~/work/libtmux/assets' (name, entry 'assets' under '~/work/libtmux/', ~/.vcspull.yaml (user scope))
+```

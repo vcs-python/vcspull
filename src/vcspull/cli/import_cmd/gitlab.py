@@ -125,4 +125,6 @@ def handle_gitlab(args: argparse.Namespace) -> int:
         prune=getattr(args, "prune", False),
         prune_untracked=getattr(args, "prune_untracked", False),
         import_source=f"gitlab:{args.target}",
+        include_project=not getattr(args, "no_project", False),
+        trust_project=getattr(args, "trust_project", False),
     )

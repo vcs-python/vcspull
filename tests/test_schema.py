@@ -12,6 +12,7 @@ import typing as t
 
 import jsonschema
 import pytest
+import yaml
 
 from vcspull.config import load_configs, save_config_yaml
 from vcspull.exc import VCSPullError
@@ -304,6 +305,21 @@ CASES: list[SchemaCase] = [
     SchemaCase("metadata-non-mapping", False, {"metadata": []}),
     SchemaCase("pin-unknown-operation", False, {"pin": {"sync": True}}),
     SchemaCase("unknown-entry-key", False, {"working_coppy": {"branch": "main"}}),
+    SchemaCase("alias-valid-simple", True, {"alias": "libtmux-docs"}),
+    SchemaCase("alias-valid-underscore-dot", True, {"alias": "_x.y-z9"}),
+    SchemaCase("alias-valid-max-length", True, {"alias": "a" * 255}),
+    SchemaCase("alias-invalid-empty", False, {"alias": ""}),
+    SchemaCase("alias-invalid-over-max-length", False, {"alias": "a" * 256}),
+    SchemaCase("alias-invalid-leading-hyphen", False, {"alias": "-libtmux"}),
+    SchemaCase("alias-invalid-leading-dot", False, {"alias": ".libtmux"}),
+    SchemaCase("alias-invalid-slash", False, {"alias": "libtmux/docs"}),
+    SchemaCase("alias-invalid-glob", False, {"alias": "libtmux-*"}),
+    SchemaCase("alias-invalid-trailing-newline", False, {"alias": "libtmux\n"}),
+    SchemaCase("alias-invalid-int", False, {"alias": 123}),
+    SchemaCase("alias-invalid-bool", False, {"alias": True}),
+    SchemaCase("alias-invalid-null", False, {"alias": None}),
+    SchemaCase("alias-invalid-list", False, {"alias": ["a", "b"]}),
+    SchemaCase("alias-invalid-mapping", False, {"alias": {"a": "b"}}),
 ]
 
 
@@ -670,3 +686,16 @@ def test_legacy_mismatch_reports_legacy_key_instead_of_git(
     ) as shallow_exc:
         load_configs([shallow_path], warn_legacy_options=False)
     assert "options.git" not in str(shallow_exc.value)
+
+
+def test_aliases_example_validates_with_schema_and_loader(
+    validator: jsonschema.Draft202012Validator,
+) -> None:
+    """``examples/aliases.yaml`` passes both JSON Schema and config loading."""
+    example = ROOT / "examples" / "aliases.yaml"
+    document = yaml.safe_load(example.read_text(encoding="utf-8"))
+    assert validator.is_valid(document)
+    repos = load_configs([example], warn_legacy_options=False)
+    by_alias = {repo["alias"]: repo for repo in repos if "alias" in repo}
+    assert sorted(by_alias) == ["libtmux-assets", "libtmux-docs"]
+    assert by_alias["libtmux-docs"]["name"] == "docs"

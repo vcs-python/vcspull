@@ -383,11 +383,21 @@ def restyle_repo_entry(
     'git+https://github.com/u/r.git'
     >>> warns
     []
+    >>> restyle_repo_entry(
+    ...     "docs",
+    ...     {"url": "git+https://github.com/u/r.git", "alias": "u-docs"},
+    ...     style=ConfigStyle.CONCISE,
+    ... )
+    ({'repo': 'git+https://github.com/u/r.git', 'alias': 'u-docs'}, [])
     """
     warnings: list[str] = []
     url = _extract_url(repo_data)
 
     if style is ConfigStyle.CONCISE:
+        if isinstance(repo_data, collections.abc.Mapping):
+            stripped_concise = _strip_redundant_style_keys(repo_data)
+            if set(stripped_concise) == {"repo", "alias"}:
+                return dict(stripped_concise), warnings
         if _has_extra_keys(repo_data):
             warnings.append(
                 f"'{repo_name}' has extra keys that would be lost in concise "

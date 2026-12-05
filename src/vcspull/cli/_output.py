@@ -16,12 +16,26 @@ JsonObject: t.TypeAlias = t.Mapping[str, JsonValue]
 OutputPayload: t.TypeAlias = "JsonObject | PlanEntryPayload | PlanSummaryPayload"
 
 
+def repo_label(name: str, alias: str | None = None) -> str:
+    """Format a repository name with its optional alias for human output.
+
+    Examples
+    --------
+    >>> repo_label("docs")
+    'docs'
+    >>> repo_label("docs", "libtmux-docs")
+    'docs (alias libtmux-docs)'
+    """
+    return f"{name} (alias {alias})" if alias else name
+
+
 class _PlanEntryPayloadRequired(t.TypedDict):
     """Required keys for a plan-entry JSON payload."""
 
     format_version: str
     type: str
     name: str
+    alias: str | None
     path: str
     workspace_root: str
     action: str
@@ -126,6 +140,8 @@ class PlanEntry:
     diagnostics : list[str]
         Extra messages carried into the serialised payload; empty when there
         are none, and then omitted from the payload.
+    alias : str | None
+        Configured repository ``alias`` handle; ``None`` when unset.
     """
 
     name: str
@@ -143,6 +159,7 @@ class PlanEntry:
     dirty: bool | None = None
     error: str | None = None
     diagnostics: list[str] = field(default_factory=list)
+    alias: str | None = None
 
     def to_payload(self) -> PlanEntryPayload:
         """Convert the plan entry into a serialisable payload.
@@ -159,6 +176,8 @@ class PlanEntry:
         >>> payload = entry.to_payload()
         >>> payload["name"]
         'myrepo'
+        >>> payload["alias"] is None
+        True
         >>> payload["action"]
         'clone'
         >>> payload["format_version"]
@@ -168,6 +187,7 @@ class PlanEntry:
             "format_version": "1",
             "type": "operation",
             "name": self.name,
+            "alias": self.alias,
             "path": self.path,
             "workspace_root": self.workspace_root,
             "action": self.action.value,

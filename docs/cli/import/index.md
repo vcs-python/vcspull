@@ -246,12 +246,20 @@ $ vcspull import gh myorg \
 When syncing, vcspull replaces only the `repo` URL (migrating any legacy
 `options` fields to the canonical layout). All other settings are preserved:
 
+- `alias`
 - `working_copy`
 - `git`, `hg`, and `svn` backend blocks
 - `pin`, `pin_reason`, and `allow_overwrite`
 - `remotes`
 - `shell_command_after`
 - `worktrees`
+
+`vcspull import` recognizes repository entries configured under a custom key or
+`path:` override by destination rather than duplicating them. If an incoming
+repository's name collides with an {ref}`alias <config-aliases>` in your user,
+system, or explicit configuration, `vcspull import` warns and skips it rather
+than creating a shared handle; when only a project `.vcspull.*` file holds that
+alias, it warns and imports the repository.
 
 For example, given this config before the import:
 

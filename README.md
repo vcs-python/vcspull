@@ -91,6 +91,40 @@ more [configuration](https://vcspull.git-pull.com/configuration.html))
 be used as a declarative manifest to clone your repos consistently across
 machines. Subsequent syncs of initialized repos will fetch the latest commits.
 
+### Repository names, aliases, and paths
+
+Each repository entry takes its `name` from its YAML key and checks out to
+`<workspace_root>/<name>` with `~` and `$HOME` expanded. When your directory
+names are distinct, you can stop here; reach for a
+[repository alias](https://vcspull.git-pull.com/configuration/aliases/) when
+generic directory names such as `docs` repeat across workspace roots:
+
+```yaml
+~/work/libtmux/:
+  libtmux: "git+https://github.com/tmux-python/libtmux.git"
+  libtmux-haskell: "git+https://github.com/tmux-python/libtmux-haskell.git"
+  docs:
+    repo: "git+https://github.com/tmux-python/libtmux-docs.git"
+    alias: libtmux-docs
+~/study/python/:
+  docs: "git+https://github.com/python/cpython-docs.git"
+```
+
+Sync the `libtmux` family together (or pass `libtmux-docs` for `docs` alone):
+
+```console
+$ vcspull sync 'libtmux*'
+```
+
+- `alias:` adds a case-sensitive handle for `sync`, `list`, `status`, and
+  `worktree` (plus `alias:` in `search`), leaving `~/work/libtmux/docs` on disk
+  and `docs` matching both entries.
+- `name:` (or renaming the YAML key) replaces `name`, moves the derived
+  checkout directory to `<workspace_root>/<name>` unless `path:` is set, and
+  stops `docs` from matching in `sync`, `list`, `status`, and `worktree`.
+- `path:` sets the checkout directory verbatim (no `~` or `$HOME` expansion),
+  so pairing `name:` with `path:` requires a machine-specific absolute path.
+
 ### Add repositories from the CLI
 
 Register a single repository by pointing at the checkout:
@@ -101,10 +135,14 @@ $ vcspull add ~/projects/libs/my-lib
 
 - vcspull infers the name from the directory and detects the `origin` remote.
   Pass `--url` when you need to record a different remote.
-- Override the derived name with `--name` and the workspace root with
-  `-w/--workspace`.
+- Pass `--alias` to record an extra command-line handle while keeping the
+  directory name, or to attach an alias in place to an existing repository
+  entry.
+- Override the workspace root with `--workspace`, or replace the repository
+  entry's key with `--name` (which writes no `path:`, so `sync` targets
+  `<workspace_root>/<name>`).
 - `--dry-run` previews the update, while `--yes` skips the confirmation prompt.
-- `-f/--file` selects an alternate configuration file.
+- `--file` selects an alternate configuration file.
 - Append `--no-merge` if you prefer to review duplicate workspace roots
   yourself instead of having vcspull merge them automatically.
 - Follow with `vcspull sync my-lib` to clone or update the working tree
@@ -160,7 +198,9 @@ $ vcspull list --json | jq '.[].name'
 `--json` emits a single JSON array, while `--ndjson` streams newline-delimited
 objects that are easy to consume from shell pipelines.
 
-Search across repositories with an rg-like query syntax:
+Search `name`, `alias`, `path`, `url`, and `workspace` with regular expressions
+(scope fields with `name:`, `alias:`, `path:`, `url:`, or `workspace:`, or
+anchor exact names with `'name:^docs$'`):
 
 ```console
 $ vcspull search django
@@ -246,7 +286,10 @@ Have a lot of repos? Choose to update only select repos through
 [fnmatch](http://pubs.opengroup.org/onlinepubs/009695399/functions/fnmatch.html)
 patterns. Add the repos to your `~/.vcspull.{json,yaml}` first.
 
-The patterns filter by directory, repo name, or vcs url.
+`vcspull sync` routes patterns starting with `./`, `/`, `~`, or `$HOME` to the
+checkout path, patterns starting with `git`, `http`, `svn`, or `hg` to the VCS
+URL, and all other patterns to the repository `name` or case-sensitive `alias`
+(`list`, `status`, and `worktree` match `name` and `alias` patterns directly).
 
 Any repo starting with "fla":
 
@@ -254,7 +297,7 @@ Any repo starting with "fla":
 $ vcspull sync "fla*"
 ```
 
-Any repo with django in the name:
+Any repository entry with `django` in its `name` or `alias`:
 
 ```console
 $ vcspull sync "*django*"

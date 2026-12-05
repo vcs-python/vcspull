@@ -1280,3 +1280,62 @@ def test_status_repos_non_git_not_counted_as_dirty(
     assert summary["dirty"] == 0
     assert summary["clean"] == 0
     assert summary["exists"] == 1
+
+
+def test_status_matches_alias_and_formats_human_and_json_rows(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """``status`` filters by alias/glob and emits ``alias`` in human and JSON rows."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = tmp_path / ".vcspull.yaml"
+    config_data = {
+        "~/work/libtmux/": {
+            "docs": {
+                "repo": "git+https://github.com/libtmux/docs.git",
+                "alias": "libtmux-docs",
+            },
+        },
+        "~/study/python/": {
+            "docs": {
+                "repo": "git+https://github.com/python/docs.git",
+            },
+        },
+    }
+    create_test_config(config_file, config_data)
+
+    status_repos(
+        repo_patterns=["libtmux-*"],
+        config_path=config_file,
+        workspace_root=None,
+        detailed=False,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+        concurrent=False,
+    )
+    human_out = capsys.readouterr().out
+    assert "✗ docs (alias libtmux-docs): missing" in human_out
+    assert "Summary: 1 repositories" in human_out
+
+    status_repos(
+        repo_patterns=[],
+        config_path=config_file,
+        workspace_root=None,
+        detailed=False,
+        output_json=True,
+        output_ndjson=False,
+        color="never",
+        concurrent=False,
+    )
+    payload = [
+        row
+        for row in json.loads(capsys.readouterr().out)
+        if row.get("reason") == "status"
+    ]
+    by_path = {row["path"]: row for row in payload}
+    assert by_path["~/work/libtmux/docs"]["name"] == "docs"
+    assert by_path["~/work/libtmux/docs"]["alias"] == "libtmux-docs"
+    assert by_path["~/study/python/docs"]["name"] == "docs"
+    assert by_path["~/study/python/docs"]["alias"] is None

@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+#
+# Give generic directory names a distinct handle without renaming the
+# checkout directory on disk:
+#   vcspull sync libtmux-docs     -> ~/work/libtmux/docs only
+#   vcspull sync 'libtmux*'       -> libtmux, libtmux-haskell, docs, assets
+#   vcspull sync docs             -> ~/work/libtmux/docs and ~/study/python/docs
+
+~/work/libtmux/:
+  libtmux:
+    repo: git+https://github.com/tmux-python/libtmux.git
+  libtmux-haskell:
+    repo: git+https://github.com/tmux-python/libtmux-haskell.git
+  docs:
+    repo: git+https://github.com/tmux-python/libtmux-docs.git
+    alias: libtmux-docs
+  assets:
+    repo: git+https://github.com/tmux-python/libtmux-assets.git
+    alias: libtmux-assets
+
+~/study/python/:
+  docs:
+    repo: git+https://github.com/python/cpython-docs.git
+  cpython:
+    repo: git+https://github.com/python/cpython.git
+  pytest:
+    repo: git+https://github.com/pytest-dev/pytest.git

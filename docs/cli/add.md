@@ -94,6 +94,44 @@ not clone.
 A directory on disk always wins. If the argument names something that exists,
 vcspull treats it as a path even when the same text would also parse as a URL.
 
+## Aliases and attaching to configured entries
+
+Pass `--alias HANDLE` to record an extra command-line handle alongside the
+repository's `name` without changing its checkout directory (see
+{ref}`config-aliases` for allowed characters and matching rules):
+
+```vcspull-console
+$ vcspull add ~/study/python/docs --alias python-docs --yes
+Found new repository to import:
+  + docs (https://github.com/python/cpython-docs.git)
+  • workspace: ~/study/python/
+  ↳ path: ~/study/python/docs
+? Import this repository with alias 'python-docs'? [y/N]: y (auto-confirm)
+✓ Successfully added 'docs' (git+https://github.com/python/cpython-docs.git) to ~/.vcspull.yaml under '~/study/python/' with alias 'python-docs'.
+```
+
+When the path you pass already resolves to a configured destination,
+`vcspull add PATH --alias HANDLE` attaches `alias: HANDLE` to the winning
+repository entry in place, keeping key order and every other setting untouched:
+
+```vcspull-console
+$ vcspull add ~/work/libtmux/assets --alias libtmux-assets --yes
+Found configured repository to alias:
+  + assets (git+https://github.com/tmux-python/libtmux-assets.git)
+  • workspace: ~/work/libtmux/
+  ↳ path: ~/work/libtmux/assets
+  • file: ~/.vcspull.yaml
+? Attach alias 'libtmux-assets' to this repository? [y/N]: y (auto-confirm)
+✓ Attached alias 'libtmux-assets' to 'assets' in ~/.vcspull.yaml under '~/work/libtmux/'.
+```
+
+Before prompting, an attach checks that one unambiguous user (or `--file`)
+definition owns the directory, that the entry is unpinned and does not already
+have an alias, that you do not combine the attach with entry-modifying flags
+(`--pin`, `--depth`, `--shallow`, `--name`, `--workspace`, or a different
+`--url`), and that rendering and reloading the file changes only that entry's
+`alias`. See {ref}`config-aliases-writing` for the full refusal table.
+
 ## Overriding detected information
 
 ### Choose a different name

@@ -92,6 +92,13 @@ Replacing the whole entry costs you granularity: a project file cannot tweak
 one field of an inherited entry. To change anything about a repository your
 user config already names, the project file restates that entry in full.
 
+{ref}`Repository aliases <config-aliases-scopes>` follow the same replacement
+rule across your own files — redefining an entry in `~/.vcspull.yaml` without
+`alias:` drops an alias declared in a weaker user or system file — with one
+guard for the project tier: a project `.vcspull.*` file never removes or
+replaces an alias declared in a user or system file, so your personal handle
+keeps working inside a project that redefines the entry.
+
 ## Trusting a project config
 
 A configuration is a set of destination paths, so a `.vcspull.yaml` inside a

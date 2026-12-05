@@ -358,6 +358,81 @@ def validate_working_copy(
             fail("lock_reason", "expected a string")
 
 
+#: Maximum character length of a repository ``alias``.
+ALIAS_MAX_LENGTH = 255
+#: Shared between the loader and the published JSON Schema; valid in Python ``re``
+#: and ECMAScript, with ``(?![\s\S])`` so a trailing newline never matches.
+ALIAS_PATTERN = rf"^[A-Za-z0-9_][A-Za-z0-9_.\-]{{0,{ALIAS_MAX_LENGTH - 1}}}(?![\s\S])"
+_ALIAS_RE = re.compile(ALIAS_PATTERN)
+#: Human-readable syntax and length rule included in ``alias`` validation errors.
+ALIAS_RULE = (
+    "must start with a letter, digit, or underscore, contain only letters, "
+    f"digits, _, ., and -, and be at most {ALIAS_MAX_LENGTH} characters"
+)
+
+
+def alias_problem(value: object) -> str | None:
+    """Return why ``value`` cannot be an ``alias``, or ``None`` when valid.
+
+    Parameters
+    ----------
+    value : object
+        Candidate ``alias`` value from a configuration file or CLI flag.
+
+    Returns
+    -------
+    str | None
+        Human-readable validation failure stating :data:`ALIAS_RULE`, or
+        ``None`` when ``value`` is a valid alias.
+
+    Examples
+    --------
+    >>> alias_problem("libtmux-docs")
+    >>> alias_problem("_x.y-z")
+    >>> alias_problem("git+x") == ALIAS_RULE
+    True
+    >>> alias_problem("a/b") is not None
+    True
+    >>> alias_problem("a" * 256) is not None
+    True
+    >>> alias_problem("")
+    'expected a nonempty string; an alias must start with ...'
+    >>> print(alias_problem(123))
+    expected a string; an alias must start with ... (got the number 123; quote it ...
+    >>> print(alias_problem(True))
+    expected a string; an alias ... (got the boolean true; YAML reads yes, no, ...
+    >>> print(alias_problem(None))
+    expected a string; an alias ... (got null, an empty value; give a string, ...
+    >>> print(alias_problem(["a", "b"]))
+    expected a string; an alias ... (got a list; an entry holds one alias)
+    >>> print(alias_problem({"a": "b"}))
+    expected a string; an alias ... (got a mapping; an entry holds one alias)
+    """
+    if isinstance(value, str):
+        if not value:
+            return f"expected a nonempty string; an alias {ALIAS_RULE}"
+        return None if _ALIAS_RE.search(value) else ALIAS_RULE
+    if isinstance(value, bool):
+        got = (
+            f"got the boolean {str(value).lower()}; YAML reads yes, no, on, off, "
+            'true, and false as booleans, so quote the word, for example alias: "yes"'
+        )
+    elif isinstance(value, (int, float)):
+        got = (
+            f"got the number {value}; quote it so that it is read as a string, "
+            f'for example alias: "{value}"'
+        )
+    elif value is None:
+        got = "got null, an empty value; give a string, or remove the alias key"
+    elif isinstance(value, (list, tuple)):
+        got = "got a list; an entry holds one alias"
+    elif isinstance(value, dict):
+        got = "got a mapping; an entry holds one alias"
+    else:
+        got = f"got {type(value).__name__}; an entry holds one alias"
+    return f"expected a string; an alias {ALIAS_RULE} ({got})"
+
+
 def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     """Validate canonical repository fields before any checkout is constructed.
 
@@ -383,6 +458,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         "repo",
         "url",
         "name",
+        "alias",
         "path",
         "workspace_root",
         "vcs",
@@ -437,6 +513,10 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     for key in ("name", "workspace_root"):
         if key in value and (not isinstance(value[key], str) or not value[key]):
             fail(key, "expected a nonempty string")
+    if "alias" in value:
+        problem = alias_problem(value["alias"])
+        if problem is not None:
+            fail("alias", problem)
     if "path" in value and not isinstance(value["path"], (str, pathlib.Path)):
         fail("path", "expected a path string")
     if "metadata" in value:

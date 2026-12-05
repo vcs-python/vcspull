@@ -38,6 +38,34 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### What's new
+
+#### Repository aliases (#586)
+
+Repository entries now accept an optional case-sensitive `alias:` handle
+({ref}`config-aliases`) so you can give repeated directory names such as `docs`
+or `assets` a distinct command-line handle without renaming their checkout
+directories on disk. {ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, and
+{ref}`cli-worktree` match {mod}`fnmatch` patterns against both `name` and
+`alias`; {ref}`cli-search` includes `alias` in default queries and accepts
+`alias:` prefixes and `--field alias`; human-readable rows display `name (alias
+HANDLE)`, and `--json` / `--ndjson` payloads add `"alias"` (`null` when unset).
+
+{ref}`cli-add` gains `--alias HANDLE` to record an alias on a new entry or
+attach one in place to an existing repository entry after verifying that
+reloading the edited file changes only that entry's alias. Commands that read
+configuration never fail on a shared handle and emit a warning when a term
+matches an alias without matching that entry's own name, while `vcspull add
+--alias`, {ref}`cli-discover`, and {ref}`cli-import` refuse shared handles
+against user, system, or explicit files and warn when only a project file holds
+the other entry.
+
+{ref}`cli-config` (`vcspull config ls`) audits shared, kept, ignored, lost, and
+dropped aliases without needing a term, {ref}`cli-fmt` strips redundant
+self-aliases (`alias == name`) on `--write` and notes shared handles, and the
+published editor JSON Schema validates `alias` with the same pattern and length
+rules as the loader.
+
 ## vcspull v1.70.1 (2026-11-29)
 
 vcspull v1.70.1 recognizes unprefixed `git://` and `svn://` daemon URLs,

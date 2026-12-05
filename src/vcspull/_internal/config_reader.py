@@ -223,12 +223,18 @@ class ConfigReader:
         fmt: FormatLiteral,
         content: RawConfigData,
         indent: int = 2,
+        sort_keys: bool = True,
         **kwargs: t.Any,
     ) -> str:
         r"""Dump directly.
 
+        YAML sorts mapping keys unless ``sort_keys=False``; JSON never does.
+
         >>> ConfigReader._dump("yaml", { "session_name": "my session" })
         'session_name: my session\n'
+
+        >>> ConfigReader._dump("yaml", {"b": 1, "a": 2}, sort_keys=False)
+        'b: 1\na: 2\n'
 
         >>> ConfigReader._dump("json", { "session_name": "my session" })
         '{\n  "session_name": "my session"\n}'
@@ -238,6 +244,7 @@ class ConfigReader:
                 content,
                 indent=2,
                 default_flow_style=False,
+                sort_keys=sort_keys,
                 Dumper=yaml.SafeDumper,
             )
         if fmt == "json":
@@ -378,6 +385,31 @@ class DuplicateAwareConfigReader(ConfigReader):
         return loaded, duplicate_sections, top_level_items
 
     @classmethod
+    def load_text_with_duplicates(
+        cls,
+        content: str,
+        fmt: FormatLiteral,
+    ) -> tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]:
+        r"""Parse *content* in *fmt*, returning duplicate top-level sections.
+
+        Examples
+        --------
+        >>> text = "~/a/:\n  x: u\n~/a/:\n  y: v\n"
+        >>> _data, duplicates, _items = (
+        ...     DuplicateAwareConfigReader.load_text_with_duplicates(text, "yaml")
+        ... )
+        >>> sorted(duplicates)
+        ['~/a/']
+        """
+        if fmt == "yaml":
+            return cls._load_yaml_with_duplicates(content)
+        loaded = ConfigReader._load(fmt, content)
+        if not isinstance(loaded, dict):
+            msg = "Loaded configuration is not a mapping"
+            raise TypeError(msg)
+        return loaded, {}, []
+
+    @classmethod
     def _load_from_path(
         cls,
         path: pathlib.Path,
@@ -409,3 +441,74 @@ class DuplicateAwareConfigReader(ConfigReader):
     ) -> tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]:
         reader = cls.from_file(path)
         return reader.content, reader.duplicate_sections, reader.top_level_items
+
+    @classmethod
+    def load_items(cls, path: pathlib.Path) -> list[tuple[object, object]]:
+        r"""Return every top-level ``(key, value)`` pair of *path*, in file order.
+
+        Duplicate top-level keys are kept, and every value is fully built and
+        independent of the others, even where the file shares one value through
+        a YAML anchor.
+
+        Raises
+        ------
+        TypeError
+            When the file does not hold a mapping at the top level.
+
+        Examples
+        --------
+        >>> config_file = tmp_path / "items.yaml"
+        >>> _ = config_file.write_text(
+        ...     "~/a/:\n  x: {repo: u, worktrees: [{dir: d, tag: v1}]}\n"
+        ...     "~/a/:\n  y: u2\n",
+        ...     encoding="utf-8",
+        ... )
+        >>> DuplicateAwareConfigReader.load_items(config_file)
+        [('~/a/', {'x': {'repo': 'u', 'worktrees': [{'dir': 'd', 'tag': 'v1'}]}}),
+         ('~/a/', {'y': 'u2'})]
+        """
+        fmt = config_format_from_path(path)
+        if fmt is None:
+            msg = f"{path.suffix} not supported in {path}"
+            raise NotImplementedError(msg)
+        return cls.parse_items(path.read_text(encoding="utf-8"), fmt)
+
+    @classmethod
+    def parse_items(
+        cls,
+        content: str,
+        fmt: FormatLiteral,
+    ) -> list[tuple[object, object]]:
+        """Return the top-level pairs of config *content*; see :meth:`load_items`.
+
+        Examples
+        --------
+        >>> DuplicateAwareConfigReader.parse_items('{"~/a/": {"x": "u"}}', "json")
+        [('~/a/', {'x': 'u'})]
+        """
+        if fmt == "json":
+            data = ConfigReader._load("json", content)
+            if not isinstance(data, dict):
+                msg = "Loaded configuration is not a mapping"
+                raise TypeError(msg)
+            return [(key, copy.deepcopy(value)) for key, value in data.items()]
+
+        loader = yaml.SafeLoader(content)
+        try:
+            node = loader.get_single_node()
+            if node is None:
+                return []
+            if not isinstance(node, yaml.nodes.MappingNode):
+                msg = "Loaded configuration is not a mapping"
+                raise TypeError(msg)
+            loader.flatten_mapping(node)
+            pairs = [
+                (
+                    loader.construct_object(key_node, deep=True),
+                    loader.construct_object(value_node, deep=True),
+                )
+                for key_node, value_node in node.value
+            ]
+        finally:
+            loader.dispose()
+        return [(key, copy.deepcopy(value)) for key, value in pairs]

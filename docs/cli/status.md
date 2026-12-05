@@ -58,7 +58,9 @@ authorization without discarding anything.
 
 ## Filtering repositories
 
-Filter repositories using {mod}`fnmatch`-style patterns:
+Filter repositories using {mod}`fnmatch`-style patterns against repository
+names and {ref}`aliases <config-aliases>` (aliased entries print `(alias
+HANDLE)` after the name):
 
 ```vcspull-console
 $ vcspull status 'django*'
@@ -116,6 +118,7 @@ Output format:
   {
     "reason": "status",
     "name": "tiktoken",
+    "alias": null,
     "path": "~/study/ai/tiktoken",
     "workspace_root": "~/study/ai/",
     "exists": false,
@@ -135,6 +138,7 @@ Output format:
   {
     "reason": "status",
     "name": "flask",
+    "alias": null,
     "path": "~/code/flask",
     "workspace_root": "~/code/",
     "exists": true,
@@ -180,6 +184,8 @@ Output format:
 Each status entry includes:
 - `reason`: Always `"status"` for repository entries, `"summary"` for the final summary
 - `name`: Repository name
+- `alias`: Configured {ref}`repository alias <config-aliases>`, or `null` when
+  unset
 - `path`: Full filesystem path
 - `workspace_root`: Configuration section this repo belongs to
 - `exists`: Whether the directory exists
@@ -219,8 +225,8 @@ $ vcspull status --ndjson flask tiktoken
 ```
 
 ```vcspull-output
-{"reason": "status", "name": "tiktoken", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null}
-{"reason": "status", "name": "flask", "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": null, "behind": null}
+{"reason": "status", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null}
+{"reason": "status", "name": "flask", "alias": null, "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": null, "behind": null}
 {"reason": "summary", "total": 2, "exists": 1, "missing": 1, "clean": 1, "dirty": 0, "duration_ms": 4}
 ```
 

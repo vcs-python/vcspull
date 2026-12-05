@@ -10,12 +10,14 @@ import typing as t
 import pytest
 import yaml
 
+from tests.helpers import write_config
 from vcspull._internal.private_path import PrivatePath
 from vcspull.cli import cli
 from vcspull.cli.fmt import format_config, format_config_file, normalize_repo_config
 from vcspull.config import (
     canonicalize_workspace_path,
     normalize_workspace_roots,
+    save_config_yaml,
     workspace_root_label,
 )
 from vcspull.types import ConfigStyle, RawRepoEntry, RepoEntryDict
@@ -915,3 +917,77 @@ def test_fmt_style_verbose_reads_local_git_remotes_and_concise_preserves_upstrea
     concise_data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
     assert concise_data[ws_key]["myrepo"]["remotes"]["upstream"] == upstream_url
     assert any("'myrepo' has extra keys" in r.getMessage() for r in caplog.records)
+
+
+def test_fmt_removes_redundant_self_alias_notes_shared_and_keeps_concise_alias(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``fmt`` drops unpinned self-aliases, notes shared, and keeps concise alias."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/": {
+                "docs": {
+                    "repo": "git+https://example.com/docs.git",
+                    "alias": "docs",
+                },
+                "pinned_self": {
+                    "repo": "git+https://example.com/pinned.git",
+                    "alias": "pinned_self",
+                    "pin": True,
+                },
+                "lt_docs": {
+                    "url": "git+https://example.com/lt-docs.git",
+                    "alias": "shared-handle",
+                },
+                "other_docs": {
+                    "repo": "git+https://example.com/other.git",
+                    "alias": "shared-handle",
+                },
+            },
+        },
+    )
+
+    caplog.set_level(logging.INFO)
+    cli(["fmt", "-f", str(config_file), "--style", "concise", "--write"])
+    messages = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Redundant alias 'docs' on 'docs' will be removed" in messages
+    assert "Notes" in messages
+    assert "handle 'shared-handle' is shared by 2 entries in this file" in messages
+    assert "Redundant alias 'pinned_self' on 'pinned_self' stays" in messages
+    assert "has extra keys" not in messages
+
+    formatted = yaml.safe_load(config_file.read_text(encoding="utf-8"))["~/work/"]
+    assert formatted["docs"] == "git+https://example.com/docs.git"
+    assert formatted["pinned_self"]["alias"] == "pinned_self"
+    assert formatted["lt_docs"] == {
+        "repo": "git+https://example.com/lt-docs.git",
+        "alias": "shared-handle",
+    }
+
+    plain_file = tmp_path / "plain.yaml"
+    write_config(
+        plain_file,
+        "~/work/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/docs.git\n"
+        "    alias: docs\n"
+        "~/work/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/docs-v2.git\n"
+        "    alias: dropped-docs\n",
+    )
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="vcspull.cli.fmt"):
+        cli(["fmt", "--file", str(plain_file), "--write"])
+    plain_msgs = [r.getMessage() for r in caplog.records]
+    assert any(
+        "alias 'dropped-docs' on the later definition of 'docs' will be dropped" in m
+        for m in plain_msgs
+    )
+    plain_written = yaml.safe_load(plain_file.read_text(encoding="utf-8"))["~/work/"]
+    assert plain_written["docs"] == {"repo": "git+https://example.com/docs.git"}

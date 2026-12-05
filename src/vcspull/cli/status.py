@@ -19,12 +19,12 @@ from libvcs._internal.types import VCSLiteral
 
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import checkout_settings, create_sync_project
-from vcspull.config import filter_repos, load_scoped_configs
+from vcspull.config import filter_repos, load_scoped_configs, unique_repos
 from vcspull.types import ConfigDict
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
-from ._output import JsonObject, OutputFormatter, get_output_mode
+from ._output import JsonObject, OutputFormatter, get_output_mode, repo_label
 from ._workspaces import filter_by_workspace
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,7 @@ class StatusResult(t.TypedDict):
     """Typed status payload for a single repository."""
 
     name: str
+    alias: str | None
     path: str
     workspace_root: str
     exists: bool
@@ -185,9 +186,12 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "repo_patterns",
-        metavar="pattern",
+        metavar="term",
         nargs="*",
-        help="filter repositories by name pattern (supports fnmatch)",
+        help=(
+            "terms: a name or an alias (supports fnmatch). "
+            "A term that names an alias selects every repo that answers to it"
+        ),
     )
     parser.add_argument(
         "--detailed",
@@ -334,6 +338,7 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
 
     status: StatusResult = {
         "name": repo_name,
+        "alias": repo.get("alias"),
         "path": str(PrivatePath(repo_path)),
         "workspace_root": workspace_root,
         "exists": False,
@@ -468,6 +473,7 @@ def status_repos(
         config_path,
         include_project=include_project,
         trust_project=trust_project,
+        terms=repo_patterns or (),
     )
 
     # Filter by patterns if provided
@@ -475,6 +481,7 @@ def status_repos(
         found_repos: list[ConfigDict] = []
         for pattern in repo_patterns:
             found_repos.extend(filter_repos(configs, name=pattern))
+        found_repos = unique_repos(found_repos)
     else:
         # No patterns = all repos
         found_repos = configs
@@ -602,7 +609,7 @@ def _format_status_line(
     detailed : bool
         Whether to show detailed information
     """
-    name = status["name"]
+    name = repo_label(status["name"], status.get("alias"))
 
     if not status["exists"]:
         symbol = colors.error("✗")

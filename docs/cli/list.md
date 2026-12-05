@@ -30,7 +30,9 @@ $ vcspull list
 
 ## Filtering repositories
 
-Filter repositories using {mod}`fnmatch`-style patterns:
+Filter repositories using {mod}`fnmatch`-style patterns against repository
+names and {ref}`aliases <config-aliases>` (aliased entries print `(alias
+HANDLE)` after the name):
 
 ```vcspull-console
 $ vcspull list 'flask*'
@@ -114,12 +116,14 @@ Output format:
 [
   {
     "name": "tiktoken",
+    "alias": null,
     "url": "git+https://github.com/openai/tiktoken.git",
     "path": "~/study/ai/tiktoken",
     "workspace_root": "~/study/ai/"
   },
   {
     "name": "flask",
+    "alias": null,
     "url": "git+https://github.com/pallets/flask.git",
     "path": "~/code/flask",
     "workspace_root": "~/code/"
@@ -145,8 +149,8 @@ $ vcspull list --ndjson
 ```
 
 ```vcspull-output
-{"name":"tiktoken","url":"git+https://github.com/openai/tiktoken.git","path":"~/study/ai/tiktoken","workspace_root":"~/study/ai/"}
-{"name":"flask","url":"git+https://github.com/pallets/flask.git","path":"~/code/flask","workspace_root":"~/code/"}
+{"name":"tiktoken","alias":null,"url":"git+https://github.com/openai/tiktoken.git","path":"~/study/ai/tiktoken","workspace_root":"~/study/ai/"}
+{"name":"flask","alias":null,"url":"git+https://github.com/pallets/flask.git","path":"~/code/flask","workspace_root":"~/code/"}
 ```
 
 Each line is a complete JSON object, making it ideal for:

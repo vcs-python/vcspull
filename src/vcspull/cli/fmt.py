@@ -19,7 +19,10 @@ from vcspull._internal.config_style import apply_config_style
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     canonicalize_workspace_path,
+    duplicate_alias_drops,
     ensure_config_trusted,
+    file_handle_notices,
+    file_scope,
     find_home_config_files,
     is_pinned_for_op,
     merge_duplicate_workspace_roots,
@@ -197,6 +200,89 @@ def _classify_fmt_action(repo_data: object) -> tuple[FmtAction, object]:
     return FmtAction.NO_CHANGE, repo_data
 
 
+def _without_redundant_alias(repo_data: object, repo_name: str) -> object:
+    """Return *repo_data* without an ``alias`` equal to its own entry name.
+
+    Examples
+    --------
+    >>> _without_redundant_alias({"repo": "u", "alias": "docs"}, "docs")
+    {'repo': 'u'}
+    >>> _without_redundant_alias({"repo": "u", "alias": "x", "name": "x"}, "docs")
+    {'repo': 'u', 'name': 'x'}
+    >>> _without_redundant_alias({"repo": "u", "alias": "x"}, "docs")
+    {'repo': 'u', 'alias': 'x'}
+    """
+    if not isinstance(repo_data, dict) or "alias" not in repo_data:
+        return repo_data
+    alias = repo_data.get("alias")
+    raw_name = repo_data.get("name")
+    name = raw_name if isinstance(raw_name, str) and raw_name else repo_name
+    if not isinstance(alias, str) or alias != name:
+        return repo_data
+    return {key: value for key, value in repo_data.items() if key != "alias"}
+
+
+def _dropped_alias_note(occurrences: collections.abc.Sequence[object]) -> str:
+    """Format a parenthetical note for aliases dropped when merging duplicates.
+
+    Examples
+    --------
+    >>> _dropped_alias_note(
+    ...     [{"docs": {"repo": "u"}}, {"docs": {"repo": "u", "alias": "y"}}]
+    ... )
+    " (alias 'y' on the later definition of 'docs' will be dropped)"
+    >>> _dropped_alias_note([{"docs": "u"}, {"docs": "u"}])
+    ''
+    """
+    first: dict[str, object] = {}
+    for section in occurrences:
+        if isinstance(section, dict):
+            for key, value in section.items():
+                if isinstance(key, str):
+                    first.setdefault(key, value)
+    notes = [
+        f"alias '{dropped['alias']}' on the "
+        f"{'earlier' if dropped is first.get(key) else 'later'} definition of "
+        f"'{key}' will be dropped"
+        for key, _kept, dropped in duplicate_alias_drops(occurrences)
+    ]
+    return f" ({'; '.join(notes)})" if notes else ""
+
+
+def _redundant_aliases(
+    config_data: t.Mapping[str, object],
+    *,
+    pinned: bool = False,
+) -> list[tuple[str, str]]:
+    """Return ``(name, alias)`` for redundant self-aliases in *config_data*.
+
+    Examples
+    --------
+    >>> data = {
+    ...     "~/w/": {
+    ...         "docs": {"repo": "u", "alias": "docs"},
+    ...         "x": {"repo": "u", "alias": "x", "options": {"pin": True}},
+    ...     }
+    ... }
+    >>> _redundant_aliases(data)
+    [('docs', 'docs')]
+    >>> _redundant_aliases(data, pinned=True)
+    [('x', 'x')]
+    """
+    found: list[tuple[str, str]] = []
+    for repos in config_data.values():
+        if not isinstance(repos, dict):
+            continue
+        for repo_name, repo_data in repos.items():
+            if is_pinned_for_op(repo_data, "fmt") != pinned:
+                continue
+            if _without_redundant_alias(repo_data, repo_name) is not repo_data:
+                assert isinstance(repo_data, dict)
+                name = repo_data.get("name", repo_name)
+                found.append((str(name), str(repo_data["alias"])))
+    return found
+
+
 def format_config(
     config_data: t.Mapping[str, object],
     style: ConfigStyle | None = None,
@@ -245,6 +331,7 @@ def format_config(
                 pinned_keys.add((directory, repo_name))
                 formatted_dir[repo_name] = copy.deepcopy(result)
             else:
+                result = _without_redundant_alias(result, repo_name)
                 if style is None and result != repo_data:
                     changes += 1
                 formatted_dir[repo_name] = result
@@ -446,6 +533,31 @@ def format_single_config(
         return False
     change_count += normalization_changes + duplicate_merge_changes
 
+    shared = file_handle_notices(
+        normalized_config,
+        config_file_path,
+        scope=file_scope(config_file_path, explicit=explicit),
+        cwd=cwd,
+    )
+
+    def report_notes() -> None:
+        """Log in-file shared handles and pinned redundant aliases."""
+        notes: list[str] = [
+            line for notice in shared for line in notice.message_for().splitlines()
+        ]
+        notes.extend(
+            f"Redundant alias '{alias}' on '{name}' stays: the entry is pinned, "
+            "and a pin protects it from every writer, fmt --write included"
+            for name, alias in _redundant_aliases(normalized_config, pinned=True)
+        )
+        if not notes:
+            return
+        log.info(
+            "\n%sNotes%s (fmt changes nothing for these):", Fore.CYAN, Style.RESET_ALL
+        )
+        for line in notes:
+            log.info("  %s", line)
+
     if change_count == 0:
         log.info(
             "%s✓%s %s%s%s is already formatted correctly.",
@@ -455,6 +567,7 @@ def format_single_config(
             display_config_path,
             Style.RESET_ALL,
         )
+        report_notes()
         return True
 
     # Show what would be changed
@@ -482,7 +595,7 @@ def format_single_config(
     if merge_roots and duplicate_merge_details:
         for label, occurrence_count in duplicate_merge_details:
             log.info(
-                "  %s•%s Merged %s%d%s duplicate entr%s for workspace root %s%s%s",
+                "  %s•%s Merged %s%d%s duplicate entr%s for workspace root %s%s%s%s",
                 Fore.BLUE,
                 Style.RESET_ALL,
                 Fore.YELLOW,
@@ -492,7 +605,17 @@ def format_single_config(
                 Fore.MAGENTA,
                 label,
                 Style.RESET_ALL,
+                _dropped_alias_note(duplicate_root_occurrences.get(label, [])),
             )
+
+    for name, alias in _redundant_aliases(normalized_config):
+        log.info(
+            "  %s•%s Redundant alias '%s' on '%s' will be removed",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            alias,
+            name,
+        )
 
     compact_to_verbose = 0
     url_to_repo = 0
@@ -546,6 +669,8 @@ def format_single_config(
                 Style.RESET_ALL,
             )
             break
+
+    report_notes()
 
     if write:
         # Save formatted config

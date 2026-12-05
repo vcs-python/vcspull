@@ -368,7 +368,19 @@ class RepoEntryDict(t.TypedDict, total=False):
     url: str
     """Alternate repository URL, taking precedence over ``repo``."""
     name: str
-    """Override the repository name taken from its workspace entry key."""
+    """Override the repository name taken from its workspace entry key.
+
+    The name is also the checkout's directory name (``<workspace root>/<name>``),
+    so it renames the directory too. ``alias`` adds a handle and changes neither.
+    """
+    alias: str
+    """Extra handle a term matches in addition to the name.
+
+    One case-sensitive string that starts with a letter, digit, or underscore,
+    contains only letters, digits, ``_``, ``.``, and ``-``, and is at most 255
+    characters. Never changes the checkout directory or the name. An alias equal
+    to the entry's own name is ignored.
+    """
     path: str
     """Override the default checkout path computed from the workspace and name."""
     workspace_root: str
@@ -460,6 +472,7 @@ class _ConfigDictRequired(t.TypedDict):
 class _ConfigDictOptional(t.TypedDict, total=False):
     """Optional fields for resolved vcspull configuration entries."""
 
+    alias: str
     rev: str | None
     shallow: bool | None
     depth: int | None

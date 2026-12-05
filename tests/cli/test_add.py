@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import builtins
 import json
 import logging
 import os
@@ -13,9 +14,13 @@ import textwrap
 import typing as t
 
 import pytest
+import yaml
+from pytest_mock import MockerFixture
 
+from tests.helpers import write_config
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
+from vcspull.cli import add as add_module, cli
 from vcspull.cli.add import (
     AddAction,
     _classify_add_action,
@@ -28,6 +33,7 @@ from vcspull.cli.add import (
     create_add_subparser,
     handle_add_command,
 )
+from vcspull.config import render_config_items
 
 if t.TYPE_CHECKING:
     from _pytest.monkeypatch import MonkeyPatch
@@ -2499,3 +2505,611 @@ def test_save_config_or_log_error_failure(
 
     assert result is False
     assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+def _strip_ansi(text: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+def _alias_sandbox(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> pathlib.Path:
+    """Isolate HOME, XDG, and cwd in *tmp_path*."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
+    monkeypatch.delenv("VCSPULL_YES", raising=False)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_add_alias_creates_new_or_attaches_preserving_layout_and_key_order(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``add PATH --alias X`` adds a new entry or attaches without reordering."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    caplog.set_level(logging.INFO)
+
+    fresh = home / "work" / "libtmux" / "fresh"
+    init_git_repo(fresh, "https://github.com/libtmux/fresh.git")
+    cli(["add", str(fresh), "--alias", "libtmux-fresh", "--yes"])
+    config_file = home / ".vcspull.yaml"
+    loaded = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert loaded["~/work/libtmux/"]["fresh"] == {
+        "repo": "git+https://github.com/libtmux/fresh.git",
+        "alias": "libtmux-fresh",
+    }
+
+    custom_checkout = home / "elsewhere" / "docs"
+    write_config(
+        config_file,
+        "~/work/libtmux/:\n"
+        "  z_first: git+https://github.com/libtmux/z.git\n"
+        "  custom_key:\n"
+        "    repo: git+https://github.com/libtmux/docs.git\n"
+        "    path: ~/elsewhere/docs\n"
+        "    worktrees:\n"
+        "      - {dir: ../wt, tag: v1}\n"
+        "  a_last: git+https://github.com/libtmux/a.git\n"
+        "~/work/libtmux/:\n"
+        "  second_block: git+https://github.com/libtmux/second.git\n",
+    )
+    cli(["add", str(custom_checkout), "--alias", "libtmux-docs", "--yes"])
+    sections = DuplicateAwareConfigReader.load_items(config_file)
+    assert len(sections) == 2
+    first_section = sections[0][1]
+    assert isinstance(first_section, dict)
+    assert list(first_section.keys()) == ["z_first", "custom_key", "a_last"]
+    assert list(first_section["custom_key"].keys()) == [
+        "repo",
+        "path",
+        "worktrees",
+        "alias",
+    ]
+    assert first_section["custom_key"]["alias"] == "libtmux-docs"
+    assert sections[1] == (
+        "~/work/libtmux/",
+        {"second_block": "git+https://github.com/libtmux/second.git"},
+    )
+
+
+def test_add_alias_replaces_redundant_self_alias_and_refuses_attaching_own_name(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A self-alias counts as no alias on attach; attaching own name is refused."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    config_file = write_config(
+        home / ".vcspull.yaml",
+        "~/work/libtmux/:\n"
+        "  docs:\n"
+        "    repo: git+https://github.com/libtmux/docs.git\n"
+        "    alias: docs\n",
+    )
+
+    def forbid_prompt(_: str = "") -> str:
+        msg = "refusal must happen before prompting"
+        raise AssertionError(msg)
+
+    # Guard builtins.input so any unexpected confirmation prompt fails immediately.
+    monkeypatch.setattr(builtins, "input", forbid_prompt)
+    caplog.set_level(logging.INFO)
+    cli(["add", str(home / "work" / "libtmux" / "docs"), "--alias", "docs"])
+    errors = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    ]
+    assert any("equals its own name" in err for err in errors)
+
+    caplog.clear()
+    cli(
+        [
+            "add",
+            str(home / "work" / "libtmux" / "docs"),
+            "--alias",
+            "libtmux-docs",
+            "--yes",
+        ]
+    )
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["~/work/libtmux/"]["docs"]["alias"] == "libtmux-docs"
+
+
+def test_add_attach_edits_explicit_unread_file_when_nothing_else_defines_entry(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """``add PATH --alias X -f FILE`` edits an unread file when alone."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    checkout = home / "work" / "libtmux" / "docs"
+    outside = write_config(
+        home / "outside.yaml",
+        "~/work/libtmux/:\n  docs: git+https://github.com/libtmux/docs.git\n",
+    )
+    cli(
+        [
+            "add",
+            str(checkout),
+            "--alias",
+            "libtmux-docs",
+            "--file",
+            str(outside),
+            "--yes",
+        ]
+    )
+    outside_data = yaml.safe_load(outside.read_text(encoding="utf-8"))
+    assert outside_data["~/work/libtmux/"]["docs"]["alias"] == "libtmux-docs"
+
+
+class AttachRefusalCase(t.NamedTuple):
+    """Attach refusal scenario and expected pre-prompt error substring."""
+
+    test_id: str
+    setup_kind: str
+    cli_extra: list[str]
+    expected_error: str
+
+
+ATTACH_REFUSAL_CASES: list[AttachRefusalCase] = [
+    AttachRefusalCase(
+        "two-entries-reach-directory",
+        "two_entries",
+        [],
+        "2 entries are configured for the directory",
+    ),
+    AttachRefusalCase(
+        "dash-f-loses-in-user-dir",
+        "losing_f",
+        [],
+        "not the one in ~/.config/vcspull/a.yaml",
+    ),
+    AttachRefusalCase(
+        "dash-f-outer-project-loses-to-inner-project",
+        "losing_outer_project_f",
+        [],
+        (
+            "~/work/inner/.vcspull.yaml (project scope)), "
+            "not the one in ~/work/.vcspull.yaml"
+        ),
+    ),
+    AttachRefusalCase(
+        "dash-f-empty-in-stack-dotfile-names-winner",
+        "empty_dotfile_f",
+        [],
+        (
+            "~/.config/vcspull/a.yaml (user scope)) defines the checkout, "
+            "not ~/.vcspull.yaml"
+        ),
+    ),
+    AttachRefusalCase(
+        "dash-f-unread-while-stack-defines-entry",
+        "unread_f_with_stack",
+        [],
+        "is not a file it reads for this directory",
+    ),
+    AttachRefusalCase(
+        "project-only-without-dash-f",
+        "project_only",
+        [],
+        "not in one of your own config files; pass -f",
+    ),
+    AttachRefusalCase(
+        "entry-already-has-different-alias",
+        "existing_alias",
+        [],
+        "already has the alias 'old-docs'",
+    ),
+    AttachRefusalCase(
+        "explicit-outside-file-reports-explicit-scope",
+        "existing_alias_explicit_outside",
+        [],
+        "~/outside.yaml (explicit scope)",
+    ),
+    AttachRefusalCase(
+        "entry-already-has-same-alias",
+        "existing_alias_same",
+        [],
+        "already has the alias 'libtmux-docs'",
+    ),
+    AttachRefusalCase(
+        "entry-is-pinned",
+        "pinned",
+        [],
+        "the entry is pinned; a pin protects it from every vcspull writer",
+    ),
+    AttachRefusalCase(
+        "flag-pin",
+        "simple",
+        ["--pin", "v1.0"],
+        "--pin would change the entry",
+    ),
+    AttachRefusalCase(
+        "flag-depth",
+        "simple",
+        ["--depth", "3"],
+        "--depth would change the entry",
+    ),
+    AttachRefusalCase(
+        "flag-shallow",
+        "simple",
+        ["--shallow"],
+        "--shallow would change the entry",
+    ),
+    AttachRefusalCase(
+        "flag-name",
+        "simple",
+        ["--name", "renamed"],
+        "drop --name",
+    ),
+    AttachRefusalCase(
+        "flag-workspace",
+        "simple",
+        ["-w", "~/other"],
+        "-w/--workspace has no effect on an attach",
+    ),
+    AttachRefusalCase(
+        "flag-different-url",
+        "simple",
+        ["--url", "https://github.com/example/fork.git"],
+        "has the URL git+https://github.com/libtmux/docs.git",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(AttachRefusalCase._fields),
+    ATTACH_REFUSAL_CASES,
+    ids=[case.test_id for case in ATTACH_REFUSAL_CASES],
+)
+def test_add_attach_refusal_matrix_before_prompt(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    test_id: str,
+    setup_kind: str,
+    cli_extra: list[str],
+    expected_error: str,
+) -> None:
+    """Every ambiguous or mutating attach is refused before asking any question."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    checkout = home / "work" / "libtmux" / "docs"
+    url = "git+https://github.com/libtmux/docs.git"
+    dash_f: list[str] = []
+    watched: list[pathlib.Path] = []
+
+    if setup_kind == "two_entries":
+        f = write_config(
+            home / ".vcspull.yaml",
+            f"~/work/libtmux/:\n  docs: {url}\n"
+            f"~/other/:\n  via_path:\n    repo: {url}\n    path: {checkout}\n",
+        )
+        watched.append(f)
+    elif setup_kind == "losing_f":
+        cfg_dir = home / ".config" / "vcspull"
+        cfg_dir.mkdir(parents=True)
+        a_file = write_config(cfg_dir / "a.yaml", f"~/work/libtmux/:\n  docs: {url}\n")
+        b_file = write_config(cfg_dir / "b.yaml", f"~/work/libtmux/:\n  docs: {url}\n")
+        dash_f = ["-f", str(a_file)]
+        watched.extend([a_file, b_file])
+    elif setup_kind == "losing_outer_project_f":
+        inner = home / "work" / "inner"
+        inner.mkdir(parents=True)
+        outer_cfg = write_config(
+            home / "work" / ".vcspull.yaml",
+            f"~/work/inner/libtmux/:\n  docs: {url}\n",
+        )
+        inner_cfg = write_config(
+            inner / ".vcspull.yaml",
+            f"./libtmux/:\n  docs: {url}\n",
+        )
+        checkout = inner / "libtmux" / "docs"
+        monkeypatch.chdir(inner)
+        dash_f = ["-f", str(outer_cfg)]
+        watched.extend([outer_cfg, inner_cfg])
+    elif setup_kind == "empty_dotfile_f":
+        cfg_dir = home / ".config" / "vcspull"
+        cfg_dir.mkdir(parents=True)
+        a_file = write_config(cfg_dir / "a.yaml", f"~/work/libtmux/:\n  docs: {url}\n")
+        dotfile = write_config(home / ".vcspull.yaml", "{}\n")
+        dash_f = ["-f", str(dotfile)]
+        watched.extend([a_file, dotfile])
+    elif setup_kind == "unread_f_with_stack":
+        dotfile = write_config(
+            home / ".vcspull.yaml", f"~/work/libtmux/:\n  docs: {url}\n"
+        )
+        outside = write_config(
+            home / "outside.yaml", f"~/work/libtmux/:\n  docs: {url}\n"
+        )
+        dash_f = ["-f", str(outside)]
+        watched.extend([dotfile, outside])
+    elif setup_kind == "project_only":
+        proj = home / "work" / "libtmux"
+        proj.mkdir(parents=True)
+        proj_cfg = write_config(proj / ".vcspull.yaml", f"./:\n  docs: {url}\n")
+        monkeypatch.chdir(proj)
+        watched.append(proj_cfg)
+    elif setup_kind == "existing_alias":
+        f = write_config(
+            home / ".vcspull.yaml",
+            f"~/work/libtmux/:\n  docs:\n    repo: {url}\n    alias: old-docs\n",
+        )
+        watched.append(f)
+    elif setup_kind == "existing_alias_explicit_outside":
+        outside = write_config(
+            home / "outside.yaml",
+            f"~/work/libtmux/:\n  docs:\n    repo: {url}\n    alias: old-docs\n",
+        )
+        dash_f = ["-f", str(outside)]
+        watched.append(outside)
+    elif setup_kind == "existing_alias_same":
+        f = write_config(
+            home / ".vcspull.yaml",
+            f"~/work/libtmux/:\n  docs:\n    repo: {url}\n    alias: libtmux-docs\n",
+        )
+        watched.append(f)
+    elif setup_kind == "pinned":
+        f = write_config(
+            home / ".vcspull.yaml",
+            f"~/work/libtmux/:\n  docs:\n    repo: {url}\n    pin: true\n",
+        )
+        watched.append(f)
+    else:
+        f = write_config(home / ".vcspull.yaml", f"~/work/libtmux/:\n  docs: {url}\n")
+        watched.append(f)
+
+    snapshots = {p: p.read_text(encoding="utf-8") for p in watched}
+
+    def forbid_prompt(_: str = "") -> str:
+        msg = f"case {test_id} must not prompt"
+        raise AssertionError(msg)
+
+    # Guard builtins.input to prove refusal happens before asking any question.
+    monkeypatch.setattr(builtins, "input", forbid_prompt)
+    caplog.set_level(logging.INFO)
+    cli(["add", str(checkout), "--alias", "libtmux-docs", *dash_f, *cli_extra])
+
+    errors = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    ]
+    assert len(errors) == 1
+    assert expected_error in errors[0]
+    for p, content in snapshots.items():
+        assert p.read_text(encoding="utf-8") == content
+
+
+def test_add_attach_reload_loader_gate_before_prompt(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An attach renders and reloads before prompting, refusing if entries shift."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    config_file = write_config(
+        home / ".vcspull.yaml",
+        "~/work/:\n"
+        "  z:\n    repo: git+https://example.com/z.git\n    name: dup\n"
+        "  a:\n    repo: git+https://example.com/a.git\n    name: dup\n"
+        "  docs: git+https://example.com/docs.git\n",
+    )
+    before = config_file.read_text(encoding="utf-8")
+
+    def sorted_render(
+        path: pathlib.Path,
+        items: t.Sequence[tuple[str, object]],
+        **kwargs: t.Any,
+    ) -> str:
+        kwargs["sort_keys"] = True
+        return render_config_items(path, items, **kwargs)
+
+    def forbid_prompt(_: str = "") -> str:
+        msg = "unsafe reload verification must fail before prompting"
+        raise AssertionError(msg)
+
+    # Force key sorting in render_config_items so 'a' overtakes 'z' for 'dup'.
+    mocker.patch.object(add_module, "render_config_items", side_effect=sorted_render)
+    # Guard builtins.input so a late check after prompting fails the test.
+    monkeypatch.setattr(builtins, "input", forbid_prompt)
+    caplog.set_level(logging.INFO)
+    cli(["add", str(home / "work" / "docs"), "--alias", "libtmux-docs"])
+
+    errors = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    ]
+    assert len(errors) == 1
+    assert (
+        "writing it back would change another entry ('dup' at '~/work/dup')"
+        in errors[0]
+    )
+    assert config_file.read_text(encoding="utf-8") == before
+
+
+def test_add_with_alias_refuses_shared_handle_and_warns_on_project_holder(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``add --alias`` enforces post-merge handle collisions and in-target checks."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    cfg_dir = home / ".config" / "vcspull"
+    cfg_dir.mkdir(parents=True)
+    write_config(
+        cfg_dir / "other.yaml",
+        "~/study/:\n"
+        "  manual:\n"
+        "    repo: git+https://example.com/manual.git\n"
+        "    alias: taken-handle\n"
+        "~/work/:\n"
+        "  overridden:\n"
+        "    repo: git+https://example.com/old.git\n"
+        "    alias: lost-handle\n",
+    )
+    dotfile = write_config(
+        home / ".vcspull.yaml",
+        "~/work/:\n"
+        "  overridden: git+https://example.com/new.git\n"
+        "~/proj/:\n"
+        "  protected_entry:\n"
+        "    repo: git+https://example.com/protected.git\n"
+        "    alias: kept-user-alias\n",
+    )
+    dotfile_before = dotfile.read_text(encoding="utf-8")
+    project = home / "proj"
+    project.mkdir()
+    write_config(
+        project / ".vcspull.yaml",
+        "./:\n"
+        "  inside:\n"
+        "    repo: git+https://example.com/inside.git\n"
+        "    alias: proj-handle\n"
+        "  protected_entry:\n"
+        "    repo: git+https://example.com/protected-fork.git\n"
+        "    alias: ignored-proj-alias\n",
+    )
+    monkeypatch.chdir(project)
+
+    repo_dir = home / "work" / "docs"
+    init_git_repo(repo_dir, "https://github.com/libtmux/docs.git")
+
+    def forbid_prompt(_: str = "") -> str:
+        msg = "shared-handle refusal must happen before prompting"
+        raise AssertionError(msg)
+
+    # Guard builtins.input so pre-prompt refusals never reach confirmation.
+    monkeypatch.setattr(builtins, "input", forbid_prompt)
+    caplog.set_level(logging.INFO)
+    cli(["add", str(repo_dir), "--alias", "taken-handle"])
+    errors = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    ]
+    assert len(errors) == 1
+    assert "equals the alias of '~/study/manual'" in errors[0]
+    assert dotfile.read_text(encoding="utf-8") == dotfile_before
+
+    # Explicit -f inside cwd (./myrepos.yaml) must also refuse in-file collisions.
+    local_manifest = write_config(
+        project / "myrepos.yaml",
+        "~/work/:\n"
+        "  first:\n"
+        "    repo: git+https://example.com/first.git\n"
+        "    alias: local-dup\n",
+    )
+    caplog.clear()
+    cli(["add", str(repo_dir), "--alias", "local-dup", "-f", str(local_manifest)])
+    local_errors = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    ]
+    assert len(local_errors) == 1
+    assert "myrepos.yaml (explicit scope)" in local_errors[0]
+
+    # Overridden alias 'lost-handle' and ignored project alias 'ignored-proj-alias'
+    # are not held by any effective entry, so reusing them succeeds cleanly.
+    reusable_dir = home / "work" / "reusable"
+    init_git_repo(reusable_dir, "https://github.com/libtmux/reusable.git")
+    caplog.clear()
+    cli(["add", str(reusable_dir), "--alias", "lost-handle", "--yes"])
+    reusable_dir_two = home / "work" / "reusable2"
+    init_git_repo(reusable_dir_two, "https://github.com/libtmux/reusable2.git")
+    cli(["add", str(reusable_dir_two), "--alias", "ignored-proj-alias", "--yes"])
+    assert [
+        r for r in caplog.records if r.levelno in (logging.WARNING, logging.ERROR)
+    ] == []
+
+    caplog.clear()
+    cli(["add", str(repo_dir), "--alias", "proj-handle", "--yes"])
+    warnings = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.WARNING
+    ]
+    assert any(
+        "the handle will select both from inside that project" in w for w in warnings
+    )
+    written = yaml.safe_load((home / ".vcspull.yaml").read_text(encoding="utf-8"))
+    assert written["~/work/"]["docs"]["alias"] == "proj-handle"
+
+
+def test_add_url_mode_with_alias_and_interactive_workspace_mismatch_refusal(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """URL-mode ``add --alias`` records new entries and refuses URL mismatches."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    config_file = write_config(
+        home / ".vcspull.yaml",
+        "~/code/:\n"
+        "  existing: git+https://github.com/example/existing.git\n"
+        "~/study/:\n"
+        "  flask: git+https://github.com/example/fork-flask.git\n",
+    )
+
+    # Simulate selecting workspace #2 ('~/study/') interactively where 'flask'
+    # already exists with a different URL.
+    monkeypatch.setattr(builtins, "input", lambda _prompt="": "2")
+    caplog.set_level(logging.INFO)
+    cli(["add", "https://github.com/pallets/flask.git", "--alias", "pallets-flask"])
+    errors = [
+        _strip_ansi(r.getMessage())
+        for r in caplog.records
+        if r.levelno == logging.ERROR
+    ]
+    assert any(
+        "has the URL git+https://github.com/example/fork-flask.git" in e for e in errors
+    )
+
+    caplog.clear()
+    cli(
+        [
+            "add",
+            "https://github.com/pallets/click.git",
+            "--workspace",
+            "~/code/",
+            "--alias",
+            "pallets-click",
+            "--yes",
+        ]
+    )
+    written = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert written["~/code/"]["click"] == {
+        "repo": "git+https://github.com/pallets/click.git",
+        "alias": "pallets-click",
+    }
+
+
+def test_plain_add_without_alias_skips_alias_checks(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Without ``--alias``, ``vcspull add`` writes without checking existing aliases."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    config_file = write_config(
+        home / ".vcspull.yaml",
+        "~/work/libtmux/:\n"
+        "  docs:\n"
+        "    repo: git+https://github.com/libtmux/docs.git\n"
+        "    alias: libtmux-docs\n",
+    )
+    plain_repo = home / "study" / "libtmux-docs"
+    init_git_repo(plain_repo, "https://github.com/example/other.git")
+    cli(["add", str(plain_repo), "--yes"])
+    written = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert written["~/work/libtmux/"]["docs"]["alias"] == "libtmux-docs"
+    assert written["~/study/"]["libtmux-docs"] == {
+        "repo": "git+https://github.com/example/other.git"
+    }

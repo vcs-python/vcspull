@@ -20,10 +20,10 @@ from vcspull._internal.worktree_sync import (
     prune_worktrees,
     sync_all_worktrees,
 )
-from vcspull.config import expand_dir, filter_repos, load_scoped_configs
+from vcspull.config import expand_dir, filter_repos, load_scoped_configs, unique_repos
 
 from ._colors import Colors, get_color_mode
-from ._output import OutputFormatter, get_output_mode
+from ._output import OutputFormatter, get_output_mode, repo_label
 from ._workspaces import filter_by_workspace
 
 if t.TYPE_CHECKING:
@@ -126,9 +126,12 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "repo_patterns",
-        metavar="pattern",
+        metavar="term",
         nargs="*",
-        help="patterns / terms of repos, accepts globs / fnmatch(3)",
+        help=(
+            "terms: names or aliases of repos; accepts globs / fnmatch(3). "
+            "A term that names an alias selects every repo that answers to it"
+        ),
     )
     parser.add_argument(
         "--json",
@@ -168,6 +171,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         config_path,
         include_project=not getattr(args, "no_project", False),
         trust_project=getattr(args, "trust_project", False),
+        terms=args.repo_patterns or (),
     )
 
     # Filter by patterns
@@ -177,14 +181,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
             found_repos.extend(filter_repos(configs, name=pattern))
 
         # Deduplicate repos matched by multiple patterns
-        seen_paths: set[str] = set()
-        deduped: list[ConfigDict] = []
-        for repo in found_repos:
-            key = str(repo.get("path", ""))
-            if key not in seen_paths:
-                seen_paths.add(key)
-                deduped.append(repo)
-        found_repos = deduped
+        found_repos = unique_repos(found_repos)
     else:
         found_repos = configs
 
@@ -276,7 +273,8 @@ def _handle_list(
 
         # Human output: repo header
         formatter.emit_text(
-            f"\n{colors.highlight(repo_name)} ({PrivatePath(repo_path)})"
+            f"\n{colors.highlight(repo_label(repo_name, repo.get('alias')))} "
+            f"({PrivatePath(repo_path)})"
         )
 
         for entry in entries:
@@ -411,7 +409,8 @@ def _handle_sync(
         workspace_path = expand_dir(pathlib.Path(workspace_root))
 
         formatter.emit_text(
-            f"\n{colors.highlight(repo_name)} ({PrivatePath(repo_path)})"
+            f"\n{colors.highlight(repo_label(repo_name, repo.get('alias')))} "
+            f"({PrivatePath(repo_path)})"
         )
 
         interrupted = False
@@ -435,6 +434,7 @@ def _handle_sync(
                     "reason": "worktree",
                     "status": "error",
                     "name": repo_name,
+                    "alias": repo.get("alias"),
                     "error": str(error),
                 }
             )
@@ -525,7 +525,8 @@ def _handle_prune(
 
         if pruned:
             formatter.emit_text(
-                f"\n{colors.highlight(repo_name)} ({PrivatePath(repo_path)})"
+                f"\n{colors.highlight(repo_label(repo_name, repo.get('alias')))} "
+                f"({PrivatePath(repo_path)})"
             )
             for wt_path in pruned:
                 action_word = "Would prune" if dry_run else "Pruned"

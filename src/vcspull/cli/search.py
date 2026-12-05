@@ -10,7 +10,7 @@ import typing as t
 from dataclasses import dataclass
 
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import load_scoped_configs
+from vcspull.config import HandleNotice, load_scoped_configs
 from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
@@ -21,13 +21,14 @@ log = logging.getLogger(__name__)
 
 FIELD_ALIASES = {
     "name": "name",
+    "alias": "alias",
     "path": "path",
     "url": "url",
     "workspace": "workspace",
     "root": "workspace",
     "ws": "workspace",
 }
-DEFAULT_FIELDS = ("name", "path", "url", "workspace")
+DEFAULT_FIELDS = ("name", "alias", "path", "url", "workspace")
 
 
 class SearchToken(t.NamedTuple):
@@ -40,10 +41,13 @@ class SearchToken(t.NamedTuple):
         every field.
     pattern : str
         Raw pattern from the query, before it is compiled.
+    typed : str
+        Term as typed, including any field prefix.
     """
 
     fields: tuple[str, ...]
     pattern: str
+    typed: str = ""
 
 
 @dataclass(frozen=True)
@@ -61,11 +65,14 @@ class SearchPattern:
     regex : re.Pattern[str]
         Matcher compiled from ``raw``, case-insensitive when ``--ignore-case``
         was given or smart-case resolved that way.
+    typed : str
+        Term as typed, including any field prefix.
     """
 
     fields: tuple[str, ...]
     raw: str
     regex: re.Pattern[str]
+    typed: str = ""
 
 
 def normalize_fields(fields: list[str] | None) -> tuple[str, ...]:
@@ -88,7 +95,7 @@ def normalize_fields(fields: list[str] | None) -> tuple[str, ...]:
     >>> normalize_fields(["name,url", "workspace"])
     ('name', 'url', 'workspace')
     >>> normalize_fields(None)
-    ('name', 'path', 'url', 'workspace')
+    ('name', 'alias', 'path', 'url', 'workspace')
     """
     if not fields:
         return DEFAULT_FIELDS
@@ -137,9 +144,9 @@ def parse_query_terms(
     ...     default_fields=("name", "url"),
     ... )
     >>> tokens[0]
-    SearchToken(fields=('name',), pattern='django')
+    SearchToken(fields=('name',), pattern='django', typed='name:django')
     >>> tokens[1]
-    SearchToken(fields=('name', 'url'), pattern='github')
+    SearchToken(fields=('name', 'url'), pattern='github', typed='github')
     """
     tokens: list[SearchToken] = []
     for term in terms:
@@ -152,9 +159,9 @@ def parse_query_terms(
                 if not rest:
                     message = "Search term cannot be empty after field prefix"
                     raise ValueError(message)
-                tokens.append(SearchToken(fields=(field,), pattern=rest))
+                tokens.append(SearchToken(fields=(field,), pattern=rest, typed=term))
                 continue
-        tokens.append(SearchToken(fields=default_fields, pattern=term))
+        tokens.append(SearchToken(fields=default_fields, pattern=term, typed=term))
 
     return tokens
 
@@ -229,7 +236,14 @@ def compile_search_patterns(
             message = f"Invalid search pattern {raw!r}: {exc}"
             raise ValueError(message) from exc
 
-        patterns.append(SearchPattern(fields=token.fields, raw=raw, regex=regex))
+        patterns.append(
+            SearchPattern(
+                fields=token.fields,
+                raw=raw,
+                regex=regex,
+                typed=token.typed or raw,
+            )
+        )
 
     return patterns
 
@@ -433,6 +447,7 @@ def find_search_matches(
 
     for repo in repos:
         name = str(repo.get("name", ""))
+        alias = str(repo.get("alias") or "")
         path_value = PrivatePath(pathlib.Path(repo.get("path", "")))
         url = str(repo.get("url", repo.get("pip_url", "")) or "")
         workspace_raw = repo.get("workspace_root")
@@ -446,6 +461,7 @@ def find_search_matches(
 
         field_values = {
             "name": name,
+            "alias": alias,
             "path": str(path_value),
             "url": url,
             "workspace": workspace,
@@ -470,6 +486,7 @@ def find_search_matches(
         results.append(
             {
                 "name": name,
+                "alias": alias or None,
                 "path": str(path_value),
                 "url": url,
                 "workspace_root": workspace,
@@ -479,6 +496,45 @@ def find_search_matches(
         )
 
     return results
+
+
+def warn_handle_notices(
+    notices: t.Sequence[HandleNotice],
+    patterns: t.Sequence[SearchPattern] = (),
+) -> None:
+    """Log each handle warning made due by *patterns*, at most once per handle.
+
+    Examples
+    --------
+    >>> import logging
+    >>> caplog = getfixture("caplog")
+    >>> notice = HandleNotice(
+    ...     "shared", "handle 'x'", frozenset({"x"}), "shared!",
+    ...     aliases=(("x", "docs"),),
+    ... )
+    >>> pattern = SearchPattern(("alias",), "x", re.compile("x"), "alias:x")
+    >>> by_name = SearchPattern(("name",), "x", re.compile("x"), "name:x")
+    >>> with caplog.at_level(logging.WARNING, logger="vcspull.cli.search"):
+    ...     warn_handle_notices([notice], [pattern])
+    ...     warn_handle_notices([notice], [by_name])
+    >>> [r.getMessage() for r in caplog.records]
+    ['shared!']
+    """
+
+    def matches(pattern: SearchPattern, field: str, value: str) -> bool:
+        return field in pattern.fields and bool(pattern.regex.search(value))
+
+    for notice in notices:
+        due = notice.due_terms(patterns, matches)
+        if due:
+            typed = list(dict.fromkeys(pattern.typed or pattern.raw for pattern in due))
+            quoted = ", ".join(f"'{term}'" for term in typed)
+            plural = len(typed) != 1
+            selection = (
+                f"the search {'patterns' if plural else 'pattern'} {quoted} matched "
+                "the handle; a term naming it selects all of them"
+            )
+            log.warning("%s", notice.message_for(typed, selection=selection))
 
 
 def create_search_subparser(parser: argparse.ArgumentParser) -> None:
@@ -504,7 +560,7 @@ def create_search_subparser(parser: argparse.ArgumentParser) -> None:
         nargs="*",
         help=(
             "search query terms (regex by default). Use field prefixes like "
-            "name:, path:, url:, workspace:."
+            "name:, alias:, path:, url:, workspace:."
         ),
     )
     parser.add_argument(
@@ -529,7 +585,7 @@ def create_search_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help=(
             "limit unscoped queries to specific fields "
-            "(name, path, url, workspace). Repeatable or comma-separated."
+            "(name, alias, path, url, workspace). Repeatable or comma-separated."
         ),
     )
     parser.add_argument(
@@ -675,10 +731,12 @@ def search_repos(
     >>> [item["name"] for item in results]
     ['django']
     """
+    notices: list[HandleNotice] = []
     configs = load_scoped_configs(
         config_path,
         include_project=include_project,
         trust_project=trust_project,
+        notices_out=notices,
     )
 
     if workspace_root:
@@ -708,6 +766,8 @@ def search_repos(
     if not emit_output:
         return results
 
+    warn_handle_notices(notices, patterns)
+
     output_mode = get_output_mode(output_json, output_ndjson)
     formatter = OutputFormatter(output_mode)
     colors = Colors(get_color_mode(color))
@@ -728,6 +788,7 @@ def search_repos(
         formatter.emit(
             {
                 "name": result["name"],
+                "alias": result.get("alias"),
                 "url": result["url"],
                 "path": result["path"],
                 "workspace_root": result["workspace_root"],
@@ -746,6 +807,14 @@ def search_repos(
             patterns_by_field.get("path", []),
             colors=colors,
         )
+        if result.get("alias"):
+            alias_display = highlight_text(
+                result["alias"],
+                patterns_by_field.get("alias", []),
+                colors=colors,
+                base_color=colors.INFO,
+            )
+            name_display = f"{name_display} (alias {alias_display})"
         formatter.emit_text(
             f"{colors.muted('•')} {name_display} {colors.muted('→')} {path_display}",
         )

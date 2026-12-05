@@ -21,6 +21,7 @@ from libvcs.sync.hg import HgSync
 from libvcs.sync.svn import SvnSync
 
 from vcspull._internal.config_reader import ConfigReader
+from vcspull.cli import cli
 from vcspull.cli.sync import _looks_like_branch_error, sync, update_repo
 from vcspull.config import (
     detect_git_depth,
@@ -1126,3 +1127,86 @@ def test_sync_preserve_returns_native_recovery(
     assert execution.result.recovery is not None
     assert local.read_text() == "local changes\n"
     assert execution.project.list_recoveries()[0].recovery == execution.result.recovery
+
+
+def test_sync_matches_alias_and_emits_alias_in_plan_and_sync_json(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """``vcspull sync`` selects by alias/glob and emits ``alias`` in human and JSON."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("GIT_CONFIG", raising=False)
+    remote = create_git_remote_repo(
+        remote_repo_post_init=git_remote_repo_single_commit_post_init,
+    )
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/libtmux/": {
+                "docs": {
+                    "repo": f"git+{remote.as_uri()}",
+                    "alias": "libtmux-docs",
+                },
+            },
+            "~/study/python/": {
+                "docs": {
+                    "repo": f"git+{remote.as_uri()}",
+                },
+            },
+        },
+    )
+
+    cli(
+        [
+            "sync",
+            "--dry-run",
+            "-f",
+            str(config_file),
+            "--color",
+            "never",
+            "libtmux-*",
+        ]
+    )
+    plan_human = capsys.readouterr().out
+    assert "docs (alias libtmux-docs)" in plan_human
+    assert "~/study/python" not in plan_human
+
+    cli(
+        [
+            "sync",
+            "--dry-run",
+            "--json",
+            "-f",
+            str(config_file),
+            "--all",
+        ]
+    )
+    plan_json = [
+        row
+        for row in json.loads(capsys.readouterr().out)
+        if row.get("type") == "operation"
+    ]
+    by_path = {row["path"]: row for row in plan_json}
+    assert by_path["~/work/libtmux/docs"]["name"] == "docs"
+    assert by_path["~/work/libtmux/docs"]["alias"] == "libtmux-docs"
+    assert by_path["~/study/python/docs"]["name"] == "docs"
+    assert by_path["~/study/python/docs"]["alias"] is None
+
+    cli(["sync", "-f", str(config_file), "--color", "never", "libtmux-docs"])
+    sync_human = capsys.readouterr().out
+    assert "Synced docs (alias libtmux-docs) → ~/work/libtmux/docs" in sync_human
+    assert (tmp_path / "work" / "libtmux" / "docs" / ".git").exists()
+    assert not (tmp_path / "study" / "python" / "docs").exists()
+
+    cli(["sync", "--json", "-f", str(config_file), "libtmux-docs"])
+    sync_json = [
+        row
+        for row in json.loads(capsys.readouterr().out)
+        if row.get("reason") == "sync"
+    ]
+    assert len(sync_json) == 1
+    assert sync_json[0]["name"] == "docs"
+    assert sync_json[0]["alias"] == "libtmux-docs"

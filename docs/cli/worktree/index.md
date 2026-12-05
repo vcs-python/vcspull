@@ -174,7 +174,8 @@ removal with `git worktree remove`.
 
 ## Pattern filtering
 
-Filter which repositories are processed using {mod}`fnmatch`-style patterns:
+Filter repositories using {mod}`fnmatch`-style patterns against repository
+names and {ref}`aliases <config-aliases>`:
 
 ```console
 $ vcspull worktree list 'django*'
