@@ -26,6 +26,7 @@ from libvcs import SyncResult
 from libvcs._internal.types import VCSLiteral
 
 from vcspull import exc
+from vcspull._internal import preview
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import (
     SyncExecution,
@@ -1195,46 +1196,101 @@ def _emit_rerun_recipe(
         f"repositor{'y' if len(timed_out_repos) == 1 else 'ies'} "
         f"exceeded {timeout}s.",
     )
-    for repo in timed_out_repos:
+    shown_timed_out, remaining_timed_out = preview.slice_preview(
+        timed_out_repos,
+        preview.LIST_PREVIEW_LIMIT,
+    )
+    for repo in shown_timed_out:
         display_path = str(PrivatePath(repo.path))
         formatter.emit_text(
             f"  {colors.warning('-')} {colors.info(repo.name):<32} "
             f"{colors.muted('→')} {display_path}  "
             f"({colors.muted(f'{repo.duration:.1f}s elapsed')})",
         )
+    if remaining_timed_out > 0:
+        formatter.emit_text(
+            f"  {colors.muted('…')} and "
+            f"{preview.more_noun(remaining_timed_out, 'repository', 'repositories')}",
+        )
+
+    grouped_items = list(grouped.items())
+    shown_groups, remaining_groups = preview.slice_preview(
+        grouped_items,
+        preview.INLINE_PREVIEW_LIMIT,
+    )
+
+    def _format_workspace_rerun(
+        workspace_root: str,
+        repos: list[_TimedOutRepo],
+        *,
+        verbose: bool,
+    ) -> str:
+        workspace_arg = f"--workspace {shlex.quote(str(PrivatePath(workspace_root)))}"
+        flag_str = f"--timeout {suggested_timeout}" + (" -vv" if verbose else "")
+        prefix = f"    vcspull sync {workspace_arg} {flag_str}"
+        if len(repos) <= preview.LIST_PREVIEW_LIMIT:
+            names = " ".join(shlex.quote(r.name) for r in repos)
+            candidate = f"{prefix} {names}"
+            if len(candidate) <= 80:
+                return candidate
+        return f"{prefix} --all"
 
     formatter.emit_text("")
     formatter.emit_text(
         f"{colors.info('→')} Rerun just the affected repositories with a "
         f"larger timeout:",
     )
-    for workspace_root, repos in grouped.items():
-        names = " ".join(shlex.quote(r.name) for r in repos)
-        workspace_arg = f"--workspace {shlex.quote(str(PrivatePath(workspace_root)))}"
+    for workspace_root, repos in shown_groups:
         formatter.emit_text(
-            f"    vcspull sync {workspace_arg} --timeout {suggested_timeout} {names}",
+            _format_workspace_rerun(workspace_root, repos, verbose=False)
+        )
+    if remaining_groups > 0:
+        more_ws = preview.more_noun(remaining_groups, "workspace")
+        formatter.emit_text(
+            f"    {colors.muted(f'# … and {more_ws}; or rerun all:')}",
+        )
+        formatter.emit_text(
+            f"    vcspull sync --all --timeout {suggested_timeout}",
         )
 
     formatter.emit_text(
         f"{colors.info('→')} Or with verbose logging to diagnose the hang:",
     )
-    for workspace_root, repos in grouped.items():
-        names = " ".join(shlex.quote(r.name) for r in repos)
-        workspace_arg = f"--workspace {shlex.quote(str(PrivatePath(workspace_root)))}"
+    for workspace_root, repos in shown_groups:
         formatter.emit_text(
-            f"    vcspull sync {workspace_arg} "
-            f"--timeout {suggested_timeout} -vv {names}",
+            _format_workspace_rerun(workspace_root, repos, verbose=True)
+        )
+    if remaining_groups > 0:
+        more_ws = preview.more_noun(remaining_groups, "workspace")
+        formatter.emit_text(
+            f"    {colors.muted(f'# … and {more_ws}; or rerun all:')}",
+        )
+        formatter.emit_text(
+            f"    vcspull sync --all --timeout {suggested_timeout} -vv",
         )
 
+    shown_probes, remaining_probes = preview.slice_preview(
+        timed_out_repos,
+        preview.INLINE_PREVIEW_LIMIT,
+    )
     formatter.emit_text(
         f"{colors.info('→')} Probe each repository manually "
         f"({colors.muted('these should return in under 10s')}):",
     )
-    for repo in timed_out_repos:
+    for repo in shown_probes:
         display_path = str(PrivatePath(repo.path))
         formatter.emit_text(
             f"    GIT_TERMINAL_PROMPT=0 timeout 10 "
             f"git -C {shlex.quote(display_path)} fetch --dry-run",
+        )
+    if remaining_probes > 0:
+        more_probes = preview.more_noun(
+            remaining_probes,
+            "repository",
+            "repositories",
+        )
+        formatter.emit_text(
+            f"    {colors.muted(f'# … and {more_probes}')}",
         )
 
 

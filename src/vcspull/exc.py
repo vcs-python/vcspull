@@ -8,9 +8,18 @@ class VCSPullError(Exception):
 
 
 class MultipleConfigError(VCSPullError):
-    """Multiple eligible config files found at the same time."""
+    """Multiple eligible config files found at the same time.
+
+    Examples
+    --------
+    >>> str(MultipleConfigError())
+    'Multiple configs found in home directory use only one. .yaml, .json.'
+    """
 
     message = "Multiple configs found in home directory use only one. .yaml, .json."
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(message or self.message)
 
 
 class WorktreeError(VCSPullError):

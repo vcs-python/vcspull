@@ -29,7 +29,7 @@ from vcspull.validator import (
 )
 
 from . import exc
-from ._internal import scopes
+from ._internal import preview, scopes
 from ._internal.config_reader import (
     ConfigReader,
     DuplicateAwareConfigReader,
@@ -561,13 +561,29 @@ def load_configs(
                 merge_details,
             ) = merge_duplicate_workspace_roots(config_content, duplicate_roots)
 
-            for conflict in merge_conflicts:
+            shown_conflicts, remaining_conflicts = preview.slice_preview(
+                merge_conflicts,
+                preview.LIST_PREVIEW_LIMIT,
+            )
+            for conflict in shown_conflicts:
                 log.warning("%s: %s", file, conflict)
+            if remaining_conflicts > 0:
+                log.warning(
+                    "%s: … and %s",
+                    file,
+                    preview.more_noun(remaining_conflicts, "merge conflict"),
+                )
 
-            for root_label, occurrence_count in merge_details:
-                duplicate_count = max(occurrence_count - 1, 0)
-                if duplicate_count == 0:
-                    continue
+            active_merges = [
+                (root_label, occurrence_count - 1)
+                for root_label, occurrence_count in merge_details
+                if occurrence_count > 1
+            ]
+            shown_merges, remaining_merges = preview.slice_preview(
+                active_merges,
+                preview.LIST_PREVIEW_LIMIT,
+            )
+            for root_label, duplicate_count in shown_merges:
                 plural = "entry" if duplicate_count == 1 else "entries"
                 log.info(
                     "%s: merged %d duplicate %s for workspace root '%s'",
@@ -576,8 +592,17 @@ def load_configs(
                     plural,
                     root_label,
                 )
+            if remaining_merges > 0:
+                log.info(
+                    "%s: … and %s",
+                    file,
+                    preview.more_noun(remaining_merges, "merged workspace root"),
+                )
         elif duplicate_roots:
-            duplicate_list = ", ".join(sorted(duplicate_roots.keys()))
+            duplicate_list = preview.format_inline_preview(
+                sorted(duplicate_roots.keys()),
+                limit=preview.INLINE_PREVIEW_LIMIT,
+            )
             log.warning(
                 "%s: duplicate workspace roots detected (%s); keeping last occurrences",
                 file,
@@ -587,14 +612,9 @@ def load_configs(
         if warn_legacy_options:
             legacy_entries = detect_legacy_repo_options(config_content)
             if legacy_entries:
-                preview_limit = 5
-                preview = ", ".join(
-                    f"{label!r} -> {name!r}"
-                    for label, name in legacy_entries[:preview_limit]
-                )
-                remaining = len(legacy_entries) - preview_limit
-                affected = (
-                    f"{preview} (+{remaining} more)" if remaining > 0 else preview
+                affected = preview.format_inline_preview(
+                    [f"{label!r} -> {name!r}" for label, name in legacy_entries],
+                    limit=preview.INLINE_PREVIEW_LIMIT,
                 )
                 log.warning(
                     "%s: legacy option locations are deprecated; move targets to "
@@ -625,18 +645,28 @@ def load_configs(
         if gate is not None and not gate(file, repos):
             continue
 
+        override_count = 0
         for repo in repos:
             key = pathlib.Path(repo["path"]).parent / repo["name"]
             displaced = merged.get(key)
             if displaced is not None and _entries_diverge(displaced, repo):
-                log.warning(
-                    "%s overrides %s for '%s' (url or vcs differs)",
-                    PrivatePath(file),
-                    PrivatePath(origins[key]),
-                    PrivatePath(key),
-                )
+                override_count += 1
+                if override_count <= preview.LIST_PREVIEW_LIMIT:
+                    log.warning(
+                        "%s overrides %s for '%s' (url or vcs differs)",
+                        PrivatePath(file),
+                        PrivatePath(origins[key]),
+                        PrivatePath(key),
+                    )
             merged[key] = repo
             origins[key] = file
+        suppressed_overrides = override_count - preview.LIST_PREVIEW_LIMIT
+        if suppressed_overrides > 0:
+            log.warning(
+                "%s: … and %s",
+                PrivatePath(file),
+                preview.more_noun(suppressed_overrides, "override"),
+            )
 
     return list(merged.values())
 
@@ -839,18 +869,19 @@ def ensure_config_trusted(
     True
     """
     cwd = cwd or pathlib.Path.cwd()
-    if explicit or not config_path.is_file():
+    anchor = config_path if config_path.is_absolute() else cwd / config_path
+    if explicit or not anchor.is_file():
         return True
 
     scope = scopes.classify_scope(
-        config_path,
+        anchor,
         cwd=cwd,
         home=pathlib.Path.home(),
     )
     if scope != "project":
         return True
 
-    source = scopes.ConfigSource("project", config_path, config_path.parent)
+    source = scopes.ConfigSource("project", anchor, anchor.parent)
     escaping = source_escapes(source, cwd=cwd)
     if not escaping:
         return True
@@ -884,8 +915,10 @@ def _authorize_config(
         log.debug("trusting %s without prompting", config)
         return True
 
-    if not sys.stdin.isatty():
-        listed = ", ".join(str(PrivatePath(path)) for path in escaping)
+    rollup = preview.build_adaptive_tree_rollup(escaping)
+
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
+        listed = rollup.non_tty_summary()
         msg = (
             f"{config} would check repositories out outside its directory "
             f"({listed}) and there is no terminal to confirm on. "
@@ -894,13 +927,7 @@ def _authorize_config(
         )
         raise exc.VCSPullError(msg)
 
-    print(
-        f"! {config} would check repositories out outside its directory:",
-        file=sys.stderr,
-    )
-    for path in escaping:
-        print(f"    {PrivatePath(path)}", file=sys.stderr)
-    answer = input("  Trust this config? [y/N/always] ").strip().lower()
+    answer = preview.prompt_escaping_trust(str(config), rollup)
 
     if answer == "always":
         scopes.trust_directory(state_file, source.trust_root)

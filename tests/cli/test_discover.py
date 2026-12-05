@@ -1262,3 +1262,56 @@ def test_classify_discover_action(
     """Test _classify_discover_action covers all permutations."""
     action = _classify_discover_action(existing_entry)
     assert action == expected_action
+
+
+def test_discover_caps_large_preview_and_handles_multiple_home_dotfiles(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Discover caps >10 preview/import logs and catches real MultipleConfigError."""
+    from tests.helpers import write_config
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    scan_dir = tmp_path / "many"
+    scan_dir.mkdir()
+    for idx in range(13):
+        init_git_repo(
+            scan_dir / f"repo-{idx:02d}",
+            f"git+https://example.com/repo-{idx:02d}.git",
+        )
+
+    # Real MultipleConfigError when both ~/.vcspull.yaml and ~/.vcspull.json exist
+    write_config(tmp_path / ".vcspull.yaml", "{}\n")
+    write_config(tmp_path / ".vcspull.json", "{}\n")
+    discover_repos(
+        scan_dir_str=str(scan_dir),
+        config_file_path_str=None,
+        recursive=False,
+        workspace_root_override=None,
+        yes=True,
+        dry_run=False,
+    )
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Multiple home_config files found" in messages
+    (tmp_path / ".vcspull.yaml").unlink()
+    caplog.clear()
+
+    # Now only ~/.vcspull.json exists: discover writes all 13 and caps logs at 10
+    discover_repos(
+        scan_dir_str=str(scan_dir),
+        config_file_path_str=None,
+        recursive=False,
+        workspace_root_override=None,
+        yes=True,
+        dry_run=False,
+    )
+    plain = re.sub(
+        r"\x1b\[[0-9;]*m",
+        "",
+        "\n".join(record.getMessage() for record in caplog.records),
+    )
+    assert plain.count("and 3 more repositories") == 2
