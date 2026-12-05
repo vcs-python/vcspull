@@ -32,11 +32,22 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.71.x (unreleased)
+## vcspull v1.72.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## vcspull v1.71.0 (2026-12-05)
+
+vcspull v1.71.0 adds optional repository aliases ({ref}`config-aliases`) so
+same-named checkouts such as `docs` or `assets` across workspace roots can be
+selected individually by `alias:` across {ref}`cli-sync`, {ref}`cli-list`,
+{ref}`cli-status`, {ref}`cli-search`, and {ref}`cli-worktree` without renaming
+their directories on disk. {ref}`cli-add` `--alias` creates aliased entries or
+attaches an alias in place to an existing entry, {ref}`cli-config` (`vcspull
+config ls`) and {ref}`cli-fmt` audit shared and redundant aliases, and writers
+refuse shared handles across user and system scopes.
 
 ### What's new
 
