@@ -9,12 +9,12 @@ import io
 import logging
 import os
 import pathlib
-import re
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import types
 import typing as t
@@ -66,6 +66,19 @@ class _TtyStringIO(io.StringIO):
     def isatty(self) -> bool:
         """Report terminal attachment for TTY color and progress paths."""
         return True
+
+
+@pytest.fixture
+def short_home(tmp_path: pathlib.Path) -> t.Iterator[pathlib.Path]:
+    """Provide a short home path so scrubbed paths stay on one captured row."""
+    short_root = pathlib.Path(os.sep, "tmp")
+    if short_root.is_dir() and os.access(short_root, os.W_OK):
+        with tempfile.TemporaryDirectory(prefix="v", dir=short_root) as raw_dir:
+            yield pathlib.Path(raw_dir).resolve()
+            return
+    home = tmp_path / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    yield home
 
 
 @pytest.fixture(autouse=True)
@@ -1326,6 +1339,7 @@ def _write_git_shim_executable(bin_dir: pathlib.Path, script_body: str) -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
 def test_cli_sync_parallel_mixed_pty_vt_snapshots(
     tmp_path: pathlib.Path,
+    short_home: pathlib.Path,
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
@@ -1335,7 +1349,7 @@ def test_cli_sync_parallel_mixed_pty_vt_snapshots(
     real_git = shutil.which("git")
     assert real_git is not None
 
-    fake_home = tmp_path / "home"
+    fake_home = short_home
     ws_dir = fake_home / "code"
     ws_dir.mkdir(parents=True)
     bin_dir = tmp_path / "bin"
@@ -1402,7 +1416,7 @@ def test_cli_sync_parallel_mixed_pty_vt_snapshots(
     ]
     env = _pty_cli_env(fake_home, prepend_bin=bin_dir)
     scrubbers = [
-        (re.escape(str(fake_home)), "~"),
+        (fake_home, "~"),
         *_SYNC_SCRUBBERS,
     ]
 
@@ -1455,6 +1469,7 @@ def test_cli_sync_parallel_mixed_pty_vt_snapshots(
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
 def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
     tmp_path: pathlib.Path,
+    short_home: pathlib.Path,
     vt_factory: TerminalFactory,
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
@@ -1465,7 +1480,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
     real_git = shutil.which("git")
     assert real_git is not None
 
-    fake_home = tmp_path / "home"
+    fake_home = short_home
     ws_dir = fake_home / "code"
     ws_dir.mkdir(parents=True)
     bin_dir = tmp_path / "bin"
@@ -1527,7 +1542,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
     ]
     env = _pty_cli_env(fake_home, prepend_bin=bin_dir)
     scrubbers = [
-        (re.escape(str(fake_home)), "~"),
+        (fake_home, "~"),
         (r"after \d+\.\ds", "after 1.0s"),
         (r"\(\d+\.\ds elapsed\)", "(1.0s elapsed)"),
         *_SYNC_SCRUBBERS,
@@ -1583,6 +1598,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
 
 def test_cli_sync_branch_guidance_and_unmatched_vt_snapshot(
     tmp_path: pathlib.Path,
+    short_home: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     vt_factory: TerminalFactory,
     vt_snapshot: SnapshotAssertion,
@@ -1593,7 +1609,7 @@ def test_cli_sync_branch_guidance_and_unmatched_vt_snapshot(
     real_git = shutil.which("git")
     assert real_git is not None
 
-    fake_home = tmp_path / "home"
+    fake_home = short_home
     ws_dir = fake_home / "code"
     ws_dir.mkdir(parents=True)
     log_file = fake_home / ".vcspull" / "logs" / "branch.log"
@@ -1654,7 +1670,7 @@ def test_cli_sync_branch_guidance_and_unmatched_vt_snapshot(
     term.feed(b"\x1b[20h" + raw)
     assert vt_screen(
         term,
-        scrubbers=[(re.escape(str(fake_home)), "~"), *_SYNC_SCRUBBERS],
+        scrubbers=[(fake_home, "~"), *_SYNC_SCRUBBERS],
     ) == vt_snapshot(name="sync_branch_error_and_unmatched")
     assert log_file.is_file()
 
@@ -1897,13 +1913,14 @@ def test_cli_sync_include_worktrees_vt_snapshot(
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
 def test_cli_sync_exit_on_error_pty_vt_snapshot(
     tmp_path: pathlib.Path,
+    short_home: pathlib.Path,
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
     """``vcspull sync --exit-on-error`` aborts after first failure without next repo."""
     from libvt.testing import vt_screen
 
-    fake_home = tmp_path / "home"
+    fake_home = short_home
     ws_dir = fake_home / "code"
     ws_dir.mkdir(parents=True)
     bin_dir = tmp_path / "bin"
@@ -1955,7 +1972,7 @@ def test_cli_sync_exit_on_error_pty_vt_snapshot(
     ]
     env = _pty_cli_env(fake_home, prepend_bin=bin_dir)
     scrubbers = [
-        (re.escape(str(fake_home)), "~"),
+        (fake_home, "~"),
         *_SYNC_SCRUBBERS,
     ]
 
@@ -1981,6 +1998,7 @@ def test_cli_sync_exit_on_error_pty_vt_snapshot(
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
 def test_cli_sync_sigint_pty_vt_snapshots(
     tmp_path: pathlib.Path,
+    short_home: pathlib.Path,
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
@@ -1990,7 +2008,7 @@ def test_cli_sync_sigint_pty_vt_snapshots(
     real_git = shutil.which("git")
     assert real_git is not None
 
-    fake_home = tmp_path / "home"
+    fake_home = short_home
     ws_dir = fake_home / "code"
     ws_dir.mkdir(parents=True)
     bin_dir = tmp_path / "bin"
@@ -2054,7 +2072,7 @@ def test_cli_sync_sigint_pty_vt_snapshots(
     ]
     env = _pty_cli_env(fake_home, prepend_bin=bin_dir)
     scrubbers = [
-        (re.escape(str(fake_home)), "~"),
+        (fake_home, "~"),
         *_SYNC_SCRUBBERS,
     ]
 
