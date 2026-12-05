@@ -364,7 +364,8 @@ CONFIG_DESCRIPTION = build_description(
 
     'vcspull config ls' prints every configuration file vcspull would load
     from the current directory, weakest first, with its scope, its repository
-    count, and whether a nearer file overrode any of its entries.
+    count, and whether a nearer file overrode any of its entries. It then lists
+    every shared, kept, ignored, lost, or dropped alias.
     """,
     (
         (

@@ -261,3 +261,81 @@ def test_discover_yes_does_not_grant_trust(
 
     with pytest.raises(SystemExit):
         cli(["discover", str(scoped_cli / "vendor"), "--yes"])
+
+
+def test_config_ls_audits_shared_kept_ignored_lost_and_dropped_aliases(
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``vcspull config ls`` audits every alias state without needing a term."""
+    home = pathlib.Path.home()
+    config_dir = home / ".config" / "vcspull"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    write_config(
+        config_dir / "base.yaml",
+        textwrap.dedent(
+            """\
+            ~/work/proj/vendor/:
+              lost_repo:
+                repo: git+https://example.com/lost.git
+                alias: old-handle
+              kept_repo:
+                repo: git+https://example.com/kept.git
+                alias: kept-handle
+              ignored_repo:
+                repo: git+https://example.com/ignored.git
+                alias: user-handle
+            """
+        ),
+    )
+    write_config(
+        home / ".vcspull.yaml",
+        textwrap.dedent(
+            """\
+            ~/work/proj/vendor/:
+              lost_repo:
+                repo: git+https://example.com/lost-v2.git
+              shared_a:
+                repo: git+https://example.com/a.git
+                alias: common-handle
+              shared_b:
+                repo: git+https://example.com/b.git
+                alias: common-handle
+              dup_repo:
+                repo: git+https://example.com/dup1.git
+            ~/work/proj/vendor/:
+              dup_repo:
+                repo: git+https://example.com/dup2.git
+                alias: dropped-handle
+            """
+        ),
+    )
+    write_config(
+        scoped_cli / ".vcspull.yaml",
+        textwrap.dedent(
+            """\
+            ./vendor/:
+              kept_repo:
+                repo: git+https://example.com/kept-proj.git
+              ignored_repo:
+                repo: git+https://example.com/ignored-proj.git
+                alias: project-handle
+            """
+        ),
+    )
+
+    cli(["config", "ls"])
+    out = capsys.readouterr().out
+    assert "shared handles (a term selects every entry listed):" in out
+    assert "  handle 'common-handle'" in out
+    assert "aliases kept because a project file redefines the entry:" in out
+    assert "  alias 'kept-handle' kept" in out
+    assert "project aliases ignored because the entry keeps another alias:" in out
+    assert "  alias 'project-handle' ignored, alias 'user-handle' kept" in out
+    assert "aliases lost because a nearer file replaced the entry:" in out
+    assert "  alias 'old-handle' lost" in out
+    assert (
+        "aliases dropped because a repeated workspace section defines the entry again"
+        in out
+    )
+    assert "alias 'dropped-handle' dropped from 'dup_repo'" in out
