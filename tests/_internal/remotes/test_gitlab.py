@@ -50,9 +50,14 @@ shareable; content does not matter.
 
 from __future__ import annotations
 
+import email.message
+import io
 import json
+import logging
 import pathlib
+import sys
 import typing as t
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -1421,3 +1426,1106 @@ def test_gitlab_cli_skip_groups_excludes_from_config(
 
     assert "top-repo" in all_repo_names
     assert "bots-repo" not in all_repo_names
+
+
+# ---------------------------------------------------------------------------
+# Archived groups & subgroups (active=true + self-hosted < 18.8 fallback)
+# ---------------------------------------------------------------------------
+
+
+def _make_ns_project(
+    name: str,
+    full_path: str,
+    *,
+    host: str = "gitlab.com",
+    archived: bool | None = False,
+    marked_for_deletion_on: str | None = None,
+    fork: bool = False,
+) -> dict[str, object]:
+    """Build a realistic GitLab project payload matching REST v4 group/search JSON."""
+    path_segment = full_path.rsplit("/", 1)[-1]
+    parent_id: int | None = 100 if "/" in full_path else None
+    payload: dict[str, object] = {
+        "id": abs(hash((full_path, name))) % 1_000_000,
+        "path": name,
+        "name": name,
+        "path_with_namespace": f"{full_path}/{name}",
+        "http_url_to_repo": f"https://{host}/{full_path}/{name}.git",
+        "ssh_url_to_repo": f"git@{host}:{full_path}/{name}.git",
+        "web_url": f"https://{host}/{full_path}/{name}",
+        "description": None,
+        "topics": [],
+        "star_count": 0,
+        "archived": archived,
+        "marked_for_deletion_on": marked_for_deletion_on,
+        "default_branch": "main",
+        "namespace": {
+            "id": abs(hash(full_path)) % 100_000,
+            "name": path_segment,
+            "path": path_segment,
+            "kind": "group",
+            "full_path": full_path,
+            "parent_id": parent_id,
+            "avatar_url": None,
+            "web_url": f"https://{host}/groups/{full_path}",
+        },
+    }
+    if fork:
+        payload["forked_from_project"] = {"id": 999}
+    return payload
+
+
+def _make_group_payload(
+    full_path: str,
+    *,
+    group_id: int = 10,
+    archived: bool = False,
+    marked_for_deletion_on: str | None = None,
+) -> dict[str, object]:
+    """Build a realistic GitLab group / descendant_groups item payload."""
+    path_segment = full_path.rsplit("/", 1)[-1]
+    return {
+        "id": group_id,
+        "name": path_segment,
+        "path": path_segment,
+        "full_path": full_path,
+        "parent_id": 1 if "/" in full_path else None,
+        "archived": archived,
+        "marked_for_deletion_on": marked_for_deletion_on,
+    }
+
+
+def _http_error(url: str, code: int, body: dict[str, object]) -> urllib.error.HTTPError:
+    """Construct a urllib HTTPError with JSON body."""
+    return urllib.error.HTTPError(
+        url=url,
+        code=code,
+        msg=f"HTTP {code}",
+        hdrs=email.message.Message(),
+        fp=io.BytesIO(json.dumps(body).encode("utf-8")),
+    )
+
+
+class GitLabActiveParamFixture(t.NamedTuple):
+    """Fixture for active/archived query parameter combinations across modes.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    mode : ImportMode
+        GitLab import mode.
+    include_archived : bool
+        Whether ``--archived`` is enabled.
+    expected_archived : list[str] | None
+        Expected ``archived`` query parameter values, or ``None`` if omitted.
+    expected_active : list[str] | None
+        Expected ``active`` query parameter values, or ``None`` if omitted.
+    """
+
+    test_id: str
+    mode: ImportMode
+    include_archived: bool
+    expected_archived: list[str] | None
+    expected_active: list[str] | None
+
+
+GITLAB_ACTIVE_PARAM_FIXTURES: list[GitLabActiveParamFixture] = [
+    GitLabActiveParamFixture(
+        test_id="org-excludes-archived-sends-active-true",
+        mode=ImportMode.ORG,
+        include_archived=False,
+        expected_archived=["false"],
+        expected_active=["true"],
+    ),
+    GitLabActiveParamFixture(
+        test_id="org-includes-archived-omits-both",
+        mode=ImportMode.ORG,
+        include_archived=True,
+        expected_archived=None,
+        expected_active=None,
+    ),
+    GitLabActiveParamFixture(
+        test_id="search-excludes-archived-sends-active-true",
+        mode=ImportMode.SEARCH,
+        include_archived=False,
+        expected_archived=["false"],
+        expected_active=["true"],
+    ),
+    GitLabActiveParamFixture(
+        test_id="search-includes-archived-omits-both",
+        mode=ImportMode.SEARCH,
+        include_archived=True,
+        expected_archived=None,
+        expected_active=None,
+    ),
+    GitLabActiveParamFixture(
+        test_id="user-excludes-archived-omits-active",
+        mode=ImportMode.USER,
+        include_archived=False,
+        expected_archived=["false"],
+        expected_active=None,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(GitLabActiveParamFixture._fields),
+    GITLAB_ACTIVE_PARAM_FIXTURES,
+    ids=[f.test_id for f in GITLAB_ACTIVE_PARAM_FIXTURES],
+)
+def test_gitlab_active_and_archived_query_params(
+    test_id: str,
+    mode: ImportMode,
+    include_archived: bool,
+    expected_archived: list[str] | None,
+    expected_active: list[str] | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify active=true and archived=false query params across modes."""
+    captured_urls: list[str] = []
+    response_json = [_make_ns_project("proj", "target")]
+
+    def urlopen_capture(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: capture request URL query string without network calls
+        captured_urls.append(request.full_url)
+        return MockHTTPResponse(json.dumps(response_json).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_capture)
+
+    importer = GitLabImporter(token="glpat-test")
+    options = ImportOptions(
+        mode=mode,
+        target="target",
+        include_archived=include_archived,
+    )
+    list(importer.fetch_repos(options))
+
+    assert len(captured_urls) == 1
+    qs = urllib.parse.parse_qs(urllib.parse.urlsplit(captured_urls[0]).query)
+    assert qs.get("archived") == expected_archived
+    assert qs.get("active") == expected_active
+
+
+def test_gitlab_search_archived_null_and_deletion_scheduled_coerced(
+    mock_urlopen: t.Callable[..., None],
+) -> None:
+    """GitLab /search ``archived: null`` -> False and deletion-scheduled -> excluded."""
+    search_payload = [
+        _make_ns_project("null-archived", "mygroup/sub", archived=None),
+        _make_ns_project("true-archived", "mygroup/sub", archived=True),
+        _make_ns_project(
+            "pending-delete",
+            "mygroup/sub",
+            archived=False,
+            marked_for_deletion_on="2026-12-20",
+        ),
+    ]
+    mock_urlopen([(json.dumps(search_payload).encode("utf-8"), {}, 200)])
+
+    importer = GitLabImporter(token="glpat-test")
+    repos = list(
+        importer.fetch_repos(
+            ImportOptions(
+                mode=ImportMode.SEARCH,
+                target="archived",
+                include_archived=False,
+            )
+        )
+    )
+    assert [r.name for r in repos] == ["null-archived"]
+    assert repos[0].is_archived is False
+    assert repos[0].to_dict()["is_archived"] is False
+
+
+class GitLabComFastPathFixture(t.NamedTuple):
+    """Fixture for gitlab.com hostname normalization and target slash stripping.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    base_url : str | None
+        Configured GitLab base URL.
+    raw_target : str
+        Target group argument passed to ``ImportOptions``.
+    expected_path : str
+        Expected single REST endpoint path.
+    """
+
+    test_id: str
+    base_url: str | None
+    raw_target: str
+    expected_path: str
+
+
+GITLAB_COM_FAST_PATH_FIXTURES: list[GitLabComFastPathFixture] = [
+    GitLabComFastPathFixture(
+        test_id="default-gitlab-com",
+        base_url="https://gitlab.com",
+        raw_target="mygroup",
+        expected_path="/api/v4/groups/mygroup/projects",
+    ),
+    GitLabComFastPathFixture(
+        test_id="uppercase-gitlab-com-and-trailing-slash-target",
+        base_url="https://GITLAB.COM/",
+        raw_target="MyGroup/Sub/",
+        expected_path="/api/v4/groups/MyGroup%2FSub/projects",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(GitLabComFastPathFixture._fields),
+    GITLAB_COM_FAST_PATH_FIXTURES,
+    ids=[f.test_id for f in GITLAB_COM_FAST_PATH_FIXTURES],
+)
+def test_gitlab_com_fast_path_single_request_with_subgroups(
+    test_id: str,
+    base_url: str | None,
+    raw_target: str,
+    expected_path: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """gitlab.com skips /version, /groups/{target}, and /descendant_groups."""
+    captured_paths: list[str] = []
+    clean_ns = raw_target.strip("/")
+    projects = [
+        _make_ns_project("top-repo", clean_ns),
+        _make_ns_project("sub-repo", f"{clean_ns}/active-sub"),
+    ]
+
+    def urlopen_capture(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: record requested API paths to verify 1-request fast path
+        captured_paths.append(urllib.parse.urlsplit(request.full_url).path)
+        return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_capture)
+
+    importer = GitLabImporter(token="glpat-test", base_url=base_url)
+    repos = list(
+        importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target=raw_target))
+    )
+
+    assert [r.name for r in repos] == ["top-repo", "sub-repo"]
+    assert captured_paths == [expected_path]
+
+
+class SelfHostedModernVersionFixture(t.NamedTuple):
+    """Fixture for self-hosted GitLab >= 18.8 /version fast path.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    version_str : str
+        Version string returned by ``GET /api/v4/version``.
+    """
+
+    test_id: str
+    version_str: str
+
+
+SELF_HOSTED_MODERN_VERSION_FIXTURES: list[SelfHostedModernVersionFixture] = [
+    SelfHostedModernVersionFixture(test_id="18.8.0-ce", version_str="18.8.0"),
+    SelfHostedModernVersionFixture(test_id="18.8.0-ee", version_str="18.8.0-ee"),
+    SelfHostedModernVersionFixture(test_id="19.7.0-pre", version_str="19.7.0-pre"),
+]
+
+
+@pytest.mark.parametrize(
+    list(SelfHostedModernVersionFixture._fields),
+    SELF_HOSTED_MODERN_VERSION_FIXTURES,
+    ids=[f.test_id for f in SELF_HOSTED_MODERN_VERSION_FIXTURES],
+)
+def test_gitlab_self_hosted_modern_version_fast_path_and_caching(
+    test_id: str,
+    version_str: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Self-hosted GitLab >= 18.8 probes /version once and skips group fallbacks."""
+    host = "gitlab.archlinux.org"
+    captured_paths: list[str] = []
+    projects = [
+        _make_ns_project("pacman", "archlinux", host=host),
+        _make_ns_project("pkg", "archlinux/packaging", host=host),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: route self-hosted /projects and /version requests
+        path = urllib.parse.urlsplit(request.full_url).path
+        captured_paths.append(path)
+        if path == "/api/v4/groups/archlinux/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        if path == "/api/v4/version":
+            return MockHTTPResponse(
+                json.dumps({"version": version_str, "revision": "deadbeef"}).encode(
+                    "utf-8"
+                )
+            )
+        pytest.fail(f"Unexpected HTTP request on modern GitLab: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-arch", base_url=f"https://{host}")
+    first_repos = list(
+        importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target="archlinux"))
+    )
+    second_repos = list(
+        importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target="archlinux"))
+    )
+
+    assert [r.name for r in first_repos] == ["pacman", "pkg"]
+    assert [r.name for r in second_repos] == ["pacman", "pkg"]
+    assert captured_paths == [
+        "/api/v4/groups/archlinux/projects",
+        "/api/v4/version",
+        "/api/v4/groups/archlinux/projects",
+    ]
+
+
+def test_gitlab_self_hosted_skips_version_probe_when_no_candidate_repos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Self-hosted importer makes 0 extra calls when filter_repo leaves 0 candidates."""
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    projects = [_make_ns_project("fork-only", "mygroup/sub", host=host, fork=True)]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: fail if /version or group endpoints are called
+        path = urllib.parse.urlsplit(request.full_url).path
+        captured_paths.append(path)
+        if path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-self", base_url=f"https://{host}")
+    repos = list(
+        importer.fetch_repos(
+            ImportOptions(mode=ImportMode.ORG, target="mygroup", include_forks=False)
+        )
+    )
+    assert repos == []
+    assert captured_paths == ["/api/v4/groups/mygroup/projects"]
+
+
+def test_gitlab_self_hosted_include_archived_skips_all_probes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Self-hosted --archived skips /version and group fallback endpoints."""
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    projects = [
+        _make_ns_project(
+            "archived-proj", "mygroup/archived-sub", host=host, archived=True
+        )
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: ensure --archived only requests /projects
+        path = urllib.parse.urlsplit(request.full_url).path
+        captured_paths.append(path)
+        if path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request with --archived: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-self", base_url=f"https://{host}")
+    repos = list(
+        importer.fetch_repos(
+            ImportOptions(mode=ImportMode.ORG, target="mygroup", include_archived=True)
+        )
+    )
+    assert [r.name for r in repos] == ["archived-proj"]
+    assert captured_paths == ["/api/v4/groups/mygroup/projects"]
+
+
+class SelfHostedLegacyVersionFixture(t.NamedTuple):
+    """Fixture for GitLab < 18.8 group/descendant_groups fallback.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    version_str : str
+        Legacy GitLab version string.
+    limit : int
+        Configured ``--limit`` (including ``sys.maxsize`` for ``--limit 0``).
+    """
+
+    test_id: str
+    version_str: str
+    limit: int
+
+
+SELF_HOSTED_LEGACY_VERSION_FIXTURES: list[SelfHostedLegacyVersionFixture] = [
+    SelfHostedLegacyVersionFixture(
+        test_id="18.7.2-default-limit",
+        version_str="18.7.2",
+        limit=20,
+    ),
+    SelfHostedLegacyVersionFixture(
+        test_id="17.11.4-ee-unlimited-no-false-warning",
+        version_str="17.11.4-ee",
+        limit=sys.maxsize,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(SelfHostedLegacyVersionFixture._fields),
+    SELF_HOSTED_LEGACY_VERSION_FIXTURES,
+    ids=[f.test_id for f in SELF_HOSTED_LEGACY_VERSION_FIXTURES],
+)
+def test_gitlab_self_hosted_legacy_fallback_filters_archived_and_deleting_subgroups(
+    test_id: str,
+    version_str: str,
+    limit: int,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """GitLab < 18.8 excludes inactive subgroups without false truncation warnings."""
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    projects = [
+        _make_ns_project("root-repo", "mygroup", host=host),
+        _make_ns_project("active-sub-repo", "mygroup/active-sub", host=host),
+        _make_ns_project("archived-sub-repo", "mygroup/archived-sub", host=host),
+        # Nested sub-subgroup whose own archived flag is False while parent is archived
+        _make_ns_project(
+            "nested-leaf-repo", "mygroup/archived-sub/nested-leaf", host=host
+        ),
+        _make_ns_project("deleting-sub-repo", "mygroup/pending-delete", host=host),
+        # Sibling subgroup sharing string prefix without slash boundary must survive
+        _make_ns_project(
+            "similar-prefix-repo", "mygroup/archived-sub-active", host=host
+        ),
+    ]
+    descendant_groups_page_1 = [
+        _make_group_payload("mygroup/active-sub", group_id=10, archived=False),
+        _make_group_payload("mygroup/archived-sub", group_id=11, archived=True),
+        _make_group_payload(
+            "mygroup/archived-sub/nested-leaf", group_id=12, archived=False
+        ),
+    ]
+    descendant_groups_page_2 = [
+        _make_group_payload(
+            "mygroup/pending-delete",
+            group_id=13,
+            archived=False,
+            marked_for_deletion_on="2026-12-20",
+        ),
+        _make_group_payload("mygroup/archived-sub-active", group_id=14, archived=False),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: simulate GitLab < 18.8 ignoring active=true on /projects
+        parsed = urllib.parse.urlsplit(request.full_url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        captured_paths.append(parsed.path)
+        if parsed.path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(
+                json.dumps(projects).encode("utf-8"),
+                {"x-total": "6"},
+                200,
+            )
+        if parsed.path == "/api/v4/version":
+            return MockHTTPResponse(
+                json.dumps({"version": version_str}).encode("utf-8")
+            )
+        if parsed.path == "/api/v4/groups/mygroup":
+            return MockHTTPResponse(
+                json.dumps(
+                    _make_group_payload("mygroup", group_id=1, archived=False)
+                ).encode("utf-8")
+            )
+        if parsed.path == "/api/v4/groups/mygroup/descendant_groups":
+            page = qs.get("page", ["1"])[0]
+            if page == "1":
+                return MockHTTPResponse(
+                    json.dumps(descendant_groups_page_1).encode("utf-8"),
+                    {"x-next-page": "2"},
+                    200,
+                )
+            return MockHTTPResponse(
+                json.dumps(descendant_groups_page_2).encode("utf-8"),
+                {"x-next-page": ""},
+                200,
+            )
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-legacy", base_url=f"https://{host}")
+    with caplog.at_level(logging.WARNING, logger="vcspull._internal.remotes.gitlab"):
+        repos = list(
+            importer.fetch_repos(
+                ImportOptions(mode=ImportMode.ORG, target="mygroup", limit=limit)
+            )
+        )
+
+    assert [r.name for r in repos] == [
+        "root-repo",
+        "active-sub-repo",
+        "similar-prefix-repo",
+    ]
+    assert captured_paths == [
+        "/api/v4/groups/mygroup/projects",
+        "/api/v4/version",
+        "/api/v4/groups/mygroup",
+        "/api/v4/groups/mygroup/descendant_groups",
+        "/api/v4/groups/mygroup/descendant_groups",
+    ]
+    # All pages were consumed without hitting --limit; no bogus "--limit 0" warning
+    assert [r.getMessage() for r in caplog.records] == []
+
+
+def test_gitlab_self_hosted_legacy_limit_advances_to_page_two_and_reuses_caches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When page 1 filters archived subgroups below --limit, page 2 reuses caches."""
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    # Page 1 has 100 repos (99 in archived-sub + 1 active); --limit 2 needs page 2
+    page_1_projects = [
+        _make_ns_project(f"arch-{idx}", "mygroup/archived-sub", host=host)
+        for idx in range(99)
+    ] + [_make_ns_project("active-1", "mygroup/active-sub", host=host)]
+    page_2_projects = [
+        _make_ns_project("active-2", "mygroup/active-sub", host=host),
+        _make_ns_project("active-3", "mygroup/active-sub", host=host),
+    ]
+    descendants = [
+        _make_group_payload("mygroup/archived-sub", group_id=10, archived=True),
+        _make_group_payload("mygroup/active-sub", group_id=11, archived=False),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: 2-page project listing on < 18.8 with 99 archived on page 1
+        parsed = urllib.parse.urlsplit(request.full_url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        captured_paths.append(parsed.path)
+        if parsed.path == "/api/v4/groups/mygroup/projects":
+            page = qs.get("page", ["1"])[0]
+            if page == "1":
+                return MockHTTPResponse(
+                    json.dumps(page_1_projects).encode("utf-8"),
+                    {"x-total": "102", "x-next-page": "2"},
+                    200,
+                )
+            return MockHTTPResponse(
+                json.dumps(page_2_projects).encode("utf-8"),
+                {"x-total": "102", "x-next-page": ""},
+                200,
+            )
+        if parsed.path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "18.6.1"}).encode("utf-8"))
+        if parsed.path == "/api/v4/groups/mygroup":
+            return MockHTTPResponse(
+                json.dumps(_make_group_payload("mygroup", group_id=1)).encode("utf-8")
+            )
+        if parsed.path == "/api/v4/groups/mygroup/descendant_groups":
+            return MockHTTPResponse(json.dumps(descendants).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-legacy", base_url=f"https://{host}")
+    repos = list(
+        importer.fetch_repos(
+            ImportOptions(mode=ImportMode.ORG, target="mygroup", limit=2)
+        )
+    )
+
+    assert [r.name for r in repos] == ["active-1", "active-2"]
+    assert captured_paths == [
+        "/api/v4/groups/mygroup/projects",
+        "/api/v4/version",
+        "/api/v4/groups/mygroup",
+        "/api/v4/groups/mygroup/descendant_groups",
+        "/api/v4/groups/mygroup/projects",
+    ]
+
+
+def test_gitlab_self_hosted_legacy_descendant_groups_over_100_and_stuck_next_page_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """descendant_groups paginates >100 subgroups and guards stuck x-next-page."""
+    host = "gitlab.example.org"
+    descendant_pages_requested: list[str] = []
+    projects = [
+        _make_ns_project("keep-repo", "mygroup/sub-050", host=host),
+        _make_ns_project("drop-repo-p2", "mygroup/sub-105", host=host),
+    ]
+    page_1_groups = [
+        _make_group_payload(f"mygroup/sub-{idx:03d}", group_id=idx, archived=False)
+        for idx in range(100)
+    ]
+    page_2_groups = [
+        _make_group_payload("mygroup/sub-105", group_id=105, archived=True),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: 100 active subgroups on page 1 + archived subgroup on page 2
+        # with a buggy stuck x-next-page="2" header to prove loop termination
+        parsed = urllib.parse.urlsplit(request.full_url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        if parsed.path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "18.7.0"}).encode("utf-8"))
+        if parsed.path == "/api/v4/groups/mygroup":
+            return MockHTTPResponse(
+                json.dumps(_make_group_payload("mygroup", group_id=1)).encode("utf-8")
+            )
+        if parsed.path == "/api/v4/groups/mygroup/descendant_groups":
+            page = qs.get("page", ["1"])[0]
+            descendant_pages_requested.append(page)
+            if page == "1":
+                # Omit x-next-page on page 1 so len(data) == 100 triggers page 2
+                return MockHTTPResponse(json.dumps(page_1_groups).encode("utf-8"))
+            # Return stuck x-next-page="2" on page 2; next_page <= page must break
+            return MockHTTPResponse(
+                json.dumps(page_2_groups).encode("utf-8"),
+                {"x-next-page": "2"},
+                200,
+            )
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-legacy", base_url=f"https://{host}")
+    repos = list(
+        importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target="mygroup"))
+    )
+
+    assert [r.name for r in repos] == ["keep-repo"]
+    assert descendant_pages_requested == ["1", "2"]
+
+
+def test_gitlab_self_hosted_legacy_skips_descendant_groups_without_subgroup_repos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GitLab < 18.8 skips /descendant_groups when all candidate repos are top-level."""
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    projects = [_make_ns_project("root-only", "mygroup", host=host)]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: verify /descendant_groups is never called for root-only group
+        path = urllib.parse.urlsplit(request.full_url).path
+        captured_paths.append(path)
+        if path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        if path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "18.7.2"}).encode("utf-8"))
+        if path == "/api/v4/groups/mygroup":
+            return MockHTTPResponse(
+                json.dumps(_make_group_payload("mygroup", group_id=1)).encode("utf-8")
+            )
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-legacy", base_url=f"https://{host}")
+    repos = list(
+        importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target="mygroup"))
+    )
+
+    assert [r.name for r in repos] == ["root-only"]
+    assert captured_paths == [
+        "/api/v4/groups/mygroup/projects",
+        "/api/v4/version",
+        "/api/v4/groups/mygroup",
+    ]
+
+
+class DirectInactiveTargetFixture(t.NamedTuple):
+    """Fixture for directly targeting an inactive group or child of inactive ancestor.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    target : str
+        Group target passed to ``ImportOptions``.
+    group_responses : dict[str, dict[str, object] | int]
+        Mapping of group API path to JSON payload or HTTP status error code.
+    expected_paths : list[str]
+        Exact sequence of HTTP paths expected before early return.
+    """
+
+    test_id: str
+    target: str
+    group_responses: dict[str, dict[str, object] | int]
+    expected_paths: list[str]
+
+
+DIRECT_INACTIVE_TARGET_FIXTURES: list[DirectInactiveTargetFixture] = [
+    DirectInactiveTargetFixture(
+        test_id="direct-archived-subgroup-resolves-in-one-group-call",
+        target="mygroup/old-sub",
+        group_responses={
+            "/api/v4/groups/mygroup%2Fold-sub": _make_group_payload(
+                "mygroup/old-sub", archived=True
+            ),
+            # Ancestor returns 403 to subgroup-only member; deepest-first never hits it
+            "/api/v4/groups/mygroup": 403,
+        },
+        expected_paths=[
+            "/api/v4/groups/mygroup%2Fold-sub/projects",
+            "/api/v4/version",
+            "/api/v4/groups/mygroup%2Fold-sub",
+        ],
+    ),
+    DirectInactiveTargetFixture(
+        test_id="direct-deletion-scheduled-subgroup",
+        target="mygroup/old-sub",
+        group_responses={
+            "/api/v4/groups/mygroup%2Fold-sub": _make_group_payload(
+                "mygroup/old-sub",
+                archived=False,
+                marked_for_deletion_on="2026-12-20",
+            ),
+        },
+        expected_paths=[
+            "/api/v4/groups/mygroup%2Fold-sub/projects",
+            "/api/v4/version",
+            "/api/v4/groups/mygroup%2Fold-sub",
+        ],
+    ),
+    DirectInactiveTargetFixture(
+        test_id="unarchived-child-under-archived-ancestor-walks-upward",
+        target="archived-parent/unarchived-child",
+        group_responses={
+            "/api/v4/groups/archived-parent%2Funarchived-child": _make_group_payload(
+                "archived-parent/unarchived-child", archived=False
+            ),
+            "/api/v4/groups/archived-parent": _make_group_payload(
+                "archived-parent", archived=True
+            ),
+        },
+        expected_paths=[
+            "/api/v4/groups/archived-parent%2Funarchived-child/projects",
+            "/api/v4/version",
+            "/api/v4/groups/archived-parent%2Funarchived-child",
+            "/api/v4/groups/archived-parent",
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(DirectInactiveTargetFixture._fields),
+    DIRECT_INACTIVE_TARGET_FIXTURES,
+    ids=[f.test_id for f in DIRECT_INACTIVE_TARGET_FIXTURES],
+)
+def test_gitlab_self_hosted_legacy_direct_inactive_target_yields_zero_repos(
+    test_id: str,
+    target: str,
+    group_responses: dict[str, dict[str, object] | int],
+    expected_paths: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Directly targeting an inactive group or ancestor on < 18.8 yields 0 repos."""
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    encoded_target = urllib.parse.quote(target, safe="")
+    projects = [
+        _make_ns_project("sub-repo-1", target, host=host),
+        _make_ns_project("sub-repo-2", target, host=host),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: return x-total=10 & x-next-page=2 to verify immediate return
+        # with zero false truncation warnings
+        path = urllib.parse.urlsplit(request.full_url).path
+        captured_paths.append(path)
+        if path == f"/api/v4/groups/{encoded_target}/projects":
+            return MockHTTPResponse(
+                json.dumps(projects).encode("utf-8"),
+                {"x-total": "10", "x-next-page": "2"},
+                200,
+            )
+        if path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "17.11.0"}).encode("utf-8"))
+        if path in group_responses:
+            outcome = group_responses[path]
+            if isinstance(outcome, int):
+                raise _http_error(request.full_url, outcome, {"message": "Forbidden"})
+            return MockHTTPResponse(json.dumps(outcome).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-legacy", base_url=f"https://{host}")
+    with caplog.at_level(logging.WARNING, logger="vcspull._internal.remotes.gitlab"):
+        repos = list(
+            importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target=target))
+        )
+
+    assert repos == []
+    assert captured_paths == expected_paths
+    assert [r.getMessage() for r in caplog.records] == []
+
+
+class SelfHostedVersionFallbackFixture(t.NamedTuple):
+    """Fixture for unauthenticated or failing /version fallback scenarios.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    token : str | None
+        API token passed to ``GitLabImporter``.
+    version_outcome : str
+        ``"skip"`` (unauthenticated), ``"401"``, or ``"non-dict"``.
+    expect_version_call : bool
+        Whether ``GET /version`` is expected to be attempted.
+    """
+
+    test_id: str
+    token: str | None
+    version_outcome: str
+    expect_version_call: bool
+
+
+SELF_HOSTED_VERSION_FALLBACK_FIXTURES: list[SelfHostedVersionFallbackFixture] = [
+    SelfHostedVersionFallbackFixture(
+        test_id="unauthenticated-skips-version-endpoint",
+        token=None,
+        version_outcome="skip",
+        expect_version_call=False,
+    ),
+    SelfHostedVersionFallbackFixture(
+        test_id="authenticated-401-on-version-falls-back",
+        token="glpat-limited",
+        version_outcome="401",
+        expect_version_call=True,
+    ),
+    SelfHostedVersionFallbackFixture(
+        test_id="authenticated-non-dict-version-falls-back",
+        token="glpat-weird",
+        version_outcome="non-dict",
+        expect_version_call=True,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(SelfHostedVersionFallbackFixture._fields),
+    SELF_HOSTED_VERSION_FALLBACK_FIXTURES,
+    ids=[f.test_id for f in SELF_HOSTED_VERSION_FALLBACK_FIXTURES],
+)
+def test_gitlab_self_hosted_unauthenticated_and_error_version_fallback(
+    test_id: str,
+    token: str | None,
+    version_outcome: str,
+    expect_version_call: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unauthenticated or failed /version probes fall back to group inspection."""
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GL_TOKEN", raising=False)
+
+    host = "gitlab.example.org"
+    captured_paths: list[str] = []
+    projects = [
+        _make_ns_project("keep-repo", "mygroup/active", host=host),
+        _make_ns_project("drop-repo", "mygroup/archived", host=host),
+    ]
+    descendants = [
+        _make_group_payload("mygroup/active", group_id=10, archived=False),
+        _make_group_payload("mygroup/archived", group_id=11, archived=True),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: exercise unauthenticated and erroring /version paths
+        path = urllib.parse.urlsplit(request.full_url).path
+        captured_paths.append(path)
+        if path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        if path == "/api/v4/version":
+            if version_outcome == "401":
+                raise _http_error(
+                    request.full_url, 401, {"message": "401 Unauthorized"}
+                )
+            if version_outcome == "non-dict":
+                return MockHTTPResponse(b'["unexpected"]')
+            pytest.fail("Unauthenticated importer must not call /version")
+        if path == "/api/v4/groups/mygroup":
+            return MockHTTPResponse(
+                json.dumps(_make_group_payload("mygroup", group_id=1)).encode("utf-8")
+            )
+        if path == "/api/v4/groups/mygroup/descendant_groups":
+            return MockHTTPResponse(json.dumps(descendants).encode("utf-8"))
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token=token, base_url=f"https://{host}")
+    repos = list(
+        importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target="mygroup"))
+    )
+
+    assert [r.name for r in repos] == ["keep-repo"]
+    assert ("/api/v4/version" in captured_paths) is expect_version_call
+
+
+class FallbackDegradationFixture(t.NamedTuple):
+    """Fixture for graceful degradation when group or descendant endpoints fail.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    group_outcome : str
+        ``"ok"``, ``"403"``, ``"404"``, or ``"non-dict"``.
+    descendants_outcome : str
+        ``"403"``, ``"non-list"``, or ``"page2-500"``.
+    expected_repos : list[str]
+        Repositories expected to survive graceful fallback.
+    expect_debug_log : bool
+        Whether a ``DEBUG`` breadcrumb is logged under the GitLab importer logger.
+    """
+
+    test_id: str
+    group_outcome: str
+    descendants_outcome: str
+    expected_repos: list[str]
+    expect_debug_log: bool
+
+
+FALLBACK_DEGRADATION_FIXTURES: list[FallbackDegradationFixture] = [
+    FallbackDegradationFixture(
+        test_id="group-403-and-descendants-403",
+        group_outcome="403",
+        descendants_outcome="403",
+        expected_repos=["keep-sub-repo", "arch-p1-repo"],
+        expect_debug_log=True,
+    ),
+    FallbackDegradationFixture(
+        test_id="group-404-and-descendants-non-list",
+        group_outcome="404",
+        descendants_outcome="non-list",
+        expected_repos=["keep-sub-repo", "arch-p1-repo"],
+        expect_debug_log=True,
+    ),
+    FallbackDegradationFixture(
+        test_id="group-non-dict-and-descendants-page2-500-keeps-page1-prefixes",
+        group_outcome="non-dict",
+        descendants_outcome="page2-500",
+        expected_repos=["keep-sub-repo"],
+        expect_debug_log=True,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(FallbackDegradationFixture._fields),
+    FALLBACK_DEGRADATION_FIXTURES,
+    ids=[f.test_id for f in FALLBACK_DEGRADATION_FIXTURES],
+)
+def test_gitlab_self_hosted_group_and_descendant_errors_degrade_gracefully(
+    test_id: str,
+    group_outcome: str,
+    descendants_outcome: str,
+    expected_repos: list[str],
+    expect_debug_log: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Errors or malformed payloads on fallback endpoints degrade without aborting."""
+    host = "gitlab.example.org"
+    projects = [
+        _make_ns_project("keep-sub-repo", "mygroup/active-sub", host=host),
+        _make_ns_project("arch-p1-repo", "mygroup/archived-p1", host=host),
+    ]
+
+    def urlopen_router(
+        request: urllib.request.Request,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: inject 403/404/500 and malformed JSON on fallback endpoints
+        parsed = urllib.parse.urlsplit(request.full_url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/api/v4/groups/mygroup/projects":
+            return MockHTTPResponse(json.dumps(projects).encode("utf-8"))
+        if parsed.path == "/api/v4/version":
+            return MockHTTPResponse(json.dumps({"version": "18.7.0"}).encode("utf-8"))
+        if parsed.path == "/api/v4/groups/mygroup":
+            if group_outcome == "403":
+                raise _http_error(request.full_url, 403, {"message": "403 Forbidden"})
+            if group_outcome == "404":
+                raise _http_error(request.full_url, 404, {"message": "404 Not Found"})
+            if group_outcome == "non-dict":
+                return MockHTTPResponse(b'["not-a-dict"]')
+            return MockHTTPResponse(
+                json.dumps(_make_group_payload("mygroup", group_id=1)).encode("utf-8")
+            )
+        if parsed.path == "/api/v4/groups/mygroup/descendant_groups":
+            if descendants_outcome == "403":
+                raise _http_error(request.full_url, 403, {"message": "403 Forbidden"})
+            if descendants_outcome == "non-list":
+                return MockHTTPResponse(b'{"unexpected": true}')
+            page = qs.get("page", ["1"])[0]
+            if page == "1":
+                return MockHTTPResponse(
+                    json.dumps(
+                        [_make_group_payload("mygroup/archived-p1", archived=True)]
+                    ).encode("utf-8"),
+                    {"x-next-page": "2"},
+                    200,
+                )
+            raise _http_error(request.full_url, 500, {"message": "500 Internal Error"})
+        pytest.fail(f"Unexpected HTTP request: {request.full_url}")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+
+    importer = GitLabImporter(token="glpat-legacy", base_url=f"https://{host}")
+    with caplog.at_level(logging.DEBUG, logger="vcspull._internal.remotes.gitlab"):
+        repos = list(
+            importer.fetch_repos(ImportOptions(mode=ImportMode.ORG, target="mygroup"))
+        )
+
+    assert [r.name for r in repos] == expected_repos
+    debug_records = [r for r in caplog.records if r.levelno == logging.DEBUG]
+    assert bool(debug_records) is expect_debug_log

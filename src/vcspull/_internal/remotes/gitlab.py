@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import logging
+import re
 import typing as t
 import urllib.parse
 
@@ -12,6 +14,7 @@ from .base import (
     HTTPClient,
     ImportMode,
     ImportOptions,
+    RemoteImportError,
     RemoteRepo,
     filter_repo,
     get_token_from_env,
@@ -21,6 +24,87 @@ log = logging.getLogger(__name__)
 
 GITLAB_API_URL = "https://gitlab.com"
 DEFAULT_PER_PAGE = 100
+_GITLAB_VERSION_RE = re.compile(r"^(\d+)\.(\d+)(?:[.\-+~]|\Z)")
+
+
+def _parse_gitlab_version(version: object) -> tuple[int, int] | None:
+    """Parse ``(major, minor)`` from a GitLab ``/version`` string.
+
+    Returns ``None`` when *version* does not start with ``"<major>.<minor>"``.
+
+    Examples
+    --------
+    >>> _parse_gitlab_version("18.8.0-ee")
+    (18, 8)
+    >>> _parse_gitlab_version("19.7.0-pre")
+    (19, 7)
+    >>> _parse_gitlab_version("17.11.4")
+    (17, 11)
+    >>> _parse_gitlab_version(None) is None
+    True
+    >>> _parse_gitlab_version("invalid") is None
+    True
+    """
+    if not isinstance(version, str):
+        return None
+    match = _GITLAB_VERSION_RE.match(version.strip())
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def _is_group_payload_inactive(group: object) -> bool:
+    """Return ``True`` when a GitLab group payload is archived or pending deletion.
+
+    Examples
+    --------
+    >>> _is_group_payload_inactive({"archived": True, "marked_for_deletion_on": None})
+    True
+    >>> _is_group_payload_inactive(
+    ...     {"archived": False, "marked_for_deletion_on": "2026-12-20"}
+    ... )
+    True
+    >>> _is_group_payload_inactive({"archived": False, "marked_for_deletion_on": None})
+    False
+    >>> _is_group_payload_inactive({"archived": False, "marked_for_deletion_on": ""})
+    False
+    >>> _is_group_payload_inactive("not-a-dict")
+    False
+    """
+    if not isinstance(group, dict):
+        return False
+    return group.get("archived") is True or bool(group.get("marked_for_deletion_on"))
+
+
+def _is_under_inactive_subgroup(
+    owner_lower: str,
+    inactive_prefixes: collections.abc.Set[str],
+) -> bool:
+    """Return ``True`` when *owner_lower* equals or nests under an inactive prefix.
+
+    Examples
+    --------
+    >>> prefixes = {"org/archived-sub"}
+    >>> _is_under_inactive_subgroup("org/archived-sub", prefixes)
+    True
+    >>> _is_under_inactive_subgroup("org/archived-sub/deep", prefixes)
+    True
+    >>> _is_under_inactive_subgroup("org/archived-sub-2", prefixes)
+    False
+    >>> _is_under_inactive_subgroup("org/active", prefixes)
+    False
+    >>> _is_under_inactive_subgroup("", prefixes)
+    False
+    """
+    if not inactive_prefixes:
+        return False
+    normalized = owner_lower.strip("/")
+    if not normalized:
+        return False
+    parts = normalized.split("/")
+    return any(
+        "/".join(parts[:idx]) in inactive_prefixes for idx in range(1, len(parts) + 1)
+    )
 
 
 class GitLabImporter:
@@ -71,6 +155,10 @@ class GitLabImporter:
         """
         self._token = token or get_token_from_env("GITLAB_TOKEN", "GL_TOKEN")
         self._base_url = (base_url or GITLAB_API_URL).rstrip("/")
+        hostname = urllib.parse.urlsplit(self._base_url).hostname
+        is_gitlab_com = (hostname or "").lower() == "gitlab.com"
+        self._supports_active_param: bool | None = True if is_gitlab_com else None
+        self._checked_targets: dict[str, bool] = {}
         self._client = HTTPClient(
             f"{self._base_url}/api/v4",
             token=self._token,
@@ -95,6 +183,205 @@ class GitLabImporter:
         """
         return self._token is not None
 
+    def _supports_active_filter(self) -> bool:
+        """Return whether the server honors ``active=true`` on project listings.
+
+        ``gitlab.com`` runs GitLab >= 18.8 and needs no probe. Self-hosted
+        instances are probed once via ``GET /version`` when authenticated and
+        cached on ``self._supports_active_param``.
+
+        Examples
+        --------
+        >>> GitLabImporter()._supports_active_filter()
+        True
+        """
+        if self._supports_active_param is not None:
+            return self._supports_active_param
+        if not self.is_authenticated:
+            # GET /version requires authentication on GitLab; skip the 401 round-trip.
+            self._supports_active_param = False
+            return False
+        try:
+            data, headers = self._client.get(
+                "/version",
+                service_name=self.service_name,
+            )
+            self._log_rate_limit(headers)
+        except RemoteImportError:
+            log.debug(
+                "gitlab version probe failed, using group fallback",
+                exc_info=True,
+            )
+            self._supports_active_param = False
+            return False
+        if not isinstance(data, dict):
+            self._supports_active_param = False
+            return False
+        parsed = _parse_gitlab_version(data.get("version"))
+        self._supports_active_param = parsed is not None and parsed >= (18, 8)
+        return self._supports_active_param
+
+    def _is_target_group_inactive(self, raw_target: str) -> bool:
+        """Check whether *raw_target* or any ancestor group is inactive.
+
+        Walks slash-delimited group prefixes from deepest to shallowest via
+        ``GET /groups/{prefix}`` so subgroup-only members resolve leaf status
+        in one request while still catching archived or deletion-scheduled
+        ancestors on GitLab < 18.8.
+
+        Examples
+        --------
+        >>> importer = GitLabImporter(token="fake")
+        >>> with getfixture("monkeypatch").context() as m:
+        ...     m.setattr(
+        ...         importer._client,
+        ...         "get",
+        ...         lambda endpoint, **kw: (
+        ...             {"archived": True, "marked_for_deletion_on": None},
+        ...             {},
+        ...         ),
+        ...     )
+        ...     importer._is_target_group_inactive("org/archived-sub")
+        True
+        """
+        clean_target = raw_target.strip("/")
+        if not clean_target:
+            return False
+        cache_key = clean_target.lower()
+        if cache_key in self._checked_targets:
+            return self._checked_targets[cache_key]
+
+        segments = [seg for seg in clean_target.split("/") if seg]
+        prefixes = ["/".join(segments[:idx]) for idx in range(len(segments), 0, -1)]
+        for prefix in prefixes:
+            prefix_key = prefix.lower()
+            cached = self._checked_targets.get(prefix_key)
+            if cached is True:
+                self._checked_targets[cache_key] = True
+                return True
+            if cached is False:
+                continue
+            encoded_prefix = urllib.parse.quote(prefix, safe="")
+            try:
+                data, headers = self._client.get(
+                    f"/groups/{encoded_prefix}",
+                    service_name=self.service_name,
+                )
+                self._log_rate_limit(headers)
+            except RemoteImportError:
+                log.debug(
+                    "gitlab group status check failed for %s",
+                    prefix,
+                    exc_info=True,
+                )
+                continue
+            if _is_group_payload_inactive(data):
+                self._checked_targets[prefix_key] = True
+                self._checked_targets[cache_key] = True
+                return True
+
+        self._checked_targets[cache_key] = False
+        return False
+
+    def is_target_inactive(self, options: ImportOptions) -> bool:
+        """Return ``True`` when *options* targets a confirmed inactive group.
+
+        Only group imports excluding archived repositories qualify; user and
+        search modes always return ``False``.
+
+        Examples
+        --------
+        >>> importer = GitLabImporter(token="fake")
+        >>> importer.is_target_inactive(
+        ...     ImportOptions(mode=ImportMode.USER, target="alice")
+        ... )
+        False
+        >>> with getfixture("monkeypatch").context() as m:
+        ...     m.setattr(
+        ...         importer._client,
+        ...         "get",
+        ...         lambda endpoint, **kw: (
+        ...             {"archived": True, "marked_for_deletion_on": None},
+        ...             {},
+        ...         ),
+        ...     )
+        ...     importer.is_target_inactive(
+        ...         ImportOptions(mode=ImportMode.ORG, target="org/old")
+        ...     )
+        True
+        """
+        if options.mode != ImportMode.ORG or options.include_archived:
+            return False
+        return self._is_target_group_inactive(options.target)
+
+    def _fetch_inactive_subgroup_prefixes(self, encoded_target: str) -> set[str]:
+        """Collect lowercase ``full_path`` prefixes of inactive descendant groups.
+
+        Paginates ``GET /groups/{target}/descendant_groups`` and returns any
+        prefixes gathered before an error or non-list payload.
+
+        Examples
+        --------
+        >>> importer = GitLabImporter(token="fake")
+        >>> with getfixture("monkeypatch").context() as m:
+        ...     m.setattr(
+        ...         importer._client,
+        ...         "get",
+        ...         lambda endpoint, **kw: (
+        ...             [
+        ...                 {"full_path": "Org/Old", "archived": True},
+        ...                 {"full_path": "Org/Active", "archived": False},
+        ...             ],
+        ...             {},
+        ...         ),
+        ...     )
+        ...     importer._fetch_inactive_subgroup_prefixes("Org")
+        {'org/old'}
+        """
+        prefixes: set[str] = set()
+        page = 1
+        while True:
+            try:
+                data, headers = self._client.get(
+                    f"/groups/{encoded_target}/descendant_groups",
+                    params={"per_page": DEFAULT_PER_PAGE, "page": page},
+                    service_name=self.service_name,
+                )
+                self._log_rate_limit(headers)
+            except RemoteImportError:
+                log.debug(
+                    "gitlab descendant_groups fallback failed for %s on page %d",
+                    encoded_target,
+                    page,
+                    exc_info=True,
+                )
+                break
+            if not isinstance(data, list) or not data:
+                break
+            for item in data:
+                if isinstance(item, dict) and _is_group_payload_inactive(item):
+                    full_path = item.get("full_path")
+                    if isinstance(full_path, str):
+                        normalized = full_path.strip("/").lower()
+                        if normalized:
+                            prefixes.add(normalized)
+            if "x-next-page" in headers:
+                raw_next = headers["x-next-page"].strip()
+                if not raw_next:
+                    break
+                try:
+                    next_page = int(raw_next)
+                except ValueError:
+                    break
+                if next_page <= page:
+                    break
+                page = next_page
+            elif len(data) < DEFAULT_PER_PAGE:
+                break
+            else:
+                page += 1
+        return prefixes
+
     def fetch_repos(self, options: ImportOptions) -> t.Iterator[RemoteRepo]:
         """Fetch repositories from GitLab.
 
@@ -117,6 +404,7 @@ class GitLabImporter:
         NotFoundError
             When user/group is not found
         """
+        self._checked_targets.clear()
         if options.mode == ImportMode.USER:
             yield from self._fetch_user(options)
         elif options.mode == ImportMode.ORG:
@@ -137,7 +425,7 @@ class GitLabImporter:
         RemoteRepo
             Repository information
         """
-        target = urllib.parse.quote(options.target, safe="")
+        target = urllib.parse.quote(options.target.strip("/"), safe="")
         endpoint = f"/users/{target}/projects"
         yield from self._paginate_repos(endpoint, options)
 
@@ -155,9 +443,14 @@ class GitLabImporter:
             Repository information
         """
         # URL-encode the group name (handles slashes in subgroups, etc.)
-        target = urllib.parse.quote(options.target, safe="")
+        target = urllib.parse.quote(options.target.strip("/"), safe="")
         endpoint = f"/groups/{target}/projects"
-        yield from self._paginate_repos(endpoint, options, include_subgroups=True)
+        yield from self._paginate_repos(
+            endpoint,
+            options,
+            include_subgroups=True,
+            encoded_group=target,
+        )
 
     def _fetch_search(self, options: ImportOptions) -> t.Iterator[RemoteRepo]:
         """Search for repositories.
@@ -204,6 +497,7 @@ class GitLabImporter:
 
             if not options.include_archived:
                 params["archived"] = "false"
+                params["active"] = "true"
 
             data, headers = self._client.get(
                 endpoint,
@@ -222,7 +516,7 @@ class GitLabImporter:
 
             last_x_next_page = headers.get("x-next-page") or None
 
-            if not data:
+            if not isinstance(data, list) or not data:
                 break
 
             for item in data:
@@ -260,6 +554,7 @@ class GitLabImporter:
         options: ImportOptions,
         *,
         include_subgroups: bool = False,
+        encoded_group: str | None = None,
     ) -> t.Iterator[RemoteRepo]:
         """Paginate through project listing endpoints.
 
@@ -271,6 +566,8 @@ class GitLabImporter:
             Import options
         include_subgroups : bool
             Whether to include projects from subgroups
+        encoded_group : str | None
+            URL-encoded group target path when ``include_subgroups`` is True.
 
         Yields
         ------
@@ -281,6 +578,14 @@ class GitLabImporter:
         count = 0
         total_available: int | None = None
         last_x_next_page: str | None = None
+        group_key = encoded_group or urllib.parse.quote(
+            options.target.strip("/"), safe=""
+        )
+        target_lower = options.target.strip("/").lower()
+        subgroup_prefix = f"{target_lower}/"
+        target_checked = False
+        descendants_checked = False
+        inactive_subgroups: set[str] = set()
 
         while count < options.limit:
             # Always use DEFAULT_PER_PAGE to maintain consistent pagination offset.
@@ -298,6 +603,9 @@ class GitLabImporter:
 
             if not options.include_archived:
                 params["archived"] = "false"
+                # GitLab >= 18.8 filters inactive ancestor groups via active=true.
+                if include_subgroups:
+                    params["active"] = "true"
             # When include_archived=True, omit the param to get all projects
 
             data, headers = self._client.get(
@@ -317,7 +625,7 @@ class GitLabImporter:
 
             last_x_next_page = headers.get("x-next-page") or None
 
-            if not data:
+            if not isinstance(data, list) or not data:
                 break
 
             for item in data:
@@ -325,9 +633,30 @@ class GitLabImporter:
                     break
 
                 repo = self._parse_repo(item)
-                if filter_repo(repo, options):
-                    yield repo
-                    count += 1
+                if not filter_repo(repo, options):
+                    continue
+
+                if (
+                    include_subgroups
+                    and not options.include_archived
+                    and not self._supports_active_filter()
+                ):
+                    if not target_checked:
+                        target_checked = True
+                        if self._is_target_group_inactive(options.target):
+                            return
+                    owner_lower = repo.owner.strip("/").lower()
+                    if owner_lower.startswith(subgroup_prefix):
+                        if not descendants_checked:
+                            descendants_checked = True
+                            inactive_subgroups = self._fetch_inactive_subgroup_prefixes(
+                                group_key
+                            )
+                        if _is_under_inactive_subgroup(owner_lower, inactive_subgroups):
+                            continue
+
+                yield repo
+                count += 1
 
             # Check if there are more pages
             if len(data) < DEFAULT_PER_PAGE:
@@ -449,6 +778,20 @@ class GitLabImporter:
         -------
         RemoteRepo
             Parsed repository information
+
+        Examples
+        --------
+        >>> importer = GitLabImporter()
+        >>> importer._parse_repo({"path": "app", "archived": None}).is_archived
+        False
+        >>> importer._parse_repo(
+        ...     {
+        ...         "path": "app",
+        ...         "archived": False,
+        ...         "marked_for_deletion_on": "2026-12-20",
+        ...     }
+        ... ).is_archived
+        True
         """
         # Use 'path' instead of 'name' for filesystem-safe name
         name = data.get("path", data.get("name", ""))
@@ -465,6 +808,11 @@ class GitLabImporter:
 
         # Check if it's a fork
         is_fork = data.get("forked_from_project") is not None
+        is_archived = bool(
+            data.get("archived")
+            or data.get("marked_for_deletion_on")
+            or data.get("marked_for_deletion_at")
+        )
 
         return RemoteRepo(
             name=name,
@@ -476,7 +824,7 @@ class GitLabImporter:
             topics=tuple(data.get("topics") or data.get("tag_list") or []),
             stars=data.get("star_count", 0),
             is_fork=is_fork,
-            is_archived=data.get("archived", False),
+            is_archived=is_archived,
             default_branch=data.get("default_branch", "main"),
             owner=owner,
         )
