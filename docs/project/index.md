@@ -27,6 +27,12 @@ import conventions.
 Release checklist and version policy.
 :::
 
+:::{grid-item-card} Decision Records
+:link: adr/index
+:link-type: doc
+Architecture decisions and their rationale.
+:::
+
 ::::
 
 ```{toctree}
@@ -35,4 +41,5 @@ Release checklist and version policy.
 contributing
 code-style
 releasing
+adr/index
 ```
