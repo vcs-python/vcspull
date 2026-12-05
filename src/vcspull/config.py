@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import copy
+import dataclasses
 import enum
 import fnmatch
 import logging
@@ -79,6 +81,70 @@ def expand_dir(
         dir_ = pathlib.Path(os.path.normpath(cwd / dir_))
         assert dir_ == pathlib.Path(cwd, dir_).resolve(strict=False)
     return dir_
+
+
+HandleKind: t.TypeAlias = t.Literal["alias", "name"]
+HandleNoticeKind: t.TypeAlias = t.Literal[
+    "shared", "kept", "ignored", "lost", "dropped"
+]
+ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
+
+
+def entry_directory(
+    repo: ConfigDict | Mapping[str, object],
+    cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
+) -> pathlib.Path:
+    """Return the resolved checkout directory for an expanded entry.
+
+    Parameters
+    ----------
+    repo : ConfigDict | Mapping[str, object]
+        Expanded repository entry containing ``path``.
+    cwd : pathlib.Path | Callable[[], pathlib.Path]
+        Working directory used to expand relative paths.
+
+    Returns
+    -------
+    pathlib.Path
+        Normalized absolute checkout directory.
+
+    Examples
+    --------
+    >>> entry_directory({"path": "/w/x/../docs"}, pathlib.Path("/c"))
+    PosixPath('/w/docs')
+    >>> entry_directory({"path": "docs"}, pathlib.Path("/c"))
+    PosixPath('/c/docs')
+    """
+    return pathlib.Path(
+        os.path.normpath(expand_dir(pathlib.Path(str(repo["path"])), cwd))
+    )
+
+
+def expand_single_entry(
+    label: str,
+    key: str,
+    value: object,
+    *,
+    cwd: pathlib.Path,
+) -> ConfigDict | None:
+    """Expand one raw ``(label, key, value)`` repository entry, or return ``None``.
+
+    Examples
+    --------
+    >>> repo = expand_single_entry(
+    ...     "~/w/", "docs", "git+https://e.com/d.git", cwd=pathlib.Path("/")
+    ... )
+    >>> repo["name"] if repo else None
+    'docs'
+    >>> expand_single_entry("~/w/", "docs", 42, cwd=pathlib.Path("/")) is None
+    True
+    """
+    if not isinstance(value, (str, pathlib.Path, Mapping)):
+        return None
+    try:
+        return extract_repos({label: {key: value}}, cwd=cwd)[0]
+    except (exc.VCSPullError, AssertionError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def normalize_config_file_path(
@@ -313,6 +379,9 @@ def extract_repos(
             if "name" not in conf:
                 conf["name"] = repo
 
+            if conf.get("alias") == conf["name"]:
+                conf.pop("alias", None)
+
             if "workspace_root" not in conf:
                 conf["workspace_root"] = directory
 
@@ -512,133 +581,992 @@ def load_configs(
     merge_duplicates: bool = True,
     warn_legacy_options: bool = True,
     gate: ConfigGate | None = None,
+    scope_labels: Mapping[pathlib.Path, str] | None = None,
+    terms: Sequence[str] = (),
+    notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return repos from a list of files, nearest file winning.
 
     *files* are ordered weakest to strongest. Repositories with distinct
-    destination paths are unioned; when two files name the same destination the
-    later one replaces the earlier entry whole, so a project config that
-    repoints a repository never inherits the weaker file's ``working_copy`` or
-    backend options.
+    destinations all contribute, even when a name repeats. When two files
+    configure the same destination (same parent directory and name), the
+    stronger file's entry replaces the weaker one whole, except that a project
+    file never removes or replaces an alias declared outside the project scope.
 
     Parameters
     ----------
-    files : list
-        paths to config file, weakest first
-    cwd : pathlib.Path
-        current path (pass down for :func:`extract_repos`
+    files : list of pathlib.Path
+        Configuration files, weakest first.
+    cwd : pathlib.Path | Callable[[], pathlib.Path]
+        Directory relative workspace roots resolve against.
+    merge_duplicates : bool
+        Merge duplicate workspace roots within a single file.
     warn_legacy_options : bool
-        If ``True``, log a deprecation warning for entries that still carry
-        top-level ``rev``/``shallow``/``depth`` keys (see
-        :func:`detect_legacy_repo_options`).
+        Warn about entries still using top-level ``rev``/``shallow``/``depth``.
     gate : ConfigGate, optional
         Consulted with each file and the destinations it resolves to before the
         file contributes. Returning ``False`` skips the file.
+    scope_labels : Mapping[pathlib.Path, str], optional
+        Scope name (``system``, ``user``, ``project``, ``explicit``) per file.
+    terms : Sequence[str]
+        Command-line terms used to decide whether handle warnings are due.
+    notices_out : list of HandleNotice, optional
+        Receives every handle notice produced by the merge.
 
     Returns
     -------
-    list of dict :
-        expanded config dict item
+    list of ConfigDict
+        Expanded configuration entries.
+
+    Raises
+    ------
+    exc.VCSPullError
+        When a configuration file is invalid.
     """
+    result = _merge_files(
+        files,
+        cwd,
+        merge_duplicates=merge_duplicates,
+        warn_legacy_options=warn_legacy_options,
+        gate=gate,
+        scope_labels=scope_labels,
+    )
+    _emit_handle_notices(result.notices, terms)
+    if notices_out is not None:
+        notices_out.extend(result.notices)
+    return list(result.entries.values())
+
+
+@dataclasses.dataclass(frozen=True)
+class Holder:
+    """One repository entry holding a handle through its ``name`` or ``alias``.
+
+    Attributes
+    ----------
+    checkout : pathlib.Path
+        Resolved checkout directory of the entry.
+    kind : HandleKind
+        Whether the entry holds the handle via ``"alias"`` or ``"name"``.
+    file : pathlib.Path
+        Configuration file defining the entry.
+    scope : ScopeLabel | None
+        Configuration scope tier of ``file``, or ``None`` when unscoped.
+    root : str | None
+        Workspace root label as written in ``file``.
+    entry : str | None
+        Resolved repository name or workspace mapping key.
+
+    Examples
+    --------
+    >>> holder = Holder(
+    ...     pathlib.Path("/r/docs"), "alias", pathlib.Path("/c/a.yaml"), "user"
+    ... )
+    >>> print(holder)
+    '/r/docs' (alias, /c/a.yaml (user scope))
+    """
+
+    checkout: pathlib.Path
+    kind: HandleKind
+    file: pathlib.Path
+    scope: ScopeLabel | None
+    root: str | None = None
+    entry: str | None = None
+
+    def __str__(self) -> str:
+        """Return ``'<checkout>' (<alias|name>, <file> (<scope> scope))``."""
+        return (
+            f"'{PrivatePath(self.checkout)}' "
+            f"({self.kind}, {_describe_file(self.file, self.scope)})"
+        )
+
+    def detailed(self) -> str:
+        """Return the holder with its workspace root and entry key.
+
+        Examples
+        --------
+        >>> holder = Holder(
+        ...     pathlib.Path("/r/docs"), "alias", pathlib.Path("/c/a.yaml"), "user",
+        ...     root="~/r/", entry="docs",
+        ... )
+        >>> holder.detailed()
+        "'/r/docs' (alias, entry 'docs' under '~/r/', /c/a.yaml (user scope))"
+        """
+        if self.entry is None or self.root is None:
+            return str(self)
+        return (
+            f"'{PrivatePath(self.checkout)}' ({self.kind}, entry '{self.entry}' "
+            f"under '{self.root}', {_describe_file(self.file, self.scope)})"
+        )
+
+
+def holder_lines(holders: Iterable[Holder]) -> list[str]:
+    """Return one line per holder, naming the entry when a directory repeats.
+
+    Examples
+    --------
+    >>> a = Holder(
+    ...     pathlib.Path("/r/docs"), "alias", pathlib.Path("/c.yaml"), "user",
+    ...     "~/r/", "docs",
+    ... )
+    >>> b = dataclasses.replace(a, entry="docs2")
+    >>> holder_lines([a, b])
+    ["'/r/docs' (alias, entry 'docs' under '~/r/', /c.yaml (user scope))",
+     "'/r/docs' (alias, entry 'docs2' under '~/r/', /c.yaml (user scope))"]
+    >>> holder_lines([a, dataclasses.replace(a, checkout=pathlib.Path("/r/x"))])
+    ["'/r/docs' (alias, /c.yaml (user scope))", "'/r/x' (alias, /c.yaml (user scope))"]
+    """
+    held = list(holders)
+    counts = collections.Counter(holder.checkout for holder in held)
+    repeated = {checkout for checkout, count in counts.items() if count > 1}
+    return [
+        holder.detailed() if holder.checkout in repeated else str(holder)
+        for holder in held
+    ]
+
+
+def _warning_layout(first: str, holders: Iterable[Holder], last: str) -> str:
+    """Format a handle warning with event, indented holders, and next step."""
+    lines = "\n".join(f"    {line}" for line in holder_lines(holders))
+    return f"{first}\n{lines}\n{last}"
+
+
+def _describe_file(file: pathlib.Path, scope: str | None) -> str:
+    """Return *file* formatted with its scope label."""
+    where = str(PrivatePath(file))
+    return f"{where} ({scope} scope)" if scope else where
+
+
+_HANDLE_REMEDY_PROJECT = "pass --no-project to ignore project configs"
+_HANDLE_REMEDY_ALIAS = "rename one alias"
+_HANDLE_REMEDY_ONE_ALIAS = "rename the alias"
+_HANDLE_POINTER = "see 'vcspull config ls'"
+
+
+def _handle_remedy(
+    holders: Iterable[Holder | None],
+    *,
+    shared: bool = False,
+    pointer: str = _HANDLE_POINTER,
+) -> str:
+    """Return the remediation line for a handle notice, with audit pointer."""
+    held = [holder for holder in holders if holder is not None]
+    if any(holder.scope == "project" for holder in held):
+        action = _HANDLE_REMEDY_PROJECT
+    else:
+        aliases = sum(1 for holder in held if holder.kind == "alias")
+        action = _HANDLE_REMEDY_ONE_ALIAS if aliases == 1 else _HANDLE_REMEDY_ALIAS
+        if shared:
+            action = f"{action} to make the handle select one entry"
+    return f"{action} ({pointer})"
+
+
+_Term = t.TypeVar("_Term")
+
+_SELECTION = "\x00selection\x00"
+_SELECTION_NO_TERM = "a term naming it selects all of them"
+
+
+def _match_handle_glob(term: str, kind: HandleKind, value: str) -> bool:
+    """Match *term* against *value*: case-sensitive for aliases, fnmatch for names."""
+    if kind == "alias":
+        return fnmatch.fnmatchcase(value, term)
+    return fnmatch.fnmatch(value, term)
+
+
+@dataclasses.dataclass(frozen=True)
+class HandleNotice:
+    """A notice about shared, kept, ignored, lost, or dropped handles.
+
+    Attributes
+    ----------
+    kind : HandleNoticeKind
+        Notice category: ``"shared"``, ``"kept"``, ``"ignored"``, ``"lost"``,
+        or ``"dropped"``.
+    summary : str
+        Concise summary line printed by ``vcspull config ls``.
+    handles : frozenset[str]
+        Handles affected by this notice.
+    message : str
+        Formatted warning message without a specific command-line term.
+    holders : tuple[Holder, ...]
+        Entries and configuration files involved.
+    template : str
+        Message template with selection placeholder for shared-handle warnings.
+    aliases : tuple[tuple[str, str], ...]
+        ``(alias, entry_name)`` pairs used to test whether a term makes this
+        warning due.
+    """
+
+    kind: HandleNoticeKind
+    summary: str
+    handles: frozenset[str]
+    message: str
+    holders: tuple[Holder, ...] = ()
+    template: str = ""
+    aliases: tuple[tuple[str, str], ...] = ()
+
+    def due_terms(
+        self,
+        terms: Sequence[_Term],
+        matches: Callable[[_Term, HandleKind, str], bool],
+    ) -> list[_Term]:
+        """Return terms matching an affected alias and not its entry's name.
+
+        Examples
+        --------
+        >>> notice = HandleNotice(
+        ...     "lost", "alias 'x' lost", frozenset({"x"}), "m",
+        ...     aliases=(("x", "docs"),),
+        ... )
+        >>> notice.due_terms(["x", "docs", "x"], lambda t, _k, v: t == v)
+        ['x']
+        """
+        due: list[_Term] = []
+        for term in terms:
+            if term in due:
+                continue
+            if any(
+                matches(term, "alias", alias) and not matches(term, "name", name)
+                for alias, name in self.aliases
+            ):
+                due.append(term)
+        return due
+
+    def due_for(self, terms: Sequence[str]) -> list[str]:
+        """Return glob terms that match an alias and not its entry's own name.
+
+        Examples
+        --------
+        >>> notice = HandleNotice(
+        ...     "lost", "alias 'x' lost", frozenset({"x"}), "m",
+        ...     aliases=(("x", "docs"),),
+        ... )
+        >>> notice.due_for(["x", "docs", "*", "other", "x"])
+        ['x']
+        """
+        return self.due_terms(terms, _match_handle_glob)
+
+    def message_for(
+        self,
+        terms: Sequence[str] = (),
+        *,
+        selection: str | None = None,
+    ) -> str:
+        r"""Format the warning message for the matched *terms*.
+
+        Examples
+        --------
+        >>> notice = HandleNotice(
+        ...     "shared", "handle 'lt-docs'", frozenset({"lt-docs"}), "m",
+        ...     template=f"handle 'lt-docs' is shared; {_SELECTION}:\n    A\nfix",
+        ... )
+        >>> print(notice.message_for())
+        handle 'lt-docs' is shared; a term naming it selects all of them:
+            A
+        fix
+        >>> notice.message_for(["lt-docs"])
+        "handle 'lt-docs' is shared; the term 'lt-docs' selects all of them:..."
+        >>> notice.message_for(["lt-*"])
+        "...the term 'lt-*' matched the handle and selects all of them:..."
+        >>> notice.message_for(selection="custom match")
+        "handle 'lt-docs' is shared; custom match:..."
+        """
+        if not self.template:
+            return self.message
+        if selection is not None:
+            resolved = selection
+        elif not terms:
+            resolved = _SELECTION_NO_TERM
+        else:
+            quoted = ", ".join(f"'{term}'" for term in terms)
+            plural = len(terms) != 1
+            noun = "terms" if plural else "term"
+            if not plural and terms[0] in self.handles:
+                resolved = f"the term {quoted} selects all of them"
+            else:
+                resolved = (
+                    f"the {noun} {quoted} matched the handle "
+                    f"and {'select' if plural else 'selects'} all of them"
+                )
+        return self.template.replace(_SELECTION, resolved)
+
+
+@dataclasses.dataclass
+class _Merged:
+    """Outcome of :func:`_merge_files`.
+
+    Attributes
+    ----------
+    entries : dict[pathlib.Path, ConfigDict]
+        Effective expanded entries keyed by merge identity.
+    origins : dict[pathlib.Path, pathlib.Path]
+        Winning configuration file per merge identity.
+    alias_origins : dict[pathlib.Path, pathlib.Path]
+        Configuration file holding the effective ``alias`` per merge identity.
+    notices : list[HandleNotice]
+        Handle notices accumulated across the merge.
+    """
+
+    entries: dict[pathlib.Path, ConfigDict]
+    origins: dict[pathlib.Path, pathlib.Path]
+    alias_origins: dict[pathlib.Path, pathlib.Path]
+    notices: list[HandleNotice]
+
+
+def _emit_handle_notices(
+    notices: Sequence[HandleNotice],
+    terms: Sequence[str],
+) -> None:
+    """Log each handle warning made due by *terms*, at most once per handle."""
+    for notice in notices:
+        matching = notice.due_for(terms)
+        if matching:
+            log.warning("%s", notice.message_for(matching))
+
+
+def _load_file_repos(
+    file: pathlib.Path,
+    cwd: pathlib.Path,
+    *,
+    merge_duplicates: bool,
+    warn_legacy_options: bool,
+    warn: Callable[..., None],
+    info: Callable[..., None],
+    text: str | None = None,
+    notices: list[HandleNotice] | None = None,
+    scope: ScopeLabel | None = None,
+) -> list[ConfigDict]:
+    """Read one config file (or *text* override) and expand its entries."""
+    fmt = config_format_from_path(file)
+    if text is None:
+        config_content, duplicate_roots, _top_level_items = (
+            DuplicateAwareConfigReader.load_with_duplicates(file)
+        )
+    else:
+        if fmt is None:
+            msg = f"{file.suffix} not supported in {file}"
+            raise NotImplementedError(msg)
+        config_content, duplicate_roots, _top_level_items = (
+            DuplicateAwareConfigReader.load_text_with_duplicates(text, fmt)
+        )
+
+    if duplicate_roots:
+        full_occurrences: list[tuple[object, object]] = []
+        with contextlib.suppress(
+            yaml.constructor.ConstructorError, TypeError, NotImplementedError
+        ):
+            if text is None:
+                full_occurrences = DuplicateAwareConfigReader.load_items(file)
+            elif fmt is not None:
+                full_occurrences = DuplicateAwareConfigReader.parse_items(text, fmt)
+        sections_to_validate: list[tuple[str, dict[str, t.Any]]] = (
+            [
+                (label, section)
+                for label, section in full_occurrences
+                if isinstance(label, str)
+                and label in duplicate_roots
+                and isinstance(section, dict)
+            ]
+            if full_occurrences
+            else [
+                (root_label, occurrence)
+                for root_label, occurrences in duplicate_roots.items()
+                for occurrence in occurrences
+                if isinstance(occurrence, dict)
+            ]
+        )
+        for root_label, occurrence in sections_to_validate:
+            if not is_valid_config({root_label: occurrence}):
+                invalid_message = (
+                    f"{file}: expected workspace mappings with repository URLs "
+                    "or entries"
+                )
+                raise exc.VCSPullError(invalid_message)
+            try:
+                extract_repos({root_label: occurrence}, cwd=cwd)
+            except exc.VCSPullError as error:
+                location_message = f"{file}: {error}"
+                raise exc.VCSPullError(location_message) from error
+
+    if merge_duplicates:
+        (
+            config_content,
+            merge_conflicts,
+            _merge_change_count,
+            merge_details,
+        ) = merge_duplicate_workspace_roots(config_content, duplicate_roots)
+
+        for conflict in merge_conflicts:
+            warn("%s: %s", file, conflict)
+
+        for root_label, occurrence_count in merge_details:
+            duplicate_count = max(occurrence_count - 1, 0)
+            if duplicate_count == 0:
+                continue
+            plural = "entry" if duplicate_count == 1 else "entries"
+            info(
+                "%s: merged %d duplicate %s for workspace root '%s'",
+                file,
+                duplicate_count,
+                plural,
+                root_label,
+            )
+    elif duplicate_roots:
+        duplicate_list = ", ".join(sorted(duplicate_roots.keys()))
+        warn(
+            "%s: duplicate workspace roots detected (%s); keeping last occurrences",
+            file,
+            duplicate_list,
+        )
+
+    if warn_legacy_options:
+        legacy_entries = detect_legacy_repo_options(config_content)
+        if legacy_entries:
+            preview_limit = 5
+            preview = ", ".join(
+                f"{label!r} -> {name!r}"
+                for label, name in legacy_entries[:preview_limit]
+            )
+            remaining = len(legacy_entries) - preview_limit
+            affected = f"{preview} (+{remaining} more)" if remaining > 0 else preview
+            warn(
+                "%s: legacy option locations are deprecated; move targets to "
+                "working_copy and backend options to git/hg/svn "
+                "(run 'vcspull migrate'). Affected: %s",
+                file,
+                affected,
+                extra={
+                    "vcspull_config_path": str(file),
+                    "vcspull_legacy_count": len(legacy_entries),
+                },
+            )
+
+    if not is_valid_config(config_content):
+        invalid_message = (
+            f"{file}: expected workspace mappings with repository URLs or entries"
+        )
+        raise exc.VCSPullError(invalid_message)
+    try:
+        repos = extract_repos(config_content, cwd=cwd)
+    except exc.VCSPullError as error:
+        location_message = f"{file}: {error}"
+        raise exc.VCSPullError(location_message) from error
+    if notices is not None and merge_duplicates:
+        for root_label, occurrences in duplicate_roots.items():
+            for key, kept, dropped in duplicate_alias_drops(occurrences):
+                notices.append(
+                    _dropped_notice(root_label, key, kept, dropped, file, scope, cwd)
+                )
+    return repos
+
+
+def _dropped_notice(
+    label: str,
+    key: str,
+    kept: object,
+    dropped: Mapping[str, object],
+    file: pathlib.Path,
+    scope: ScopeLabel | None,
+    cwd: pathlib.Path,
+) -> HandleNotice:
+    """Return the ``dropped`` notice for an alias discarded in a repeated section."""
+    repo = expand_single_entry(label, key, kept, cwd=cwd)
+    name = repo["name"] if repo is not None else key
+    where = (
+        entry_directory(repo, cwd) if repo is not None else pathlib.Path(label) / key
+    )
+    dropped_alias = str(dropped["alias"])
+    kept_raw = kept.get("alias") if isinstance(kept, Mapping) else None
+    kept_alias = kept_raw if isinstance(kept_raw, str) and kept_raw != name else None
+    outcome = f"alias '{kept_alias}' kept" if kept_alias else "no alias kept"
+    holder = Holder(where, "alias" if kept_alias else "name", file, scope)
+    return HandleNotice(
+        "dropped",
+        f"alias '{dropped_alias}' dropped from '{name}' under '{label}' ({outcome})",
+        frozenset({dropped_alias, name}),
+        f"alias '{dropped_alias}' of '{name}' is dropped: "
+        f"{_describe_file(file, scope)} defines the entry again under '{label}', "
+        "and the first definition is kept",
+        (holder,),
+    )
+
+
+def _merge_files(
+    files: Sequence[pathlib.Path],
+    cwd: pathlib.Path | Callable[[], pathlib.Path],
+    *,
+    merge_duplicates: bool,
+    warn_legacy_options: bool,
+    gate: ConfigGate | None,
+    scope_labels: Mapping[pathlib.Path, str] | None,
+    report: bool = True,
+    texts: Mapping[pathlib.Path, str] | None = None,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+) -> _Merged:
+    """Read *files* weakest first and merge them nearest-wins by destination."""
+    warn = log.warning if report else _no_log
+    info = log.info if report else _no_log
     merged: dict[pathlib.Path, ConfigDict] = {}
     origins: dict[pathlib.Path, pathlib.Path] = {}
+    alias_origins: dict[pathlib.Path, pathlib.Path] = {}
+    notices: list[HandleNotice] = []
+    # Protect aliases declared in system or user scopes from project redefinition.
+    outside: dict[pathlib.Path, tuple[str, pathlib.Path, ConfigDict]] = {}
     cwd = _resolve_cwd(cwd)
+    labels: dict[pathlib.Path, ScopeLabel] = {
+        path: t.cast("ScopeLabel", label)
+        for path, label in (scope_labels or {}).items()
+    }
+    texts_by_real = {os.path.realpath(f): text for f, text in (texts or {}).items()}
 
     for file in files:
         if isinstance(file, str):
             file = pathlib.Path(file)
         assert isinstance(file, pathlib.Path)
 
-        config_content, duplicate_roots, _top_level_items = (
-            DuplicateAwareConfigReader.load_with_duplicates(file)
-        )
-
-        if merge_duplicates:
-            (
-                config_content,
-                merge_conflicts,
-                _merge_change_count,
-                merge_details,
-            ) = merge_duplicate_workspace_roots(config_content, duplicate_roots)
-
-            for conflict in merge_conflicts:
-                log.warning("%s: %s", file, conflict)
-
-            for root_label, occurrence_count in merge_details:
-                duplicate_count = max(occurrence_count - 1, 0)
-                if duplicate_count == 0:
-                    continue
-                plural = "entry" if duplicate_count == 1 else "entries"
-                log.info(
-                    "%s: merged %d duplicate %s for workspace root '%s'",
-                    file,
-                    duplicate_count,
-                    plural,
-                    root_label,
-                )
-        elif duplicate_roots:
-            duplicate_list = ", ".join(sorted(duplicate_roots.keys()))
-            log.warning(
-                "%s: duplicate workspace roots detected (%s); keeping last occurrences",
+        file_notices: list[HandleNotice] = []
+        real = os.path.realpath(file)
+        text = texts_by_real.get(real)
+        if text is None and expanded is not None and real in expanded:
+            repos = expanded[real]
+        else:
+            repos = _load_file_repos(
                 file,
-                duplicate_list,
+                cwd,
+                merge_duplicates=merge_duplicates,
+                warn_legacy_options=warn_legacy_options,
+                warn=warn,
+                info=info,
+                text=text,
+                notices=file_notices,
+                scope=labels.get(file),
             )
-
-        if warn_legacy_options:
-            legacy_entries = detect_legacy_repo_options(config_content)
-            if legacy_entries:
-                preview_limit = 5
-                preview = ", ".join(
-                    f"{label!r} -> {name!r}"
-                    for label, name in legacy_entries[:preview_limit]
-                )
-                remaining = len(legacy_entries) - preview_limit
-                affected = (
-                    f"{preview} (+{remaining} more)" if remaining > 0 else preview
-                )
-                log.warning(
-                    "%s: legacy option locations are deprecated; move targets to "
-                    "working_copy and backend options to git/hg/svn "
-                    "(run 'vcspull migrate'). Affected: %s",
-                    file,
-                    affected,
-                    extra={
-                        "vcspull_config_path": str(file),
-                        "vcspull_legacy_count": len(legacy_entries),
-                    },
-                )
-
-        if not is_valid_config(config_content):
-            invalid_message = (
-                f"{file}: expected workspace mappings with repository URLs or entries"
-            )
-            raise exc.VCSPullError(invalid_message)
-        try:
-            repos = extract_repos(config_content, cwd=cwd)
-        except exc.VCSPullError as error:
-            location_message = f"{file}: {error}"
-            raise exc.VCSPullError(location_message) from error
+            if text is None and expanded is not None:
+                expanded[real] = repos
 
         # Gated on the expanded entries, not the raw keys: an entry may
         # override its destination with ``path:`` and never touch the
         # workspace root the key declares.
         if gate is not None and not gate(file, repos):
             continue
+        notices.extend(file_notices)
+
+        is_project = labels.get(file) == "project"
 
         for repo in repos:
-            key = pathlib.Path(repo["path"]).parent / repo["name"]
+            key = _identity(repo)
             displaced = merged.get(key)
             if displaced is not None and _entries_diverge(displaced, repo):
-                log.warning(
+                warn(
                     "%s overrides %s for '%s' (url or vcs differs)",
                     PrivatePath(file),
                     PrivatePath(origins[key]),
                     PrivatePath(key),
                 )
+            protected = outside.get(key) if is_project else None
+            if displaced is not None:
+                repo = _settle_alias(
+                    repo,
+                    displaced,
+                    file=file,
+                    old_file=origins[key],
+                    protected=protected,
+                    scope_labels=labels,
+                    notices=notices,
+                    cwd=cwd,
+                )
+            if not is_project:
+                if repo.get("alias"):
+                    outside[key] = (repo["alias"], file, repo)
+                    alias_origins[key] = file
+                else:
+                    outside.pop(key, None)
+                    alias_origins.pop(key, None)
+            elif protected is not None:
+                alias_origins[key] = protected[1]
+            elif repo.get("alias"):
+                alias_origins[key] = file
+            else:
+                alias_origins.pop(key, None)
             merged[key] = repo
             origins[key] = file
 
-    return list(merged.values())
+    notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
+    return _Merged(merged, origins, alias_origins, notices)
+
+
+def _settle_alias(
+    repo: ConfigDict,
+    displaced: ConfigDict,
+    *,
+    file: pathlib.Path,
+    old_file: pathlib.Path,
+    protected: tuple[str, pathlib.Path, ConfigDict] | None,
+    scope_labels: Mapping[pathlib.Path, ScopeLabel],
+    notices: list[HandleNotice],
+    cwd: pathlib.Path,
+) -> ConfigDict:
+    """Settle the effective alias when *repo* replaces *displaced*."""
+    new_alias = repo.get("alias")
+    scope = scope_labels.get(file)
+    name = repo["name"]
+    if protected is not None:
+        kept, kept_file, kept_repo = protected
+        if new_alias == kept:
+            return repo
+        kept_holder = _holder_of(
+            kept_repo, "alias", kept_file, scope_labels.get(kept_file), cwd
+        )
+        project_holder = _holder_of(
+            repo, "alias" if new_alias else "name", file, scope, cwd
+        )
+        repo = copy.copy(repo)
+        repo["alias"] = kept
+        if new_alias:
+            first = (
+                f"alias '{new_alias}' of the entry '{name}' in "
+                f"{_describe_file(file, scope)} is ignored: the entry keeps its "
+                f"alias '{kept}', and a project file cannot replace it:"
+            )
+            last = (
+                f"to select the entry as '{new_alias}', put that alias in "
+                f"{PrivatePath(kept_file)} in place of '{kept}'; otherwise nothing "
+                f"needs doing ({_HANDLE_POINTER})"
+            )
+            notices.append(
+                HandleNotice(
+                    "ignored",
+                    f"alias '{new_alias}' ignored, alias '{kept}' kept",
+                    frozenset({kept, new_alias}),
+                    _warning_layout(first, (project_holder, kept_holder), last),
+                    (project_holder, kept_holder),
+                    aliases=((new_alias, name),),
+                )
+            )
+        else:
+            first = (
+                f"alias '{kept}' of the entry '{name}' is kept: "
+                f"{_describe_file(file, scope)} redefines the entry without it, and "
+                "a project file cannot remove it:"
+            )
+            last = (
+                "the alias still selects the entry, so nothing needs doing; pass "
+                "--no-project to use your own definition of the entry instead "
+                f"({_HANDLE_POINTER})"
+            )
+            notices.append(
+                HandleNotice(
+                    "kept",
+                    f"alias '{kept}' kept",
+                    frozenset({kept}),
+                    _warning_layout(first, (kept_holder, project_holder), last),
+                    (kept_holder, project_holder),
+                )
+            )
+        return repo
+    old_alias = displaced.get("alias")
+    if old_alias and new_alias != old_alias:
+        old_holder = _holder_of(
+            displaced, "alias", old_file, scope_labels.get(old_file), cwd
+        )
+        new_holder = _holder_of(
+            repo, "alias" if new_alias else "name", file, scope, cwd
+        )
+        outcome = f"with the alias '{new_alias}'" if new_alias else "without an alias"
+        if old_holder.scope == "project" or new_holder.scope == "project":
+            last = (
+                "the project file decides here; pass --no-project to use your "
+                f"own definition of the entry ({_HANDLE_POINTER})"
+            )
+        elif new_alias:
+            last = (
+                f"an entry holds one alias, so '{old_alias}' stays lost; to use it "
+                f"instead of '{new_alias}', change the alias in {PrivatePath(file)} "
+                f"({_HANDLE_POINTER})"
+            )
+        else:
+            last = (
+                f"to keep it, add 'alias: {old_alias}' to the entry in "
+                f"{PrivatePath(file)} ({_HANDLE_POINTER})"
+            )
+        first = (
+            f"alias '{old_alias}' of the entry '{name}' is lost: "
+            f"{_describe_file(file, scope)} replaces the entry {outcome}:"
+        )
+        notices.append(
+            HandleNotice(
+                "lost",
+                f"alias '{old_alias}' lost",
+                frozenset({old_alias}),
+                _warning_layout(first, (old_holder, new_holder), last),
+                (old_holder, new_holder),
+                aliases=((old_alias, name),),
+            )
+        )
+    return repo
+
+
+def _holder_of(
+    repo: ConfigDict,
+    kind: HandleKind,
+    file: pathlib.Path,
+    scope: ScopeLabel | None,
+    cwd: pathlib.Path,
+) -> Holder:
+    """Return the :class:`Holder` for an expanded entry."""
+    return Holder(
+        entry_directory(repo, cwd),
+        kind,
+        file,
+        scope,
+        repo.get("workspace_root"),
+        repo["name"],
+    )
+
+
+def effective_entries(
+    files: Sequence[pathlib.Path],
+    *,
+    cwd: pathlib.Path,
+    scope_labels: Mapping[pathlib.Path, str] | None = None,
+    texts: Mapping[pathlib.Path, str] | None = None,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+) -> list[ConfigDict]:
+    r"""Return merged entries for *files* silently, substituting *texts* in memory.
+
+    Examples
+    --------
+    >>> cfg = tmp_path / "repos.yaml"
+    >>> _ = cfg.write_text(
+    ...     "~/w/:\n  docs: git+https://example.com/d.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> [r["name"] for r in effective_entries([cfg], cwd=tmp_path)]
+    ['docs']
+    """
+    return list(
+        _merge_files(
+            files,
+            cwd,
+            merge_duplicates=True,
+            warn_legacy_options=False,
+            gate=None,
+            scope_labels=scope_labels,
+            report=False,
+            texts=texts,
+            expanded=expanded,
+        ).entries.values()
+    )
+
+
+def handle_notices(
+    files: Sequence[pathlib.Path],
+    *,
+    cwd: pathlib.Path,
+    gate: ConfigGate | None = None,
+    scope_labels: Mapping[pathlib.Path, str] | None = None,
+) -> list[HandleNotice]:
+    r"""Return every handle notice of the merge without logging.
+
+    Examples
+    --------
+    >>> cfg = tmp_path / "repos.yaml"
+    >>> _ = cfg.write_text(
+    ...     "~/w/:\n  a: {repo: git+https://e.com/a.git, alias: x}\n"
+    ...     "  x: git+https://e.com/x.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> [n.summary for n in handle_notices([cfg], cwd=tmp_path)]
+    ["handle 'x'"]
+    """
+    return _merge_files(
+        files,
+        cwd,
+        merge_duplicates=True,
+        warn_legacy_options=False,
+        gate=gate,
+        scope_labels=scope_labels,
+        report=False,
+    ).notices
+
+
+def _shared_handle_notices(
+    merged: Mapping[pathlib.Path, ConfigDict],
+    origins: Mapping[pathlib.Path, pathlib.Path],
+    alias_origins: Mapping[pathlib.Path, pathlib.Path],
+    scope_labels: Mapping[pathlib.Path, ScopeLabel],
+    cwd: pathlib.Path,
+    *,
+    in_file: bool = False,
+) -> list[HandleNotice]:
+    """Return one notice per handle shared across distinct checkouts."""
+    notices: list[HandleNotice] = []
+    for handle, group in sorted(_shared_handles(merged).items()):
+        holders = tuple(
+            _holder_of(
+                repo,
+                kind,
+                alias_origins.get(key, origins[key])
+                if kind == "alias"
+                else origins[key],
+                scope_labels.get(
+                    alias_origins.get(key, origins[key])
+                    if kind == "alias"
+                    else origins[key]
+                ),
+                cwd,
+            )
+            for key, kind, repo in group
+        )
+        where = " in this file" if in_file else ""
+        first = (
+            f"handle '{handle}' is shared by {len(holders)} entries{where}; "
+            f"{_SELECTION}:"
+        )
+        remedy = (
+            _handle_remedy(
+                holders,
+                shared=True,
+                pointer=f"other files may hold it too; {_HANDLE_POINTER}",
+            )
+            if in_file
+            else _handle_remedy(holders, shared=True)
+        )
+        template = _warning_layout(first, holders, remedy)
+        notices.append(
+            HandleNotice(
+                "shared",
+                f"handle '{handle}'",
+                frozenset({handle}),
+                template.replace(_SELECTION, _SELECTION_NO_TERM),
+                holders,
+                template,
+                tuple(
+                    (handle, repo["name"])
+                    for _key, kind, repo in group
+                    if kind == "alias"
+                ),
+            )
+        )
+    return notices
+
+
+_MapKey = t.TypeVar("_MapKey")
+
+
+def _expand_leniently(
+    config_data: Mapping[_MapKey, object],
+    *,
+    cwd: pathlib.Path,
+) -> list[ConfigDict]:
+    """Expand valid entries in *config_data*, skipping malformed entries."""
+    usable: dict[str, dict[str, str | Mapping[str, object]]] = {
+        label: {
+            key: value
+            for key, value in section.items()
+            if isinstance(key, str) and isinstance(value, (str, dict))
+        }
+        for label, section in config_data.items()
+        if isinstance(label, str) and isinstance(section, dict)
+    }
+    try:
+        return extract_repos(usable, cwd=cwd)
+    except (exc.VCSPullError, AssertionError, TypeError, ValueError, AttributeError):
+        pass
+    repos: list[ConfigDict] = []
+    for label, section in usable.items():
+        for key, value in section.items():
+            repo = expand_single_entry(label, key, value, cwd=cwd)
+            if repo is not None:
+                repos.append(repo)
+    return repos
+
+
+def find_raw_entry_at_checkout(
+    raw_config: Mapping[str, object],
+    checkout: pathlib.Path,
+    *,
+    cwd: pathlib.Path,
+) -> tuple[str, str, str | dict[str, t.Any]] | None:
+    """Return ``(section_label, entry_key, entry_value)`` reaching *checkout*.
+
+    Examples
+    --------
+    >>> raw = {
+    ...     "~/work/": {"weird": {"repo": "git+https://e.com/d.git", "path": "/w/docs"}}
+    ... }
+    >>> find_raw_entry_at_checkout(raw, pathlib.Path("/w/docs"), cwd=pathlib.Path("/"))
+    ('~/work/', 'weird', {'repo': 'git+https://e.com/d.git', 'path': '/w/docs'})
+    """
+    target = pathlib.Path(os.path.normpath(checkout))
+    for label, section in raw_config.items():
+        if not isinstance(label, str) or not isinstance(section, Mapping):
+            continue
+        for key, value in section.items():
+            if not isinstance(key, str) or not isinstance(value, (str, dict)):
+                continue
+            repo = expand_single_entry(label, key, value, cwd=cwd)
+            if repo is not None and entry_directory(repo, cwd) == target:
+                return label, key, value
+    return None
+
+
+def file_handle_notices(
+    config_data: Mapping[str, object],
+    file: pathlib.Path,
+    *,
+    scope: ScopeLabel | None,
+    cwd: pathlib.Path,
+) -> list[HandleNotice]:
+    """Return shared-handle notices inside one configuration file's data.
+
+    Examples
+    --------
+    >>> data = {
+    ...     "/w/": {
+    ...         "a": {"repo": "git+https://e.com/a.git", "alias": "x"},
+    ...         "x": "git+https://e.com/x.git",
+    ...     },
+    ... }
+    >>> [n.summary for n in file_handle_notices(
+    ...     data, pathlib.Path("/c.yaml"), scope="user", cwd=pathlib.Path("/")
+    ... )]
+    ["handle 'x'"]
+    """
+    repos = _expand_leniently(config_data, cwd=cwd)
+    merged = {_identity(repo): repo for repo in repos}
+    by_key = dict.fromkeys(merged, file)
+    return _shared_handle_notices(
+        merged,
+        by_key,
+        by_key,
+        {file: scope} if scope else {},
+        cwd,
+        in_file=True,
+    )
+
+
+def _shared_handles(
+    merged: Mapping[pathlib.Path, ConfigDict],
+) -> dict[str, list[tuple[pathlib.Path, HandleKind, ConfigDict]]]:
+    """Return case-sensitive handles claimed by two or more entries, one an alias."""
+    claims: dict[str, list[tuple[pathlib.Path, HandleKind, ConfigDict]]] = {}
+    for key, repo in merged.items():
+        claims.setdefault(repo["name"], []).append((key, "name", repo))
+        alias = repo.get("alias")
+        if alias:
+            claims.setdefault(alias, []).append((key, "alias", repo))
+    return {
+        handle: sorted(group, key=lambda claim: (str(claim[0]), claim[1]))
+        for handle, group in claims.items()
+        if len({key for key, _kind, _repo in group}) >= 2
+        and any(kind == "alias" for _key, kind, _repo in group)
+    }
+
+
+def _identity(repo: ConfigDict) -> pathlib.Path:
+    """Return the merge identity of an entry: its checkout parent and name."""
+    return pathlib.Path(repo["path"]).parent / repo["name"]
 
 
 def _entries_diverge(displaced: ConfigDict, winner: ConfigDict) -> bool:
@@ -668,6 +1596,8 @@ def load_scoped_configs(
     include_project: bool = True,
     trust_project: bool = False,
     warn_legacy_options: bool = True,
+    terms: Sequence[str] = (),
+    notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
 
@@ -689,6 +1619,10 @@ def load_scoped_configs(
         (``--trust-project``).
     warn_legacy_options : bool
         Warn about entries still using top-level ``rev``/``shallow``/``depth``.
+    terms : Sequence[str]
+        Terms of the command; see :func:`load_configs`.
+    notices_out : list of HandleNotice, optional
+        Receives every handle notice; see :func:`load_configs`.
 
     Raises
     ------
@@ -703,6 +1637,9 @@ def load_scoped_configs(
             [config_path],
             cwd=cwd,
             warn_legacy_options=warn_legacy_options,
+            scope_labels={config_path: "explicit"},
+            terms=terms,
+            notices_out=notices_out,
         )
 
     sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
@@ -732,6 +1669,476 @@ def load_scoped_configs(
         cwd=cwd,
         warn_legacy_options=warn_legacy_options,
         gate=gate,
+        scope_labels={source.path: source.scope for source in sources},
+        terms=terms,
+        notices_out=notices_out,
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class KnownEntry:
+    """Effective repository entry seen across active scopes by configuration writers.
+
+    Attributes
+    ----------
+    identity : pathlib.Path
+        Merge identity, ``path.parent / name``.
+    name : str
+        Resolved repository name (``name:`` override, else workspace entry key).
+    alias : str | None
+        Effective non-redundant ``alias`` after scope merging, or ``None``.
+    file : pathlib.Path
+        Winning configuration file defining the entry.
+    scope : ScopeLabel
+        Configuration scope tier of ``file``.
+    checkout : pathlib.Path | None
+        Normalized checkout directory, or ``None`` to fall back to ``identity``.
+    alias_file : pathlib.Path | None
+        Configuration file declaring ``alias`` when preserved across a project
+        override, or ``None`` when ``file`` itself declares ``alias``.
+    alias_scope : ScopeLabel | None
+        Configuration scope tier of ``alias_file``, or ``None`` when matching
+        ``scope``.
+
+    Examples
+    --------
+    >>> entry = KnownEntry(
+    ...     pathlib.Path("/w/docs"), "docs", "lt-docs", pathlib.Path("/c.yaml"), "user"
+    ... )
+    >>> entry.where
+    PosixPath('/w/docs')
+    """
+
+    identity: pathlib.Path
+    name: str
+    alias: str | None
+    file: pathlib.Path
+    scope: ScopeLabel
+    checkout: pathlib.Path | None = None
+    alias_file: pathlib.Path | None = None
+    alias_scope: ScopeLabel | None = None
+
+    @property
+    def where(self) -> pathlib.Path:
+        """Checkout directory (falls back to ``identity``)."""
+        return self.checkout or self.identity
+
+    @property
+    def effective_alias_scope(self) -> ScopeLabel:
+        """Scope tier that owns ``alias``."""
+        return self.alias_scope or self.scope
+
+    def holder(self, kind: HandleKind) -> Holder:
+        """Return this definition formatted as a :class:`Holder`.
+
+        Examples
+        --------
+        >>> entry = KnownEntry(
+        ...     pathlib.Path("/w/docs"), "docs", "lt-docs",
+        ...     pathlib.Path("/c.yaml"), "user",
+        ... )
+        >>> print(entry.holder("alias"))
+        '/w/docs' (alias, /c.yaml (user scope))
+        """
+        if kind == "alias":
+            return Holder(
+                self.where,
+                kind,
+                self.alias_file or self.file,
+                self.alias_scope or self.scope,
+            )
+        return Holder(self.where, kind, self.file, self.scope)
+
+
+def active_scope_files(
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+) -> list[tuple[pathlib.Path, ScopeLabel]]:
+    r"""Return ``(path, scope)`` pairs for all existing files in the active stack.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     _ = (tmp_path / ".vcspull.yaml").write_text("{}\n", encoding="utf-8")
+    ...     [
+    ...         (p.name, s)
+    ...         for p, s in active_scope_files(cwd=tmp_path)
+    ...         if p.parent == tmp_path
+    ...     ]
+    [('.vcspull.yaml', 'user')]
+    """
+    cwd = cwd or pathlib.Path.cwd()
+    return [
+        (source.path, t.cast("ScopeLabel", source.scope))
+        for source in scopes.resolve_sources(cwd=cwd, include_project=include_project)
+    ]
+
+
+def _load_known_entries(
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+    trust_project: bool = False,
+    report: bool = True,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+    problems: list[str] | None = None,
+) -> list[KnownEntry]:
+    """Return effective post-merge entries across the configuration scopes in effect."""
+    cwd = cwd or pathlib.Path.cwd()
+    sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
+    trusted = scopes.read_trusted(scopes.trust_state_file())
+    consent = trust_project or scopes.env_flag("VCSPULL_YES")
+    valid_sources: list[scopes.ConfigSource] = []
+    cached = expanded if expanded is not None else {}
+    for source in sources:
+        try:
+            repos = _load_file_repos(
+                source.path,
+                cwd,
+                merge_duplicates=True,
+                warn_legacy_options=False,
+                warn=_no_log,
+                info=_no_log,
+            )
+        except (exc.VCSPullError, yaml.YAMLError, TypeError, ValueError, OSError) as e:
+            mark = getattr(e, "problem_mark", None)
+            if isinstance(e, yaml.YAMLError):
+                reason = (
+                    f"invalid YAML at line {mark.line + 1}" if mark else "invalid YAML"
+                )
+            else:
+                reason = shorten_reason(
+                    " ".join(str(e).split()).removeprefix(f"{source.path}: ")
+                )
+            line = (
+                f"{PrivatePath(source.path)} could not be read ({reason}); "
+                "handles in it were not checked"
+            )
+            if problems is not None:
+                problems.append(line)
+            if report:
+                log.warning("%s", line)
+            continue
+        cached[os.path.realpath(source.path)] = repos
+        escaping = scopes.requires_trust(
+            source,
+            repo_destinations(repos),
+            cwd=cwd,
+            trusted=trusted,
+        )
+        if escaping and not consent:
+            line = (
+                f"{PrivatePath(source.path)} is an untrusted project config; "
+                "handles in it were not checked (pass --trust-project to "
+                "include it)"
+            )
+            if problems is not None:
+                problems.append(line)
+            if report:
+                log.warning("%s", line)
+            continue
+        valid_sources.append(source)
+
+    scope_by_path: dict[pathlib.Path, ScopeLabel] = {
+        source.path: t.cast("ScopeLabel", source.scope) for source in valid_sources
+    }
+    merged = _merge_files(
+        [source.path for source in valid_sources],
+        cwd,
+        merge_duplicates=True,
+        warn_legacy_options=False,
+        gate=None,
+        scope_labels=scope_by_path,
+        report=False,
+        expanded=cached,
+    )
+    return [
+        KnownEntry(
+            identity=key,
+            name=repo["name"],
+            alias=repo.get("alias"),
+            file=merged.origins[key],
+            scope=scope_by_path[merged.origins[key]],
+            checkout=entry_directory(repo, cwd),
+            alias_file=merged.alias_origins.get(key),
+            alias_scope=(
+                scope_by_path[merged.alias_origins[key]]
+                if key in merged.alias_origins
+                else None
+            ),
+        )
+        for key, repo in merged.entries.items()
+    ]
+
+
+def shorten_reason(text: str, *, limit: int = 300) -> str:
+    r"""Collapse *text* onto one line, truncating on a word boundary.
+
+    Examples
+    --------
+    >>> shorten_reason("one\n  two  three")
+    'one two three'
+    >>> shorten_reason("alpha beta gamma", limit=12)
+    'alpha beta...'
+    """
+    one = " ".join(str(text).split())
+    if len(one) <= limit:
+        return one
+    return one[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
+def _no_log(*args: object, **kwargs: object) -> None:
+    """No-op logger callback for silent merges."""
+
+
+def _known_from_raw(
+    raw_config: Mapping[str, object],
+    file: pathlib.Path,
+    scope: ScopeLabel,
+    *,
+    cwd: pathlib.Path,
+) -> list[KnownEntry]:
+    """Return :class:`KnownEntry` items from a raw configuration mapping."""
+    repos = _expand_leniently(raw_config, cwd=cwd)
+    return [
+        KnownEntry(
+            identity=_identity(repo),
+            name=repo["name"],
+            alias=repo.get("alias"),
+            file=file,
+            scope=scope,
+            checkout=entry_directory(repo, cwd),
+        )
+        for repo in repos
+    ]
+
+
+def _known_conflict(
+    known: Sequence[KnownEntry],
+    name: str,
+    alias: str | None,
+    *,
+    identity: pathlib.Path | None,
+    project: bool | None,
+) -> tuple[str, Holder] | None:
+    """Return the first handle collision as ``(reason, holder)``."""
+    for entry in known:
+        if entry.identity == identity:
+            continue
+        if (
+            entry.alias
+            and entry.alias == name
+            and (
+                project is None or (entry.effective_alias_scope == "project") == project
+            )
+        ):
+            held = entry.holder("alias")
+            return f"name {name!r} equals the alias of {held}", held
+        if (
+            alias is not None
+            and entry.name == alias
+            and (project is None or (entry.scope == "project") == project)
+        ):
+            held = entry.holder("name")
+            return f"alias {alias!r} equals the name of {held}", held
+        if (
+            alias is not None
+            and entry.alias
+            and entry.alias == alias
+            and (
+                project is None or (entry.effective_alias_scope == "project") == project
+            )
+        ):
+            held = entry.holder("alias")
+            return f"alias {alias!r} equals the alias of {held}", held
+    return None
+
+
+def file_scope(
+    file: pathlib.Path,
+    *,
+    explicit: bool = False,
+    cwd: pathlib.Path | None = None,
+) -> ScopeLabel:
+    """Return the scope label printed in handle diagnostics for *file*.
+
+    Examples
+    --------
+    >>> file_scope(pathlib.Path("/c/a.yaml"), explicit=True)
+    'explicit'
+    """
+    if explicit:
+        return "explicit"
+    cwd = cwd or pathlib.Path.cwd()
+    real = os.path.realpath(file)
+    for source in scopes.resolve_sources(cwd=cwd):
+        if os.path.realpath(source.path) == real:
+            return t.cast("ScopeLabel", source.scope)
+    classified = scopes.classify_scope(file, cwd=cwd, home=pathlib.Path.home())
+    if classified == "external":
+        return "explicit"
+    return t.cast("ScopeLabel", classified)
+
+
+def scope_of_file(
+    file: pathlib.Path,
+    known: Sequence[KnownEntry],
+    *,
+    explicit: bool = False,
+    cwd: pathlib.Path | None = None,
+) -> ScopeLabel:
+    """Return the scope of *file* from *known*, falling back to :func:`file_scope`.
+
+    Examples
+    --------
+    >>> scope_of_file(pathlib.Path("/h/a.yaml"), [], explicit=True)
+    'explicit'
+    """
+    if explicit:
+        return "explicit"
+    real = os.path.realpath(file)
+    for entry in known:
+        if os.path.realpath(entry.file) == real:
+            return entry.scope
+    return file_scope(file, explicit=False, cwd=cwd)
+
+
+def check_alias_conflict(
+    raw_config: Mapping[str, object],
+    name: str,
+    alias: str | None = None,
+    *,
+    known: Sequence[KnownEntry] = (),
+    identity: pathlib.Path | None = None,
+    target: pathlib.Path | None = None,
+    cwd: pathlib.Path | None = None,
+    as_loaded: bool = False,
+    explicit: bool = False,
+) -> str | None:
+    """Return why a writer must refuse ``name`` or ``alias``, or ``None``.
+
+    Examples
+    --------
+    >>> other = KnownEntry(
+    ...     pathlib.Path("/r/docs"), "docs", "shared",
+    ...     pathlib.Path("/h/a.yaml"), "user",
+    ... )
+    >>> print(check_alias_conflict({}, "new", "shared", known=[other]))
+    alias 'shared' equals the alias of '/r/docs' (alias, /h/a.yaml (user scope))
+    >>> print(check_alias_conflict({}, "new", "new"))
+    alias 'new' equals its own name
+    """
+    if alias is not None and alias == name:
+        return f"alias {alias!r} equals its own name"
+    cwd = cwd or pathlib.Path.cwd()
+    other_known = list(known)
+    if target is not None:
+        target_real = os.path.realpath(target)
+        target_scope = scope_of_file(target, known, explicit=explicit, cwd=cwd)
+        if as_loaded and any(
+            os.path.realpath(entry.file) == target_real for entry in known
+        ):
+            target_entries = [
+                dataclasses.replace(
+                    entry,
+                    scope=target_scope,
+                    alias_scope=(
+                        target_scope
+                        if entry.alias_file is None
+                        or os.path.realpath(entry.alias_file) == target_real
+                        else entry.alias_scope
+                    ),
+                )
+                for entry in known
+                if os.path.realpath(entry.file) == target_real
+            ]
+        else:
+            target_entries = _known_from_raw(raw_config, target, target_scope, cwd=cwd)
+        in_target = _known_conflict(
+            target_entries, name, alias, identity=identity, project=None
+        )
+        if in_target is not None:
+            return in_target[0]
+        other_known = [
+            entry for entry in known if os.path.realpath(entry.file) != target_real
+        ]
+    in_stack = _known_conflict(
+        other_known, name, alias, identity=identity, project=False
+    )
+    return in_stack[0] if in_stack is not None else None
+
+
+def project_handle_warning(
+    known: Sequence[KnownEntry],
+    name: str,
+    alias: str | None = None,
+    *,
+    identity: pathlib.Path | None = None,
+    target: pathlib.Path | None = None,
+) -> str | None:
+    """Return a warning when only a project file above ``cwd`` holds the handle.
+
+    Examples
+    --------
+    >>> held = KnownEntry(
+    ...     pathlib.Path("/r/docs"), "docs", "shared",
+    ...     pathlib.Path("/p/.vcspull.yaml"), "project",
+    ... )
+    >>> print(project_handle_warning([held], "new", "shared"))
+    alias 'shared' equals the alias of '/r/docs' (alias, /p/.vcspull.yaml (...
+    """
+    candidates = (
+        [
+            entry
+            for entry in known
+            if os.path.realpath(entry.file) != os.path.realpath(target)
+        ]
+        if target is not None
+        else known
+    )
+    found = _known_conflict(candidates, name, alias, identity=identity, project=True)
+    if found is None:
+        return None
+    conflict, holder = found
+    return (
+        f"{conflict}; the handle will select both from inside that project; "
+        f"{_handle_remedy([holder])}"
+    )
+
+
+def known_entries_for_writer(
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+    trust_project: bool = False,
+    report: bool = True,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+    problems: list[str] | None = None,
+) -> list[KnownEntry]:
+    r"""Return effective post-merge definitions across scopes for writer checks.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     cfg = tmp_path / ".vcspull.yaml"
+    ...     _ = cfg.write_text(
+    ...         "~/w/:\n  a: git+https://e.com/a.git\n", encoding="utf-8"
+    ...     )
+    ...     [e.scope for e in known_entries_for_writer(cwd=tmp_path)]
+    ['user']
+    """
+    return _load_known_entries(
+        cwd=cwd,
+        include_project=include_project,
+        trust_project=trust_project,
+        report=report,
+        expanded=expanded,
+        problems=problems,
     )
 
 
@@ -977,6 +2384,26 @@ def in_dir(
     ]
 
 
+def unique_repos(repos: Iterable[ConfigDict]) -> list[ConfigDict]:
+    """Deduplicate *repos* by merge identity while preserving first-seen order.
+
+    Examples
+    --------
+    >>> a = {"name": "docs", "path": pathlib.Path("/r/docs")}
+    >>> b = {"name": "x", "path": pathlib.Path("/r/x")}
+    >>> [r["name"] for r in unique_repos([a, a, b])]
+    ['docs', 'x']
+    """
+    seen: set[pathlib.Path] = set()
+    unique: list[ConfigDict] = []
+    for repo in repos:
+        key = _identity(repo)
+        if key not in seen:
+            seen.add(key)
+            unique.append(repo)
+    return unique
+
+
 def filter_repos(
     config: list[ConfigDict],
     path: pathlib.Path | t.Literal["*"] | str | None = None,
@@ -985,7 +2412,8 @@ def filter_repos(
 ) -> list[ConfigDict]:
     """Return a :py:obj:`list` list of repos from (expanded) config file.
 
-    path, vcs_url and name all support fnmatch.
+    path, vcs_url and name all support fnmatch. ``name`` matches an entry's
+    name or its case-sensitive ``alias``.
 
     Parameters
     ----------
@@ -996,7 +2424,7 @@ def filter_repos(
     vcs_url : str, Optional
         url of vcs remote, fn match pattern supported
     name : str, Optional
-        project name, fnmatch pattern supported
+        project name or alias, fnmatch pattern supported
 
     Returns
     -------
@@ -1029,7 +2457,12 @@ def filter_repos(
 
     if name:
         repo_list.extend(
-            [r for r in config if fnmatch.fnmatch(str(r.get("name")), name)],
+            [
+                r
+                for r in config
+                if fnmatch.fnmatch(str(r.get("name")), name)
+                or ("alias" in r and fnmatch.fnmatchcase(r["alias"], name))
+            ],
         )
 
     return repo_list
@@ -1137,9 +2570,8 @@ def save_config_yaml(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -
     ...     "myrepo" in p.read_text(encoding="utf-8")
     True
     """
-    yaml_content = ConfigReader._dump(
+    yaml_content = ConfigReader(data).dump(
         fmt="yaml",
-        content=data,
         indent=2,
     )
     _atomic_write(config_file_path, yaml_content)
@@ -1165,9 +2597,8 @@ def save_config_json(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -
     ...     "~/code/" in loaded
     True
     """
-    json_content = ConfigReader._dump(
+    json_content = ConfigReader(data).dump(
         fmt="json",
-        content=data,
         indent=2,
     )
     _atomic_write(config_file_path, json_content)
@@ -1359,6 +2790,7 @@ def build_repo_entry(
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
+    alias: str | None = None,
 ) -> dict[str, t.Any]:
     """Build a raw per-repository config entry for ``add``/``discover``.
 
@@ -1376,6 +2808,8 @@ def build_repo_entry(
         If ``True``, record ``git.depth: 1`` (clone ``--depth 1``).
     depth : int | None
         If set, record ``git.depth: N`` (clone ``--depth N``).
+    alias : str | None
+        If set, record it as the entry's ``alias``.
 
     Returns
     -------
@@ -1386,6 +2820,9 @@ def build_repo_entry(
     --------
     >>> build_repo_entry("git+https://github.com/u/r.git")
     {'repo': 'git+https://github.com/u/r.git'}
+
+    >>> build_repo_entry("git+https://github.com/u/r.git", alias="r-docs")
+    {'repo': 'git+https://github.com/u/r.git', 'alias': 'r-docs'}
 
     >>> build_repo_entry("git+https://github.com/u/r.git", rev="v1.0.0")
     {'repo': 'git+https://github.com/u/r.git', 'working_copy': {'rev': 'v1.0.0'}}
@@ -1402,6 +2839,8 @@ def build_repo_entry(
     {'repo': 'git+https://github.com/u/r.git', 'git': {'depth': 50}}
     """
     entry: dict[str, t.Any] = {"repo": url}
+    if alias is not None:
+        entry["alias"] = alias
     if rev:
         entry["working_copy"] = {"rev": rev}
     if depth is not None:
@@ -1711,22 +3150,80 @@ def save_config_yaml_with_items(
     ...     "flask" in content and "django" in content
     True
     """
+    _atomic_write(config_file_path, _render_config_yaml_items(items))
+
+
+def _render_config_yaml_items(
+    items: Sequence[tuple[str, object]],
+    *,
+    sort_keys: bool = True,
+) -> str:
+    """Return the YAML text :func:`save_config_yaml_with_items` writes."""
     documents: list[str] = []
 
     for label, section in items:
-        dumped = ConfigReader._dump(
-            fmt="yaml",
-            content={label: section},
-            indent=2,
-        ).rstrip()
+        dumped = (
+            ConfigReader({label: section})
+            .dump(
+                fmt="yaml",
+                indent=2,
+                sort_keys=sort_keys,
+            )
+            .rstrip()
+        )
         if dumped:
             documents.append(dumped)
 
     yaml_content = "\n".join(documents)
     if yaml_content:
         yaml_content += "\n"
+    return yaml_content
 
-    _atomic_write(config_file_path, yaml_content)
+
+def render_config_items(
+    config_file_path: pathlib.Path,
+    items: Sequence[tuple[str, object]],
+    *,
+    sort_keys: bool = True,
+) -> str:
+    r"""Return the serialized text for *items* matching *config_file_path*'s format.
+
+    Examples
+    --------
+    >>> render_config_items(pathlib.Path("c.json"), [("~/a/", {"x": "u"})])
+    '{\n  "~/a/": {\n    "x": "u"\n  }\n}'
+    >>> print(render_config_items(
+    ...     pathlib.Path("c.yaml"), [("~/a/", {"b": "u", "a": "v"})], sort_keys=False
+    ... ))
+    ~/a/:
+      b: u
+      a: v
+    <BLANKLINE>
+    """
+    if config_format_from_path(config_file_path) == "json":
+        return ConfigReader(dict(items)).dump(fmt="json", indent=2)
+    return _render_config_yaml_items(items, sort_keys=sort_keys)
+
+
+def save_config_items(
+    config_file_path: pathlib.Path,
+    items: Sequence[tuple[str, object]],
+    *,
+    sort_keys: bool = True,
+) -> None:
+    r"""Write *items* atomically to *config_file_path*.
+
+    Examples
+    --------
+    >>> p = tmp_path / "out.yaml"
+    >>> save_config_items(p, [("~/w/", {"b": "u", "a": "v"})], sort_keys=False)
+    >>> p.read_text(encoding="utf-8")
+    '~/w/:\n  b: u\n  a: v\n'
+    """
+    _atomic_write(
+        config_file_path,
+        render_config_items(config_file_path, items, sort_keys=sort_keys),
+    )
 
 
 _VALID_OPS: frozenset[str] = frozenset({"import", "add", "discover", "fmt", "merge"})
@@ -1908,6 +3405,83 @@ def _classify_merge_action(
     return MergeAction.KEEP_EXISTING
 
 
+def _effective_raw_alias(entry: object, key: str) -> str | None:
+    """Return the non-redundant string ``alias`` from raw *entry*, or ``None``."""
+    if not isinstance(entry, Mapping):
+        return None
+    alias = entry.get("alias")
+    if not isinstance(alias, str) or not alias:
+        return None
+    resolved_name = entry.get("name")
+    name = resolved_name if isinstance(resolved_name, str) and resolved_name else key
+    return None if alias == name else alias
+
+
+def _alias_fate(kept: object, dropped: object, *, key: str = "") -> str:
+    """Describe kept/dropped aliases when merging duplicate workspace sections.
+
+    Examples
+    --------
+    >>> _alias_fate({"repo": "u", "alias": "a"}, {"repo": "v", "alias": "b"}, key="d")
+    "; alias 'a' kept, alias 'b' dropped"
+    >>> _alias_fate({"repo": "u"}, {"repo": "v", "alias": "b"}, key="d")
+    "; no alias kept, alias 'b' dropped"
+    >>> _alias_fate({"repo": "u", "alias": "a"}, {"repo": "v"}, key="d")
+    ''
+    >>> _alias_fate({"repo": "u"}, {"repo": "v", "alias": "d"}, key="d")
+    ''
+    """
+    dropped_alias = _effective_raw_alias(dropped, key)
+    kept_alias = _effective_raw_alias(kept, key)
+    if not dropped_alias or dropped_alias == kept_alias:
+        return ""
+    held = f"alias '{kept_alias}' kept" if kept_alias else "no alias kept"
+    return f"; {held}, alias '{dropped_alias}' dropped"
+
+
+def duplicate_alias_drops(
+    occurrences: Sequence[object],
+) -> list[tuple[str, object, Mapping[str, object]]]:
+    """Return ``(key, kept, dropped)`` for each alias a repeated section drops.
+
+    Examples
+    --------
+    >>> drops = duplicate_alias_drops(
+    ...     [{"docs": {"repo": "u"}}, {"docs": {"repo": "v", "alias": "a"}}]
+    ... )
+    >>> [(key, dropped["alias"]) for key, _kept, dropped in drops]
+    [('docs', 'a')]
+    """
+    if not all(isinstance(entry, dict) for entry in occurrences):
+        return []
+    merged: dict[str, object] = {}
+    drops: list[tuple[str, object, Mapping[str, object]]] = []
+    for entry in occurrences:
+        assert isinstance(entry, dict)
+        for key, value in entry.items():
+            if not isinstance(key, str):
+                continue
+            if key not in merged:
+                merged[key] = value
+            elif merged[key] != value:
+                if _classify_merge_action(merged[key], value) is (
+                    MergeAction.KEEP_INCOMING
+                ):
+                    kept, dropped = value, merged[key]
+                    merged[key] = value
+                else:
+                    kept, dropped = merged[key], value
+                dropped_alias = _effective_raw_alias(dropped, key)
+                kept_alias = _effective_raw_alias(kept, key)
+                if (
+                    dropped_alias
+                    and dropped_alias != kept_alias
+                    and isinstance(dropped, Mapping)
+                ):
+                    drops.append((key, kept, dropped))
+    return drops
+
+
 def merge_duplicate_workspace_root_entries(
     label: str,
     occurrences: list[t.Any],
@@ -1938,12 +3512,14 @@ def merge_duplicate_workspace_root_entries(
             elif merged[repo_name] != repo_config:
                 action = _classify_merge_action(merged[repo_name], repo_config)
                 if action == MergeAction.KEEP_INCOMING:
+                    displaced = merged[repo_name]
                     merged[repo_name] = copy.deepcopy(repo_config)
                     reason = get_pin_reason(repo_config)
                     suffix = f" ({reason})" if reason else ""
                     conflicts.append(
                         f"'{label}': pinned entry for '{repo_name}'"
                         f" displaced earlier definition{suffix}"
+                        f"{_alias_fate(repo_config, displaced, key=repo_name)}"
                     )
                 else:  # KEEP_EXISTING
                     reason = get_pin_reason(merged[repo_name])
@@ -1954,10 +3530,50 @@ def merge_duplicate_workspace_root_entries(
                     )
                     suffix = f" ({reason})" if reason else ""
                     conflicts.append(
-                        f"'{label}': keeping {qualifier}entry for '{repo_name}'{suffix}"
+                        f"'{label}': keeping {qualifier}entry for "
+                        f"'{repo_name}'{suffix}"
+                        f"{_alias_fate(merged[repo_name], repo_config, key=repo_name)}"
                     )
 
     return merged, conflicts, change_count
+
+
+def loader_order(
+    items: Sequence[tuple[object, object]],
+) -> list[tuple[int, object, object, object]]:
+    """Return ``(item_index, label, key, value)`` for each entry the loader keeps.
+
+    Examples
+    --------
+    >>> items = [("~/w/", {"a": "u1"}), ("~/w/", {"a": "u2", "b": "v"})]
+    >>> [(index, key, value) for index, _label, key, value in loader_order(items)]
+    [(0, 'a', 'u1'), (1, 'b', 'v')]
+    """
+    positions: dict[object, list[int]] = {}
+    for index, (label, _section) in enumerate(items):
+        positions.setdefault(label, []).append(index)
+    ordered: list[tuple[int, object, object, object]] = []
+    for indexes in positions.values():
+        if len(indexes) > 1 and not all(
+            isinstance(items[index][1], dict) for index in indexes
+        ):
+            indexes = indexes[-1:]
+        kept: dict[object, tuple[int, object]] = {}
+        for index in indexes:
+            section = items[index][1]
+            if not isinstance(section, dict):
+                continue
+            for key, value in section.items():
+                if key not in kept or (
+                    kept[key][1] != value
+                    and _classify_merge_action(kept[key][1], value)
+                    is MergeAction.KEEP_INCOMING
+                ):
+                    kept[key] = (index, value)
+        ordered.extend(
+            (index, items[index][0], key, value) for key, (index, value) in kept.items()
+        )
+    return ordered
 
 
 def merge_duplicate_workspace_roots(

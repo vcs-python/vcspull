@@ -572,3 +572,117 @@ def test_comment_only_project_config_loads_as_empty(
     write_config(scoped_tree / ".vcspull.yaml", "# nothing yet\n")
 
     assert "inner" in _by_name(config.load_scoped_configs(cwd=scoped_tree))
+
+
+def test_nearer_user_file_replaces_entry_and_warns_on_lost_alias(
+    scoped_tree: pathlib.Path,
+    config_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A nearer user file replacing an entry without its alias loses that alias."""
+    home = pathlib.Path.home()
+    (config_path / "main.yaml").unlink(missing_ok=True)
+    write_config(
+        config_path / "base.yaml",
+        "~/work/libtmux/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/lt-docs.git\n"
+        "    alias: libtmux-docs\n",
+    )
+    write_config(
+        home / ".vcspull.yaml",
+        "~/work/libtmux/:\n  docs:\n    repo: git+https://example.com/lt-docs-v2.git\n",
+    )
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        repos_quiet = config.load_scoped_configs(
+            cwd=scoped_tree,
+            include_project=False,
+            terms=("docs",),
+        )
+    assert len(repos_quiet) == 1
+    assert "alias" not in repos_quiet[0]
+    assert [
+        r
+        for r in caplog.records
+        if r.levelname == "WARNING" and "lost" in r.getMessage()
+    ] == []
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        config.load_scoped_configs(
+            cwd=scoped_tree,
+            include_project=False,
+            terms=("libtmux-docs",),
+        )
+    lost_warnings = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "is lost:" in r.getMessage()
+    ]
+    assert len(lost_warnings) == 1
+    assert "alias 'libtmux-docs' of the entry 'docs' is lost:" in lost_warnings[0]
+    assert (
+        ".vcspull.yaml (user scope) replaces the entry without an alias"
+        in (lost_warnings[0])
+    )
+
+
+def test_project_file_never_removes_or_replaces_user_or_system_alias(
+    scoped_tree: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A project file redefining a checkout cannot remove or replace a user alias."""
+    home = pathlib.Path.home()
+    write_config(
+        home / ".vcspull.yaml",
+        f"{scoped_tree}/vendor/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/user-docs.git\n"
+        "    alias: libtmux-docs\n",
+    )
+    write_config(
+        scoped_tree / ".vcspull.yaml",
+        "./vendor/:\n  docs:\n    repo: git+https://example.com/proj-docs.git\n",
+    )
+
+    notices: list[config.HandleNotice] = []
+    with caplog.at_level("WARNING"):
+        repos = config.load_scoped_configs(
+            cwd=scoped_tree,
+            terms=("libtmux-docs",),
+            notices_out=notices,
+        )
+    by_name = _by_name(repos)
+    assert by_name["docs"]["alias"] == "libtmux-docs"
+    assert by_name["docs"]["url"] == "git+https://example.com/proj-docs.git"
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "is kept:" in r.getMessage()
+    ] == []
+    assert [n.summary for n in notices if n.kind == "kept"] == [
+        "alias 'libtmux-docs' kept"
+    ]
+
+    write_config(
+        scoped_tree / ".vcspull.yaml",
+        "./vendor/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/proj-docs.git\n"
+        "    alias: hijack-docs\n",
+    )
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        repos2 = config.load_scoped_configs(cwd=scoped_tree, terms=("hijack-docs",))
+    by_name2 = _by_name(repos2)
+    assert by_name2["docs"]["alias"] == "libtmux-docs"
+    ignored = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "is ignored:" in r.getMessage()
+    ]
+    assert len(ignored) == 1
+    assert "alias 'hijack-docs' of the entry 'docs'" in ignored[0]
+    assert "keeps its alias 'libtmux-docs'" in ignored[0]

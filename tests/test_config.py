@@ -19,9 +19,12 @@ from vcspull.config import (
     merge_duplicate_workspace_root_entries,
     migrate_repo_entry,
     resolve_clone_depth,
+    save_config_yaml,
 )
 from vcspull.exc import VCSPullError
 from vcspull.validator import is_valid_config
+
+from .helpers import write_config
 
 if t.TYPE_CHECKING:
     import pathlib
@@ -1028,3 +1031,276 @@ def test_load_rejects_recursive_metadata(
         migrate_repo_entry(
             {"repo": "git+https://example.com/r.git", "metadata": metadata}
         )
+
+
+class AliasValidationFixture(t.NamedTuple):
+    """Invalid alias input and the diagnostic substring expected at load."""
+
+    test_id: str
+    value: object
+    expected_message: str
+
+
+ALIAS_VALIDATION_FIXTURES: list[AliasValidationFixture] = [
+    AliasValidationFixture(
+        "empty-string",
+        "",
+        "expected a nonempty string; an alias must start with a letter",
+    ),
+    AliasValidationFixture(
+        "leading-hyphen",
+        "-flag",
+        "must start with a letter, digit, or underscore",
+    ),
+    AliasValidationFixture(
+        "leading-dot",
+        ".hidden",
+        "must start with a letter, digit, or underscore",
+    ),
+    AliasValidationFixture(
+        "contains-slash",
+        "libtmux/docs",
+        "contain only letters, digits, _, ., and -",
+    ),
+    AliasValidationFixture(
+        "over-255-chars",
+        "a" * 256,
+        "at most 255 characters",
+    ),
+    AliasValidationFixture(
+        "yaml-boolean",
+        True,
+        "got the boolean true",
+    ),
+    AliasValidationFixture(
+        "yaml-integer",
+        123,
+        "got the number 123",
+    ),
+    AliasValidationFixture(
+        "yaml-null",
+        None,
+        "got null, an empty value",
+    ),
+    AliasValidationFixture(
+        "list-of-aliases",
+        ["libtmux-docs", "lt-docs"],
+        "got a list; an entry holds one alias",
+    ),
+    AliasValidationFixture(
+        "mapping-alias",
+        {"primary": "libtmux-docs"},
+        "got a mapping; an entry holds one alias",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(AliasValidationFixture._fields),
+    ALIAS_VALIDATION_FIXTURES,
+    ids=[case.test_id for case in ALIAS_VALIDATION_FIXTURES],
+)
+def test_alias_validation_and_single_alias_contract(
+    tmp_path: pathlib.Path,
+    test_id: str,
+    value: object,
+    expected_message: str,
+) -> None:
+    """Invalid or multi-valued aliases fail at load and state the rule."""
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/libtmux/": {
+                "docs": {
+                    "repo": "git+https://github.com/libtmux/docs.git",
+                    "alias": value,
+                },
+            },
+        },
+    )
+    with pytest.raises(VCSPullError) as exc_info:
+        config.load_configs([config_file], cwd=tmp_path)
+    assert "alias" in str(exc_info.value)
+    assert expected_message in str(exc_info.value)
+
+
+def test_alias_case_sensitivity_and_unrestricted_directory_names(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Aliases are case-sensitive while directory keys stay unrestricted."""
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/": {
+                "a+b@2": {
+                    "repo": "git+https://example.com/ab.git",
+                    "alias": "LibtmuxDocs",
+                },
+            },
+        },
+    )
+    repos = config.load_configs([config_file], cwd=tmp_path)
+    assert len(repos) == 1
+    assert repos[0]["name"] == "a+b@2"
+    assert repos[0]["alias"] == "LibtmuxDocs"
+    assert [r["name"] for r in config.filter_repos(repos, name="LibtmuxDocs")] == [
+        "a+b@2"
+    ]
+    assert config.filter_repos(repos, name="libtmuxdocs") == []
+    assert [r["name"] for r in config.filter_repos(repos, name="Libtmux*")] == ["a+b@2"]
+    assert config.filter_repos(repos, name="libtmux*") == []
+
+
+def test_self_alias_ignored_at_load(tmp_path: pathlib.Path) -> None:
+    """An alias equal to the entry's resolved name is ignored at load."""
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/": {
+                "docs": {
+                    "repo": "git+https://example.com/docs.git",
+                    "alias": "docs",
+                },
+                "raw-key": {
+                    "repo": "git+https://example.com/renamed.git",
+                    "name": "renamed",
+                    "alias": "renamed",
+                },
+                "Docs": {
+                    "repo": "git+https://example.com/Docs.git",
+                    "alias": "docs",
+                },
+            },
+        },
+    )
+    repos = {r["name"]: r for r in config.load_configs([config_file], cwd=tmp_path)}
+    assert "alias" not in repos["docs"]
+    assert "alias" not in repos["renamed"]
+    assert repos["Docs"]["alias"] == "docs"
+
+
+def test_duplicate_names_across_roots_never_warn_without_alias(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Same directory name under multiple workspace roots is never a shared handle."""
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/libtmux/": {"docs": "git+https://example.com/lt-docs.git"},
+            "~/study/python/": {"docs": "git+https://example.com/py-docs.git"},
+        },
+    )
+    notices: list[config.HandleNotice] = []
+    with caplog.at_level("WARNING"):
+        repos = config.load_configs(
+            [config_file],
+            cwd=tmp_path,
+            terms=("docs",),
+            notices_out=notices,
+        )
+    assert len(repos) == 2
+    assert notices == []
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+def test_handle_warning_trigger_and_unified_layout(
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Warnings fire once per handle only when a term matches alias and not own name."""
+    config_file = tmp_path / "repos.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/work/libtmux/": {
+                "docs": {
+                    "repo": "git+https://example.com/lt-docs.git",
+                    "alias": "libtmux-docs",
+                },
+            },
+            "~/study/tmux/": {
+                "manual": {
+                    "repo": "git+https://example.com/manual.git",
+                    "alias": "libtmux-docs",
+                },
+            },
+        },
+    )
+    for quiet_terms in ((), ("*",), ("docs",)):
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            config.load_configs(
+                [config_file],
+                cwd=tmp_path,
+                scope_labels={config_file: "user"},
+                terms=quiet_terms,
+            )
+        assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+    for noisy_terms in (
+        ("libtmux-docs",),
+        ("libtmux-*",),
+        ("libtmux-docs", "libtmux-*"),
+    ):
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            config.load_configs(
+                [config_file],
+                cwd=tmp_path,
+                scope_labels={config_file: "user"},
+                terms=noisy_terms,
+            )
+        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+        assert len(warnings) == 1
+        lines = warnings[0].splitlines()
+        assert lines[0].startswith("handle 'libtmux-docs' is shared by 2 entries;")
+        assert lines[1].startswith("    '")
+        assert "(alias," in lines[1]
+        assert "(user scope))" in lines[1]
+        assert lines[2].startswith("    '")
+        assert lines[3].endswith("(see 'vcspull config ls')")
+
+
+def test_duplicate_workspace_section_validates_dropped_aliases_and_ignores_self_alias(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Duplicate workspace sections reject malformed aliases and ignore self-aliases."""
+    for bad_fragment in (
+        "alias:\n      primary: a\n",
+        "alias:\n      - a\n      - b\n",
+        "alias: 123\n",
+        "alias: -bad\n",
+    ):
+        bad_file = write_config(
+            tmp_path / "dup-invalid.yaml",
+            "~/work/:\n"
+            "  docs:\n"
+            "    repo: git+https://example.com/one.git\n"
+            f"    {bad_fragment}"
+            "~/work/:\n"
+            "  docs:\n"
+            "    repo: git+https://example.com/two.git\n",
+        )
+        with pytest.raises(VCSPullError, match=r"\.alias:"):
+            config.load_configs([bad_file], cwd=tmp_path)
+
+    self_alias_dup = write_config(
+        tmp_path / "dup-self.yaml",
+        "~/work/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/one.git\n"
+        "~/work/:\n"
+        "  docs:\n"
+        "    repo: git+https://example.com/two.git\n"
+        "    alias: docs\n",
+    )
+    notices: list[config.HandleNotice] = []
+    repos = config.load_configs([self_alias_dup], cwd=tmp_path, notices_out=notices)
+    assert len(repos) == 1
+    assert "alias" not in repos[0]
+    assert [n for n in notices if n.kind == "dropped"] == []

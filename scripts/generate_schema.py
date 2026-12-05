@@ -17,7 +17,11 @@ from libvcs.url.registry import registry
 from pydantic import ConfigDict, TypeAdapter
 
 from vcspull import types as vcspull_types
-from vcspull.validator import EXTRA_EXPLICIT_URL_PATTERNS
+from vcspull.validator import (
+    ALIAS_MAX_LENGTH,
+    ALIAS_PATTERN,
+    EXTRA_EXPLICIT_URL_PATTERNS,
+)
 
 if t.TYPE_CHECKING:
     from libvcs._internal.types import VCSLiteral
@@ -279,6 +283,16 @@ def build_schema() -> dict[str, t.Any]:
     repo["anyOf"] = [{"required": ["repo"]}, {"required": ["url"]}]
     for key in ("name", "workspace_root"):
         set_prop(props, key, nonempty)
+    set_prop(
+        props,
+        "alias",
+        {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": ALIAS_MAX_LENGTH,
+            "pattern": ALIAS_PATTERN,
+        },
+    )
     set_prop(
         props,
         "metadata",

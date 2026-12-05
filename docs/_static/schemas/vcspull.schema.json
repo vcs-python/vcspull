@@ -264,9 +264,16 @@
           "minLength": 1
         },
         "name": {
-          "description": "Override the repository name taken from its workspace entry key.",
+          "description": "Override the repository name taken from its workspace entry key.\n\nThe name is also the checkout's directory name (``<workspace root>/<name>``),\nso it renames the directory too. ``alias`` adds a handle and changes neither.",
           "type": "string",
           "minLength": 1
+        },
+        "alias": {
+          "description": "Extra handle a term matches in addition to the name.\n\nOne case-sensitive string that starts with a letter, digit, or underscore,\ncontains only letters, digits, ``_``, ``.``, and ``-``, and is at most 255\ncharacters. Never changes the checkout directory or the name. An alias equal\nto the entry's own name is ignored.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,254}(?![\\s\\S])"
         },
         "path": {
           "description": "Override the default checkout path computed from the workspace and name.",
