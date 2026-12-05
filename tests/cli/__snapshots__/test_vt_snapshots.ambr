@@ -1600,69 +1600,71 @@
     r3[10..17]: fg=cyan
 # ---
 # name: test_vcspull_help_formatter_vt_snapshots[ansi_theme]
-  size=76x14 cursor=(9,34,vis=True) alt=False modes=[LNM]
+  size=76x14 cursor=(13,34,vis=True) alt=False modes=[LNM]
   ┌────────────────────────────────────────────────────────────────────────────┐
   │Synchronize VCS repositories.                                               │
+  │                                                                            │
+  │A term matches an entry's name or its alias ('alias:' key). A term that     │
+  │names an alias two entries share selects both.                              │
   │                                                                            │
   │examples:                                                                   │
   │  vcspull sync --all                                                        │
   │  vcspull sync --jobs 4 --all                                               │
   │  vcspull sync "django-*"                                                   │
+  │  vcspull sync libtmux-docs                                                 │
   │  vcspull sync --include-worktrees --all                                    │
   │  vcspull sync --dry-run --all                                              │
   │  vcspull sync -f ./myrepos.yaml --all                                      │
   │  vcspull sync -w ~/code myproject                                          │
-  │                                                                            │
-  │                                                                            │
-  │                                                                            │
-  │                                                                            │
   └────────────────────────────────────────────────────────────────────────────┘
   styles:
-    r2[0..9]: bold fg=blue
-    r3[2..9]: bold fg=magenta
-    r3[10..14]: bold fg=green
-    r3[15..20]: bold fg=cyan
-    r4[2..9]: bold fg=magenta
-    r4[10..14]: bold fg=green
-    r4[15..21]: bold fg=cyan
-    r4[22..23]: bold fg=yellow
-    r4[24..29]: bold fg=cyan
-    r5[2..9]: bold fg=magenta
-    r5[10..14]: bold fg=green
+    r5[0..9]: bold fg=blue
     r6[2..9]: bold fg=magenta
     r6[10..14]: bold fg=green
-    r6[15..34]: bold fg=cyan
-    r6[35..40]: bold fg=cyan
+    r6[15..20]: bold fg=cyan
     r7[2..9]: bold fg=magenta
     r7[10..14]: bold fg=green
-    r7[15..24]: bold fg=cyan
-    r7[25..30]: bold fg=cyan
+    r7[15..21]: bold fg=cyan
+    r7[22..23]: bold fg=yellow
+    r7[24..29]: bold fg=cyan
     r8[2..9]: bold fg=magenta
     r8[10..14]: bold fg=green
-    r8[15..17]: bold fg=green
-    r8[18..32]: bold fg=yellow
-    r8[33..38]: bold fg=cyan
     r9[2..9]: bold fg=magenta
     r9[10..14]: bold fg=green
-    r9[15..17]: bold fg=green
-    r9[18..24]: bold fg=yellow
+    r10[2..9]: bold fg=magenta
+    r10[10..14]: bold fg=green
+    r10[15..34]: bold fg=cyan
+    r10[35..40]: bold fg=cyan
+    r11[2..9]: bold fg=magenta
+    r11[10..14]: bold fg=green
+    r11[15..24]: bold fg=cyan
+    r11[25..30]: bold fg=cyan
+    r12[2..9]: bold fg=magenta
+    r12[10..14]: bold fg=green
+    r12[15..17]: bold fg=green
+    r12[18..32]: bold fg=yellow
+    r12[33..38]: bold fg=cyan
+    r13[2..9]: bold fg=magenta
+    r13[10..14]: bold fg=green
+    r13[15..17]: bold fg=green
+    r13[18..24]: bold fg=yellow
 # ---
 # name: test_vcspull_help_formatter_vt_snapshots[no_color_plain]
-  size=76x14 cursor=(9,34,vis=True) alt=False modes=[LNM]
+  size=76x14 cursor=(13,34,vis=True) alt=False modes=[LNM]
   ┌────────────────────────────────────────────────────────────────────────────┐
   │Synchronize VCS repositories.                                               │
+  │                                                                            │
+  │A term matches an entry's name or its alias ('alias:' key). A term that     │
+  │names an alias two entries share selects both.                              │
   │                                                                            │
   │examples:                                                                   │
   │  vcspull sync --all                                                        │
   │  vcspull sync --jobs 4 --all                                               │
   │  vcspull sync "django-*"                                                   │
+  │  vcspull sync libtmux-docs                                                 │
   │  vcspull sync --include-worktrees --all                                    │
   │  vcspull sync --dry-run --all                                              │
   │  vcspull sync -f ./myrepos.yaml --all                                      │
   │  vcspull sync -w ~/code myproject                                          │
-  │                                                                            │
-  │                                                                            │
-  │                                                                            │
-  │                                                                            │
   └────────────────────────────────────────────────────────────────────────────┘
 # ---
