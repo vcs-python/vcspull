@@ -77,6 +77,94 @@ $ vcspull import gl my-group \
 `--with-shared` has no effect in user mode or search mode; a warning is
 emitted if the flag is passed in those contexts.
 
+## Archived groups and subgroups
+
+By default, `vcspull import gitlab` excludes archived projects, projects inside
+archived groups or ancestor subgroups, and groups or projects scheduled for
+delayed deletion. You do not need `--skip-group` to keep retired subgroups out
+of your {ref}`configuration <configuration>`.
+
+Pass `--archived` when you want to import archived projects and archived
+subgroups as well:
+
+```console
+$ vcspull import gl my-group \
+    --mode org \
+    --workspace ~/code/ \
+    --archived
+```
+
+When a subgroup is archived on GitLab after an earlier import, running with
+`--sync` or `--prune` removes its stale repository entries and drops any
+workspace root section that pruning empties. Preview the reconciliation first
+with `--dry-run`:
+
+```vcspull-console
+$ vcspull import gl my-group \
+    --mode org \
+    --workspace ~/code/ \
+    --sync \
+    --dry-run
+→ Fetching repositories from GitLab...
+
+✓ Found 1 repositories
+  + core
+[DRY-RUN] Would prune: old-api (no longer on remote)
+[DRY-RUN] Would remove empty workspace section: ~/code/legacy-team/
+[DRY-RUN] Would prune 1 stale entries
+[DRY-RUN] 1 repositories unchanged
+
+→ Dry run complete. Would write to ~/.vcspull.yaml
+```
+
+Given this configuration file before archiving `my-group/legacy-team`:
+
+```yaml
+~/code/:
+  core:
+    repo: git+git@gitlab.com:my-group/core.git
+    metadata:
+      imported_from: gitlab:my-group
+~/code/legacy-team/:
+  old-api:
+    repo: git+git@gitlab.com:my-group/legacy-team/old-api.git
+    metadata:
+      imported_from: gitlab:my-group
+```
+
+Running `vcspull import gl my-group --mode org --workspace ~/code/ --sync`
+removes both `old-api` and the emptied `~/code/legacy-team/` workspace root:
+
+```yaml
+~/code/:
+  core:
+    repo: git+git@gitlab.com:my-group/core.git
+    metadata:
+      imported_from: gitlab:my-group
+```
+
+Pre-existing empty workspace sections (`~/placeholder/: {}`) and sections that
+still hold {ref}`pinned <config-pin>` or untracked entries are left intact. To
+keep a specific repository checkout after its GitLab subgroup is archived, pin
+that entry against `import` updates:
+
+```{literalinclude} ../../../examples/gitlab-subgroups.yaml
+:language: yaml
+```
+
+If you target a subgroup directly (`vcspull import gl my-group/legacy-team
+--mode org --workspace ~/code/legacy-team/ --sync`) after that subgroup or an
+ancestor group is archived, vcspull confirms the group's archived status with
+GitLab before pruning stale `gitlab:my-group/legacy-team` entries; an
+unauthenticated empty response on an active group never prunes existing
+entries.
+
+On `gitlab.com` and self-hosted GitLab 18.8 or newer, GitLab filters inactive
+ancestor namespaces server-side in a single listing request. On self-hosted
+GitLab releases earlier than 18.8, vcspull falls back automatically to
+inspecting the target group and its descendant groups so archived subgroups are
+still excluded.
+
 ## Skipping subgroups
 
 Use `--skip-group` to exclude all repositories whose owner path contains a
@@ -109,9 +197,11 @@ The flag matches any path segment: `--skip-group bots` skips repos owned by
 ## Authentication
 
 - **Env vars**: `GITLAB_TOKEN` (primary), `GL_TOKEN` (fallback)
-- **Token type**: Personal access token
-- **Scope**: `read_api` (minimum for listing projects; **required** for search
-  mode)
+- **Classic personal access token**: `read_api` scope (minimum for private
+  groups/projects, search mode, and self-hosted version detection)
+- **Fine-grained personal access token**: grant **Group: Read** and **Project:
+  Read** on the **Group and project** resources tab (plus **Global Search: Use**
+  on the **User and instance** tab if you use `--mode search`)
 - **Create at**: <https://gitlab.com/-/user_settings/personal_access_tokens>
   (self-hosted: `https://<instance>/-/user_settings/personal_access_tokens`)
 

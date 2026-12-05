@@ -11,7 +11,10 @@ import typing as t
 
 import pytest
 
-from vcspull._internal.config_reader import ConfigReader
+from vcspull._internal.config_reader import (
+    ConfigReader,
+    DuplicateAwareConfigReader,
+)
 from vcspull._internal.remotes import (
     AuthenticationError,
     ConfigurationError,
@@ -22,13 +25,22 @@ from vcspull._internal.remotes import (
     ServiceUnavailableError,
 )
 from vcspull.cli import create_parser
+from vcspull.cli.fmt import format_config_file
 from vcspull.cli.import_cmd._common import (
     ImportAction,
     _classify_import_action,
+    _drop_emptied_workspaces,
     _resolve_config_file,
     _run_import,
 )
-from vcspull.config import save_config_json, save_config_yaml, workspace_root_label
+from vcspull.cli.list import list_repos
+from vcspull.config import (
+    load_configs,
+    save_config,
+    save_config_json,
+    save_config_yaml,
+    workspace_root_label,
+)
 
 # Get the actual _common module for monkeypatching
 import_common_mod = sys.modules["vcspull.cli.import_cmd._common"]
@@ -5166,3 +5178,965 @@ def test_import_shared_handle_refusal_project_warning_and_aliased_checkout(
         ["import", "gh", "testuser", "--workspace", str(workspace), "--no-project"]
     )
     assert parsed.no_project is True
+
+
+# ---------------------------------------------------------------------------
+# Conservative empty-workspace cleanup & confirmed inactive-target reconciliation
+# ---------------------------------------------------------------------------
+
+
+def test_drop_emptied_workspaces_unit() -> None:
+    """_drop_emptied_workspaces deletes only pruned empty dict sections in order."""
+    raw: dict[str, object] = {
+        "~/first-pruned/": {},
+        "~/preexisting-empty/": {},
+        "~/still-has-pinned/": {"pinned": {"repo": "git+ssh://x", "pin": True}},
+        "~/second-pruned/": {},
+        "~/non-dict/": "malformed",
+    }
+    removed = _drop_emptied_workspaces(
+        raw,
+        {"~/second-pruned/", "~/first-pruned/", "~/still-has-pinned/", "~/non-dict/"},
+    )
+
+    assert removed == ["~/first-pruned/", "~/second-pruned/"]
+    assert raw == {
+        "~/preexisting-empty/": {},
+        "~/still-has-pinned/": {"pinned": {"repo": "git+ssh://x", "pin": True}},
+        "~/non-dict/": "malformed",
+    }
+
+
+class EmptySectionPruneModeFixture(t.NamedTuple):
+    """Fixture for ``--sync`` vs ``--prune`` emptied-section cleanup.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    sync : bool
+        Whether ``--sync`` is enabled.
+    prune : bool
+        Whether ``--prune`` is enabled.
+    """
+
+    test_id: str
+    sync: bool
+    prune: bool
+
+
+EMPTY_SECTION_PRUNE_MODE_FIXTURES: list[EmptySectionPruneModeFixture] = [
+    EmptySectionPruneModeFixture(test_id="sync", sync=True, prune=False),
+    EmptySectionPruneModeFixture(test_id="prune", sync=False, prune=True),
+]
+
+
+@pytest.mark.parametrize(
+    list(EmptySectionPruneModeFixture._fields),
+    EMPTY_SECTION_PRUNE_MODE_FIXTURES,
+    ids=[f.test_id for f in EMPTY_SECTION_PRUNE_MODE_FIXTURES],
+)
+def test_import_removes_emptied_subgroup_sections_and_preserves_preexisting_or_pinned(
+    test_id: str,
+    sync: bool,
+    prune: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """--sync and --prune drop emptied subgroup sections while keeping {} and pins."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+
+    save_config_yaml(
+        config_file,
+        {
+            "~/repos/": {
+                "top-repo": {
+                    "repo": "git+git@gitlab.com:mygroup/top-repo.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+            "~/repos/archived-sub/": {
+                "gone-repo": {
+                    "repo": "git+git@gitlab.com:mygroup/archived-sub/gone-repo.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+            "~/repos/pinned-sub/": {
+                "gone-unpinned": {
+                    "repo": "git+git@gitlab.com:mygroup/pinned-sub/gone-unpinned.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+                "kept-pinned": {
+                    "repo": "git+git@gitlab.com:mygroup/pinned-sub/kept-pinned.git",
+                    "options": {"pin": True},
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+            "~/preexisting-empty/": {},
+        },
+    )
+
+    top_repo = RemoteRepo(
+        name="top-repo",
+        clone_url="https://gitlab.com/mygroup/top-repo.git",
+        ssh_url="git@gitlab.com:mygroup/top-repo.git",
+        html_url="https://gitlab.com/mygroup/top-repo",
+        description=None,
+        language=None,
+        topics=(),
+        stars=0,
+        is_fork=False,
+        is_archived=False,
+        default_branch="main",
+        owner="mygroup",
+    )
+
+    result = _run_import_defaults(
+        MockImporter(service_name="GitLab", repos=[top_repo]),
+        service_name="gitlab",
+        target="mygroup",
+        workspace=str(workspace),
+        mode="org",
+        config_path_str=str(config_file),
+        sync=sync,
+        prune=prune,
+        import_source="gitlab:mygroup",
+    )
+
+    assert result == 0
+    final_config = ConfigReader.from_file(config_file).content
+    assert "top-repo" in final_config["~/repos/"]
+    assert "~/repos/archived-sub/" not in final_config
+    assert list(final_config["~/repos/pinned-sub/"]) == ["kept-pinned"]
+    assert final_config["~/preexisting-empty/"] == {}
+
+
+def test_import_dry_run_logs_empty_workspace_removal_accurately(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """--dry-run logs emptied workspace sections without flagging active or {} ones."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+
+    initial: dict[str, object] = {
+        "~/repos/": {
+            # Replaced by fresh-top in ~/repos/, so ~/repos/ will NOT become empty
+            "stale-top": {
+                "repo": "git+git@gitlab.com:mygroup/stale-top.git",
+                "metadata": {"imported_from": "gitlab:mygroup"},
+            },
+        },
+        "~/repos/archived-sub/": {
+            "stale-sub": {
+                "repo": "git+git@gitlab.com:mygroup/archived-sub/stale-sub.git",
+                "metadata": {"imported_from": "gitlab:mygroup"},
+            },
+        },
+        "~/preexisting-empty/": {},
+    }
+    save_config_yaml(config_file, initial)
+
+    fresh_top = RemoteRepo(
+        name="fresh-top",
+        clone_url="https://gitlab.com/mygroup/fresh-top.git",
+        ssh_url="git@gitlab.com:mygroup/fresh-top.git",
+        html_url="https://gitlab.com/mygroup/fresh-top",
+        description=None,
+        language=None,
+        topics=(),
+        stars=0,
+        is_fork=False,
+        is_archived=False,
+        default_branch="main",
+        owner="mygroup",
+    )
+
+    with caplog.at_level(logging.INFO, logger="vcspull.cli.import_cmd._common"):
+        result = _run_import_defaults(
+            MockImporter(service_name="GitLab", repos=[fresh_top]),
+            service_name="gitlab",
+            target="mygroup",
+            workspace=str(workspace),
+            mode="org",
+            config_path_str=str(config_file),
+            dry_run=True,
+            sync=True,
+            import_source="gitlab:mygroup",
+        )
+
+    assert result == 0
+    messages = [r.getMessage() for r in caplog.records]
+    assert (
+        "[DRY-RUN] Would remove empty workspace section: ~/repos/archived-sub/"
+        in messages
+    )
+    assert "[DRY-RUN] Would remove empty workspace section: ~/repos/" not in messages
+    assert (
+        "[DRY-RUN] Would remove empty workspace section: ~/preexisting-empty/"
+        not in messages
+    )
+    assert ConfigReader.from_file(config_file).content == initial
+
+
+class PruneUntrackedConfirmFixture(t.NamedTuple):
+    """Fixture for interactive ``--prune-untracked`` confirmation on emptied sections.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    confirm_answer : str
+        Simulated user input at the ``Remove? [y/N]:`` prompt.
+    expect_section_removed : bool
+        Whether ``~/repos/`` should be dropped after pruning.
+    """
+
+    test_id: str
+    confirm_answer: str
+    expect_section_removed: bool
+
+
+PRUNE_UNTRACKED_CONFIRM_FIXTURES: list[PruneUntrackedConfirmFixture] = [
+    PruneUntrackedConfirmFixture(
+        test_id="confirmed",
+        confirm_answer="y",
+        expect_section_removed=True,
+    ),
+    PruneUntrackedConfirmFixture(
+        test_id="declined",
+        confirm_answer="n",
+        expect_section_removed=False,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(PruneUntrackedConfirmFixture._fields),
+    PRUNE_UNTRACKED_CONFIRM_FIXTURES,
+    ids=[f.test_id for f in PRUNE_UNTRACKED_CONFIRM_FIXTURES],
+)
+def test_prune_untracked_confirmation_drops_or_keeps_workspace_section(
+    test_id: str,
+    confirm_answer: str,
+    expect_section_removed: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Confirmed --prune-untracked drops an emptied workspace; declined keeps it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    config_dir = tmp_path / ".config" / "vcspull"
+    config_dir.mkdir(parents=True)
+    save_config_yaml(
+        config_dir / "user.yaml",
+        {
+            "~/other/": {
+                "other": {
+                    "repo": "git+https://github.com/testuser/other.git",
+                    "alias": "taken-handle",
+                },
+            },
+        },
+    )
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/repos/": {
+                "manual-repo": {"repo": "git+https://example.com/manual.git"},
+            },
+            "~/keep/": {
+                "kept": {"repo": "git+https://example.com/kept.git"},
+            },
+        },
+    )
+
+    prompts = iter(["y", confirm_answer])
+    # Mock builtins.input: confirm import first, then answer --prune-untracked
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(prompts))
+    # Mock sys.stdin: fake interactive TTY so confirmation prompts run
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
+
+    result = _run_import_defaults(
+        MockImporter(repos=[_make_repo("taken-handle")]),
+        workspace=str(workspace),
+        config_path_str=str(config_file),
+        yes=False,
+        prune=True,
+        prune_untracked=True,
+        import_source="github:testuser",
+    )
+
+    assert result == 0
+    written = ConfigReader.from_file(config_file).content
+    if expect_section_removed:
+        assert "~/repos/" not in written
+    else:
+        assert "manual-repo" in written["~/repos/"]
+    assert "kept" in written["~/keep/"]
+
+
+class _MockInactiveImporter(MockImporter):
+    """MockImporter implementing ``_InactiveTargetImporter`` for CLI matrix tests."""
+
+    def __init__(self, *, inactive: bool) -> None:
+        super().__init__(service_name="GitLab", repos=[])
+        self._inactive = inactive
+        self.inactive_checks = 0
+
+    def is_target_inactive(self, options: ImportOptions) -> bool:
+        """Record check count and return configured inactive status."""
+        self.inactive_checks += 1
+        return self._inactive
+
+
+class InactiveTargetReconcileFixture(t.NamedTuple):
+    """Fixture for 0-repo reconciliation safety and confirmation matrix.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    supports_protocol : bool
+        Whether the importer implements ``is_target_inactive``.
+    target_inactive : bool
+        Return value of ``is_target_inactive``.
+    topics : str | None
+        Optional narrowing ``--topics`` filter.
+    include_archived : bool
+        Whether ``--archived`` is enabled.
+    dry_run : bool
+        Whether ``--dry-run`` is enabled.
+    yes : bool
+        Whether ``--yes`` is enabled.
+    output_json : bool
+        Whether ``--json`` is enabled.
+    is_tty : bool
+        Whether ``sys.stdin.isatty()`` returns ``True``.
+    prompt_answer : str | None
+        Simulated interactive prompt answer when ``is_tty`` is ``True``.
+    initial_has_stale : bool
+        Whether the initial config contains a matching stale entry.
+    expected_exit : int
+        Expected ``_run_import`` exit code.
+    expect_pruned : bool
+        Whether the stale entry is removed on disk.
+    expect_inactive_checked : bool
+        Whether ``is_target_inactive`` should be called.
+    """
+
+    test_id: str
+    supports_protocol: bool
+    target_inactive: bool
+    topics: str | None
+    include_archived: bool
+    dry_run: bool
+    yes: bool
+    output_json: bool
+    is_tty: bool
+    prompt_answer: str | None
+    initial_has_stale: bool
+    expected_exit: int
+    expect_pruned: bool
+    expect_inactive_checked: bool
+
+
+INACTIVE_TARGET_RECONCILE_FIXTURES: list[InactiveTargetReconcileFixture] = [
+    InactiveTargetReconcileFixture(
+        test_id="non-protocol-importer-empty-response-never-prunes",
+        supports_protocol=False,
+        target_inactive=False,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=False,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="active-target-empty-response-never-prunes",
+        supports_protocol=True,
+        target_inactive=False,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=True,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="narrowing-topics-filter-skips-check-and-never-prunes",
+        supports_protocol=True,
+        target_inactive=True,
+        topics="python",
+        include_archived=False,
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=False,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="include-archived-flag-skips-check-and-never-prunes",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=True,
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=False,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="inactive-target-dry-run-previews-without-mutating",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=False,
+        dry_run=True,
+        yes=False,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=True,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="inactive-target-tty-confirmed-prunes",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=False,
+        output_json=False,
+        is_tty=True,
+        prompt_answer="y",
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=True,
+        expect_inactive_checked=True,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="inactive-target-tty-declined-aborts-cleanly",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=False,
+        output_json=False,
+        is_tty=True,
+        prompt_answer="n",
+        initial_has_stale=True,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=True,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="inactive-target-non-tty-without-yes-fails-closed",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=False,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=1,
+        expect_pruned=False,
+        expect_inactive_checked=True,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="inactive-target-json-without-yes-fails-closed",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=False,
+        output_json=True,
+        is_tty=True,
+        prompt_answer=None,
+        initial_has_stale=True,
+        expected_exit=1,
+        expect_pruned=False,
+        expect_inactive_checked=True,
+    ),
+    InactiveTargetReconcileFixture(
+        test_id="inactive-target-second-idempotent-run-with-zero-stale-succeeds",
+        supports_protocol=True,
+        target_inactive=True,
+        topics=None,
+        include_archived=False,
+        dry_run=False,
+        yes=False,
+        output_json=False,
+        is_tty=False,
+        prompt_answer=None,
+        initial_has_stale=False,
+        expected_exit=0,
+        expect_pruned=False,
+        expect_inactive_checked=True,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(InactiveTargetReconcileFixture._fields),
+    INACTIVE_TARGET_RECONCILE_FIXTURES,
+    ids=[f.test_id for f in INACTIVE_TARGET_RECONCILE_FIXTURES],
+)
+def test_import_inactive_target_zero_repo_reconciliation_matrix(
+    test_id: str,
+    supports_protocol: bool,
+    target_inactive: bool,
+    topics: str | None,
+    include_archived: bool,
+    dry_run: bool,
+    yes: bool,
+    output_json: bool,
+    is_tty: bool,
+    prompt_answer: str | None,
+    initial_has_stale: bool,
+    expected_exit: int,
+    expect_pruned: bool,
+    expect_inactive_checked: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Verify 0-repo --sync reconciliation across filters, TTY, --json, and --yes."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+    initial: dict[str, object] = (
+        {
+            "~/repos/": {
+                "stale-sub-repo": {
+                    "repo": "git+git@gitlab.com:mygroup/stale-sub-repo.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+        }
+        if initial_has_stale
+        else {}
+    )
+    save_config_yaml(config_file, initial)
+
+    # Mock sys.stdin: control TTY vs non-interactive mode
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeStdin", (), {"isatty": lambda self: is_tty})()
+    )
+    if prompt_answer is not None:
+        # Mock builtins.input: supply confirmation response
+        monkeypatch.setattr("builtins.input", lambda _prompt: prompt_answer)
+
+    importer: MockImporter = (
+        _MockInactiveImporter(inactive=target_inactive)
+        if supports_protocol
+        else MockImporter(service_name="GitLab", repos=[])
+    )
+
+    result = _run_import_defaults(
+        importer,
+        service_name="gitlab",
+        target="mygroup",
+        workspace=str(workspace),
+        mode="org",
+        topics=topics,
+        include_archived=include_archived,
+        config_path_str=str(config_file),
+        dry_run=dry_run,
+        yes=yes,
+        output_json=output_json,
+        sync=True,
+        import_source="gitlab:mygroup",
+    )
+
+    assert result == expected_exit
+    if isinstance(importer, _MockInactiveImporter):
+        assert (importer.inactive_checks > 0) is expect_inactive_checked
+
+    written = ConfigReader.from_file(config_file).content
+    if expect_pruned:
+        assert written == {}
+    else:
+        assert written == initial
+
+
+def test_prune_untracked_gitlab_subgroup_and_config_upgrade_isolation(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """--prune-untracked cleans pruned subgroups while sparing top-level blocks."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    ws_root = tmp_path / "ws"
+    ws_root.mkdir()
+    config_file = ws_root / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            # Non-workspace top-level metadata block in cwd (-w .) must survive
+            "imports": {
+                "gitlab:mygroup": {"mode": "org", "workspace": "./"},
+            },
+            "./": {
+                "local-scratch": {"repo": "git+https://example.com/scratch.git"},
+            },
+            "./archived-sub/": {
+                "stale-sub": {
+                    "repo": "git+git@gitlab.com:mygroup/archived-sub/stale-sub.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+                "sub-scratch": {"repo": "git+https://example.com/sub-scratch.git"},
+            },
+            "~/outside-manual/": {
+                "keep-me": {"repo": "git+https://example.com/keep-me.git"},
+            },
+        },
+    )
+    monkeypatch.chdir(ws_root)
+
+    active_sub_repo = RemoteRepo(
+        name="active-repo",
+        clone_url="https://gitlab.com/mygroup/active-sub/active-repo.git",
+        ssh_url="git@gitlab.com:mygroup/active-sub/active-repo.git",
+        html_url="https://gitlab.com/mygroup/active-sub/active-repo",
+        description=None,
+        language=None,
+        topics=(),
+        stars=0,
+        is_fork=False,
+        is_archived=False,
+        default_branch="main",
+        owner="mygroup/active-sub",
+    )
+
+    result = _run_import_defaults(
+        MockImporter(service_name="GitLab", repos=[active_sub_repo]),
+        service_name="gitlab",
+        target="mygroup",
+        workspace=".",
+        mode="org",
+        config_path_str=str(config_file),
+        sync=True,
+        prune_untracked=True,
+        import_source="gitlab:mygroup",
+    )
+
+    assert result == 0
+    written = ConfigReader.from_file(config_file).content
+    assert written["imports"] == {"gitlab:mygroup": {"mode": "org", "workspace": "./"}}
+    assert "./" not in written
+    assert "./archived-sub/" not in written
+    assert "active-repo" in written["~/ws/active-sub/"]
+    assert written["~/outside-manual/"] == {
+        "keep-me": {"repo": "git+https://example.com/keep-me.git"}
+    }
+
+
+class EmptyMappingRoundTripFixture(t.NamedTuple):
+    """Fixture for empty-mapping ``{}`` round-trip across YAML and JSON files.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    ext : str
+        Config file extension (``".yaml"`` or ``".json"``).
+    """
+
+    test_id: str
+    ext: str
+
+
+EMPTY_MAPPING_ROUND_TRIP_FIXTURES: list[EmptyMappingRoundTripFixture] = [
+    EmptyMappingRoundTripFixture(test_id="yaml", ext=".yaml"),
+    EmptyMappingRoundTripFixture(test_id="json", ext=".json"),
+]
+
+
+@pytest.mark.parametrize(
+    list(EmptyMappingRoundTripFixture._fields),
+    EMPTY_MAPPING_ROUND_TRIP_FIXTURES,
+    ids=[f.test_id for f in EMPTY_MAPPING_ROUND_TRIP_FIXTURES],
+)
+def test_import_pruning_all_sections_writes_empty_mapping_and_round_trips(
+    test_id: str,
+    ext: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Emptying every workspace writes ``{}`` and round-trips across CLI readers."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    config_dir = tmp_path / ".config" / "vcspull"
+    config_dir.mkdir(parents=True)
+    save_config_yaml(
+        config_dir / "user.yaml",
+        {
+            "~/study/": {
+                "manual": {
+                    "repo": "git+https://github.com/testuser/manual.git",
+                    "alias": "taken-handle",
+                },
+            },
+        },
+    )
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / f"target{ext}"
+    save_config(
+        config_file,
+        {
+            "~/old-sub/": {
+                "stale-repo": {
+                    "repo": "git+git@github.com:testuser/stale-repo.git",
+                    "metadata": {"imported_from": "github:testuser"},
+                },
+            },
+        },
+    )
+
+    result = _run_import_defaults(
+        MockImporter(repos=[_make_repo("taken-handle")]),
+        workspace=str(workspace),
+        config_path_str=str(config_file),
+        sync=True,
+        import_source="github:testuser",
+    )
+    assert result == 0
+
+    loaded_raw, duplicates, items = DuplicateAwareConfigReader.load_with_duplicates(
+        config_file
+    )
+    assert loaded_raw == {}
+    assert duplicates == {}
+    assert items == []
+
+    assert load_configs([config_file]) == []
+
+    capsys.readouterr()
+    list_repos(
+        repo_patterns=[],
+        config_path=config_file,
+        workspace_root=None,
+        tree=False,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+    )
+    assert "No repositories found." in capsys.readouterr().out
+
+    assert format_config_file(str(config_file), write=False) == 0
+    assert format_config_file(str(config_file), write=True) == 0
+    assert ConfigReader.from_file(config_file).content == {}
+
+
+class CliJsonStdoutFixture(t.NamedTuple):
+    """Fixture verifying ``cli()`` stdout stays parseable JSON/NDJSON under logger.
+
+    Attributes
+    ----------
+    test_id : str
+        Parametrized test identifier.
+    mode_flag : str
+        ``"--json"`` or ``"--ndjson"``.
+    extra_flags : list[str]
+        Additional flags (``["--sync", "--yes"]`` or ``["--sync", "--dry-run"]``).
+    api_repos : list[dict[str, object]]
+        Projects returned by the mocked GitLab endpoint.
+    """
+
+    test_id: str
+    mode_flag: str
+    extra_flags: list[str]
+    api_repos: list[dict[str, object]]
+
+
+CLI_JSON_STDOUT_FIXTURES: list[CliJsonStdoutFixture] = [
+    CliJsonStdoutFixture(
+        test_id="json-sync-yes-inactive-target-empty-array",
+        mode_flag="--json",
+        extra_flags=["--sync", "--yes"],
+        api_repos=[],
+    ),
+    CliJsonStdoutFixture(
+        test_id="json-sync-dry-run-with-prune",
+        mode_flag="--json",
+        extra_flags=["--sync", "--dry-run"],
+        api_repos=[
+            {
+                "path": "core",
+                "name": "core",
+                "http_url_to_repo": "https://gitlab.com/mygroup/core.git",
+                "ssh_url_to_repo": "git@gitlab.com:mygroup/core.git",
+                "web_url": "https://gitlab.com/mygroup/core",
+                "archived": False,
+                "namespace": {"path": "mygroup", "full_path": "mygroup"},
+            }
+        ],
+    ),
+    CliJsonStdoutFixture(
+        test_id="ndjson-sync-yes-with-prune",
+        mode_flag="--ndjson",
+        extra_flags=["--sync", "--yes"],
+        api_repos=[
+            {
+                "path": "core",
+                "name": "core",
+                "http_url_to_repo": "https://gitlab.com/mygroup/core.git",
+                "ssh_url_to_repo": "git@gitlab.com:mygroup/core.git",
+                "web_url": "https://gitlab.com/mygroup/core",
+                "archived": False,
+                "namespace": {"path": "mygroup", "full_path": "mygroup"},
+            }
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(CliJsonStdoutFixture._fields),
+    CLI_JSON_STDOUT_FIXTURES,
+    ids=[f.test_id for f in CLI_JSON_STDOUT_FIXTURES],
+)
+def test_cli_import_json_and_ndjson_stdout_stays_valid_under_sync_and_dry_run(
+    test_id: str,
+    mode_flag: str,
+    extra_flags: list[str],
+    api_repos: list[dict[str, object]],
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Real ``cli()`` with ``setup_logger()`` emits pure JSON/NDJSON on stdout."""
+    from tests._internal.remotes.conftest import MockHTTPResponse
+    from vcspull.cli import cli
+    from vcspull.log import get_cli_logger_names
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("GITLAB_TOKEN", "glpat-json-test")
+    monkeypatch.chdir(tmp_path)
+
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/repos/archived-sub/": {
+                "stale-repo": {
+                    "repo": "git+git@gitlab.com:mygroup/archived-sub/stale-repo.git",
+                    "metadata": {"imported_from": "gitlab:mygroup"},
+                },
+            },
+        },
+    )
+
+    def urlopen_router(
+        request: object,
+        timeout: int | None = None,
+    ) -> MockHTTPResponse:
+        # Mock urlopen: serve projects and archived group status for 0-repo sync
+        full_url = getattr(request, "full_url", "")
+        if full_url.endswith("/groups/mygroup"):
+            return MockHTTPResponse(
+                b'{"archived": true, "marked_for_deletion_on": null}'
+            )
+        return MockHTTPResponse(json.dumps(api_repos).encode("utf-8"))
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen_router)
+    capsys.readouterr()
+
+    try:
+        cli(
+            [
+                "import",
+                "gl",
+                "mygroup",
+                "--mode",
+                "org",
+                "--workspace",
+                str(workspace),
+                "--file",
+                str(config_file),
+                "--no-project",
+                mode_flag,
+                *extra_flags,
+            ]
+        )
+    finally:
+        for logger_name in (
+            "vcspull",
+            *get_cli_logger_names(include_self=True),
+            "libvcs",
+        ):
+            managed = logging.getLogger(logger_name)
+            managed.handlers.clear()
+            managed.setLevel(logging.NOTSET)
+            managed.propagate = True
+        logging.getLogger("vcspull").addHandler(logging.NullHandler())
+
+    stdout = capsys.readouterr().out
+    if mode_flag == "--json":
+        parsed = json.loads(stdout)
+        assert isinstance(parsed, list)
+        assert len(parsed) == len(api_repos)
+    else:
+        lines = [line for line in stdout.splitlines() if line.strip()]
+        assert len(lines) == len(api_repos)
+        for line in lines:
+            assert isinstance(json.loads(line), dict)

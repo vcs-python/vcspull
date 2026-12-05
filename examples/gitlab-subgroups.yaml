@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+#
+# Workspace sections created and maintained by:
+#   vcspull import gl acme --mode org --workspace ~/work/acme/ --sync
+#
+# Archiving a subgroup on GitLab removes its stale entries and emptied
+# workspace root on the next --sync, unless an entry is pinned.
+
+~/work/acme/:
+  handbook:
+    repo: git+git@gitlab.com:acme/handbook.git
+    metadata:
+      imported_from: gitlab:acme
+
+~/work/acme/platform/:
+  gateway:
+    repo: git+git@gitlab.com:acme/platform/gateway.git
+    metadata:
+      imported_from: gitlab:acme
+  billing:
+    repo: git+git@gitlab.com:acme/platform/billing.git
+    metadata:
+      imported_from: gitlab:acme
+
+~/work/acme/legacy-ops/:
+  compliance-audit:
+    repo: git+git@gitlab.com:acme/legacy-ops/compliance-audit.git
+    pin:
+      import: true
+    pin_reason: keep local checkout after legacy-ops subgroup was archived
+    metadata:
+      imported_from: gitlab:acme

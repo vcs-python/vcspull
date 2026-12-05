@@ -95,6 +95,9 @@ def handle_gitlab(args: argparse.Namespace) -> int:
         msg = "-w/--workspace is required"
         raise SystemExit(msg)
 
+    normalized_target = (
+        args.target.strip("/") or args.target if args.mode != "search" else args.target
+    )
     importer = GitLabImporter(
         token=getattr(args, "token", None),
         base_url=getattr(args, "base_url", None),
@@ -102,7 +105,7 @@ def handle_gitlab(args: argparse.Namespace) -> int:
     return _run_import(
         importer,
         service_name="gitlab",
-        target=args.target,
+        target=normalized_target,
         workspace=args.workspace,
         mode=args.mode,
         language=getattr(args, "language", None),
@@ -124,7 +127,7 @@ def handle_gitlab(args: argparse.Namespace) -> int:
         sync=getattr(args, "sync", False),
         prune=getattr(args, "prune", False),
         prune_untracked=getattr(args, "prune_untracked", False),
-        import_source=f"gitlab:{args.target}",
+        import_source=f"gitlab:{normalized_target}",
         include_project=not getattr(args, "no_project", False),
         trust_project=getattr(args, "trust_project", False),
     )
