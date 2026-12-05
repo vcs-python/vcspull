@@ -1,6 +1,8 @@
 # Code and architecture review (`vcs-python/vcspull`)
 
-Posture: `experimental` (CLI and workspace synchronization orchestrator built on `libvcs`; repair asymmetric or leaky boundaries at the owning module and update callers, schema, docs, and `CHANGES` in the same diff).
+Posture: `stable` (CLI and workspace synchronization orchestrator built on `libvcs`; repair asymmetric or leaky boundaries at the owning module and update callers, schema, docs, and `CHANGES` in the same diff; keep released configuration files and CLI behavior working, or ship a deprecation path).
+
+[Posture](https://github.com/vcs-python/.github/blob/HEAD/CONTRIBUTING.md#posture) defines `experimental`, `stable` and `private`.
 
 Review the complete change against `<base>`, including untracked files. Report all findings in one pass without editing files. [Writing conventions](.github/WRITING.md) · [Contributing gates](.github/CONTRIBUTING.md) · [AI policy](https://github.com/vcs-python/.github/blob/HEAD/AI_POLICY.md).
 
@@ -36,3 +38,13 @@ Do not `BLOCK` against `<base>:REVIEW.md`'s prior owner row when a pull request 
 2. Check partial failure on every multi-step filesystem or worktree operation: verify what persisted on disk if step `N` fails and what a retry does without discarding uncommitted work.
 3. Run the production-only revert check (for behavioral changes), `uv run ruff check .`, `uv run ruff format . --check`, `uv run ty check --error-on-warning .`, `uv run py.test`, and `PYTHONDONTWRITEBYTECODE=1 uv run python -B scripts/check_workarounds.py`.
 4. Emit `BLOCK` or `NO FINDINGS` (plus optional non-blocking `NOTE` items). Before emitting `BLOCK` on placement, weigh any boundary-adapter or ownership-transfer counter-case and name a concrete observation or command that would prove the finding wrong.
+
+## 3. Verdict
+
+These rules decide which findings block.
+
+- **Base run**: A finding that code misbehaves shows its check run on `<base>` and on the change, with one line of output from each.
+- **Existing and separate**: Behavior `<base>` already has does not block. Report it as a `NOTE`, unless the change adds a promise the behavior breaks; then the broken promise is the finding.
+- **Unverified**: A gate nobody ran is unverified. Name the command that would run it. It holds the merge until someone runs it, and it does not make the verdict `BLOCK`.
+- **Behavior defects**: A behavior defect blocks when a caller can reach it in a supported environment, or when it breaks a promise in the pull request description, a docstring, help text or the changelog. Otherwise it is a `NOTE`.
+- **Checks and claims**: A weakened check, a rule written in a second place and a behavior claimed as tested with no test that bites block whether or not a caller reaches them.
