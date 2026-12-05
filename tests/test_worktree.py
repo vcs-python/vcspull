@@ -24,9 +24,12 @@ from vcspull._internal.worktree_sync import (
     sync_worktree,
     validate_worktree_config,
 )
+from vcspull.cli import cli
 from vcspull.cli.discover import is_git_worktree
 from vcspull.types import WorktreeConfigDict
 from vcspull.validator import is_valid_config
+
+from .helpers import write_config
 
 if t.TYPE_CHECKING:
     from libvcs.sync.git import GitSync
@@ -3952,3 +3955,51 @@ def test_cli_worktree_sync_dry_run_exits_zero_when_blocked_or_missing_ref(
     output = capsys.readouterr().out
     assert "1 blocked" in output
     assert "1 errors" in output
+
+
+def test_cli_worktree_matches_alias_and_displays_alias_header(
+    policy_worktree: tuple[GitSync, pathlib.Path, str, str],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``vcspull worktree`` filters by alias/glob and shows ``name (alias X)``."""
+    repo, path, _, _ = policy_worktree
+    config_file = write_config(
+        tmp_path / "worktree-alias.yaml",
+        f"""{repo.path.parent}/:
+  {repo.path.name}:
+    repo: git+{repo.url}
+    alias: libtmux-docs
+    worktrees:
+      - dir: {path}
+        tag: policy-target
+""",
+    )
+    cli(
+        [
+            "worktree",
+            "list",
+            "--file",
+            str(config_file),
+            "--color",
+            "never",
+            "libtmux-*",
+        ]
+    )
+    output = capsys.readouterr().out
+    assert f"{repo.path.name} (alias libtmux-docs)" in output
+
+    cli(
+        [
+            "worktree",
+            "sync",
+            "--dry-run",
+            "--file",
+            str(config_file),
+            "--color",
+            "never",
+            "libtmux-docs",
+        ]
+    )
+    sync_out = capsys.readouterr().out
+    assert f"{repo.path.name} (alias libtmux-docs)" in sync_out

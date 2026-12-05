@@ -51,6 +51,7 @@ from vcspull.config import (
     filter_repos,
     load_scoped_configs,
     migrate_repo_entry,
+    unique_repos,
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
@@ -68,6 +69,7 @@ from ._output import (
     PlanResult,
     PlanSummary,
     get_output_mode,
+    repo_label,
 )
 from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
 from ._workspaces import filter_by_workspace
@@ -372,6 +374,7 @@ def _build_plan_entry(
     target_position = status.get("target_position")
     return PlanEntry(
         name=str(repo.get("name", "unknown")),
+        alias=repo.get("alias"),
         path=str(PrivatePath(repo_path)),
         workspace_root=workspace_root,
         action=action,
@@ -522,7 +525,9 @@ def _render_plan(
         if idx > 0:
             formatter.emit_text("")
         formatter.emit_text(colors.highlight(workspace))
-        name_width = max(len(entry.name) for entry in group_entries)
+        name_width = max(
+            len(repo_label(entry.name, entry.alias)) for entry in group_entries
+        )
 
         for entry in group_entries:
             symbol = PLAN_SYMBOLS.get(entry.action, "?")
@@ -553,10 +558,8 @@ def _render_plan(
                 include_extras=render_options.verbosity > 0 or render_options.long,
             )
 
-            line = (
-                f"  {symbol_text} {colors.info(entry.name.ljust(name_width))}  "
-                f"{colors.muted(display_path)}"
-            )
+            label = repo_label(entry.name, entry.alias).ljust(name_width)
+            line = f"  {symbol_text} {colors.info(label)}  {colors.muted(display_path)}"
             if detail_text:
                 line = f"{line}  {detail_text}"
             formatter.emit_text(line.rstrip())
@@ -648,9 +651,13 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
     )
     parser.add_argument(
         "repo_patterns",
-        metavar="pattern",
+        metavar="term",
         nargs="*",
-        help="patterns / terms of repos, accepts globs / fnmatch(3)",
+        help=(
+            "terms: names, aliases, paths, or URLs of repos; accepts globs / "
+            "fnmatch(3). A term that names an alias selects every repo that "
+            "answers to it"
+        ),
     )
     parser.add_argument(
         "--dry-run",
@@ -1566,11 +1573,21 @@ def _sync_impl(
     )
     plan_config = SyncPlanConfig(fetch=bool(fetch and not offline), offline=offline)
 
+    name_terms = (
+        ()
+        if sync_all
+        else tuple(
+            p
+            for p in (repo_patterns or ())
+            if not p.startswith(("./", "/", "~", "$HOME", "http", "git", "svn", "hg"))
+        )
+    )
     configs = load_scoped_configs(
         config,
         include_project=include_project,
         trust_project=trust_project,
         warn_legacy_options=True,
+        terms=name_terms,
     )
     found_repos: list[ConfigDict] = []
     unmatched_count = 0
@@ -1607,14 +1624,7 @@ def _sync_impl(
             found_repos.extend(found)
 
         # Deduplicate repos matched by multiple patterns
-        seen_paths: set[str] = set()
-        deduped: list[ConfigDict] = []
-        for repo in found_repos:
-            key = str(repo.get("path", ""))
-            if key not in seen_paths:
-                seen_paths.add(key)
-                deduped.append(repo)
-        found_repos = deduped
+        found_repos = unique_repos(found_repos)
 
     if workspace_root:
         found_repos = filter_by_workspace(found_repos, workspace_root)
@@ -1881,6 +1891,7 @@ def _make_sync_event(
     event: dict[str, JsonValue] = {
         "reason": "sync",
         "name": repo_name,
+        "alias": repo.get("alias"),
         "path": display_repo_path,
         "workspace_root": workspace_label,
     }
@@ -1922,6 +1933,7 @@ def _record_repo_outcome(
     finish_indicator: collections.abc.Callable[[str | None], bool],
 ) -> bool:
     """Emit a completed repository's event and output; return ``True`` on failure."""
+    label = repo_label(repo_name, repo.get("alias"))
     if outcome.result is not None:
         event.update(sync_result_data(outcome.result))
     if outcome.retained_recoveries:
@@ -1945,7 +1957,7 @@ def _record_repo_outcome(
         if outcome.captured_output:
             event["details"] = outcome.captured_output.strip()
         permanent = (
-            f"{colors.warning('-')} Timed out {colors.info(repo_name)} "
+            f"{colors.warning('-')} Timed out {colors.info(label)} "
             f"after {colors.warning(f'{outcome.duration:.1f}s')} "
             f"{colors.muted('→')} {display_repo_path}"
         )
@@ -1966,7 +1978,7 @@ def _record_repo_outcome(
         if outcome.captured_output:
             event["details"] = outcome.captured_output.strip()
         permanent = (
-            f"{colors.error('✗')} Failed syncing {colors.info(repo_name)}: "
+            f"{colors.error('✗')} Failed syncing {colors.info(label)}: "
             f"{colors.error(err_msg)}"
         )
         wrote_final = finish_indicator(permanent if is_human else None)
@@ -1992,7 +2004,7 @@ def _record_repo_outcome(
     summary["synced"] += 1
     event["status"] = "synced"
     permanent = (
-        f"{colors.success('✓')} Synced {colors.info(repo_name)} "
+        f"{colors.success('✓')} Synced {colors.info(label)} "
         f"{colors.muted('→')} {display_repo_path}"
     )
     wrote_final = finish_indicator(permanent if is_human else None)
@@ -2080,7 +2092,7 @@ def _run_sync_loop(
         )
         summary["total"] += 1
         indicator.heartbeat()
-        indicator.start_repo(repo_name)
+        indicator.start_repo(repo_label(repo_name, repo.get("alias")))
         try:
             if include_worktrees:
                 require_worktree_authorization(
@@ -2296,7 +2308,7 @@ def _run_sync_parallel(
         repo_name = str(repo.get("name", "unknown"))
         summary["total"] += 1
         indicator.heartbeat()
-        indicator.start_slot(slot_id, repo_name)
+        indicator.start_slot(slot_id, repo_label(repo_name, repo.get("alias")))
         task_queue.put((slot_id, repo))
         in_flight += 1
         return True

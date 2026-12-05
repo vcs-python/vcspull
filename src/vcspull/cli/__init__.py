@@ -85,6 +85,7 @@ CLI_DESCRIPTION = build_description(
                 "vcspull sync --all",
                 "vcspull sync --jobs 4 --all",
                 'vcspull sync "django-*"',
+                "vcspull sync libtmux-docs",
                 "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
                 "vcspull sync -f ./myrepos.yaml --all",
@@ -96,6 +97,7 @@ CLI_DESCRIPTION = build_description(
             [
                 "vcspull list",
                 'vcspull list "django-*"',
+                "vcspull list libtmux-docs",
                 "vcspull list --tree",
                 "vcspull list --json",
             ],
@@ -152,6 +154,9 @@ CLI_DESCRIPTION = build_description(
 SYNC_DESCRIPTION = build_description(
     """
     Synchronize VCS repositories.
+
+    A term matches an entry's name or its alias ('alias:' key). A term that
+    names an alias two entries share selects both.
     """,
     (
         (
@@ -160,6 +165,7 @@ SYNC_DESCRIPTION = build_description(
                 "vcspull sync --all",
                 "vcspull sync --jobs 4 --all",
                 'vcspull sync "django-*"',
+                "vcspull sync libtmux-docs",
                 "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
                 "vcspull sync -f ./myrepos.yaml --all",
@@ -172,6 +178,8 @@ SYNC_DESCRIPTION = build_description(
 LIST_DESCRIPTION = build_description(
     """
     List configured repositories.
+
+    A term matches an entry's name or its alias.
     """,
     (
         (
@@ -179,6 +187,7 @@ LIST_DESCRIPTION = build_description(
             [
                 "vcspull list",
                 'vcspull list "django-*"',
+                "vcspull list libtmux-docs",
                 "vcspull list --tree",
                 "vcspull list --json",
             ],
@@ -190,8 +199,9 @@ SEARCH_DESCRIPTION = build_description(
     """
     Search configured repositories.
 
-    Query terms use regex by default, with optional field prefixes like
-    name:, path:, url:, or workspace:.
+    Search patterns are regular expressions by default, matched against names
+    and aliases among other fields, with optional field prefixes like name:,
+    alias:, path:, url:, or workspace:.
     """,
     (
         (
@@ -199,6 +209,7 @@ SEARCH_DESCRIPTION = build_description(
             [
                 "vcspull search django",
                 "vcspull search name:django url:github",
+                "vcspull search alias:libtmux-docs",
                 "vcspull search --fixed-strings 'git+https://github.com/org/repo.git'",
                 "vcspull search --ignore-case --any django flask",
             ],
@@ -209,6 +220,8 @@ SEARCH_DESCRIPTION = build_description(
 STATUS_DESCRIPTION = build_description(
     """
     Check status of repositories.
+
+    A term matches an entry's name or its alias.
     """,
     (
         (
@@ -216,6 +229,7 @@ STATUS_DESCRIPTION = build_description(
             [
                 "vcspull status",
                 'vcspull status "django-*"',
+                "vcspull status libtmux-docs",
                 "vcspull status --detailed",
                 "vcspull status --json",
             ],

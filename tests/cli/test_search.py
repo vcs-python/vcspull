@@ -300,13 +300,13 @@ NORMALIZE_FIELDS_FIXTURES: list[NormalizeFieldsFixture] = [
     NormalizeFieldsFixture(
         test_id="none-returns-defaults",
         fields=None,
-        expected=("name", "path", "url", "workspace"),
+        expected=("name", "alias", "path", "url", "workspace"),
         raises=None,
     ),
     NormalizeFieldsFixture(
         test_id="empty-list-returns-defaults",
         fields=[],
-        expected=("name", "path", "url", "workspace"),
+        expected=("name", "alias", "path", "url", "workspace"),
         raises=None,
     ),
     NormalizeFieldsFixture(
@@ -796,3 +796,80 @@ def test_normalize_fields_empty_after_comma() -> None:
     """Test normalize_fields with empty string after comma."""
     result = normalize_fields(["name,", ",url"])
     assert result == ("name", "url")
+
+
+def test_search_matches_alias_prefix_field_and_warns_on_shared_handle(
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``search`` supports ``alias:`` and ``--field alias`` and warns when due."""
+    config_file = user_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {
+            "~/work/libtmux/": {
+                "docs": {
+                    "repo": "git+https://github.com/libtmux/docs.git",
+                    "alias": "libtmux-docs",
+                },
+            },
+            "~/study/python/": {
+                "docs": {
+                    "repo": "git+https://github.com/python/docs.git",
+                },
+                "mirror": {
+                    "repo": "git+https://example.com/mirror.git",
+                    "alias": "libtmux-docs",
+                },
+            },
+        },
+    )
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        results = search_repos(
+            query_terms=["alias:^libtmux-docs$"],
+            config_path=config_file,
+            workspace_root=None,
+            output_json=False,
+            output_ndjson=False,
+            color="never",
+            fields=None,
+            ignore_case=False,
+            smart_case=False,
+            fixed_strings=False,
+            word_regexp=False,
+            invert_match=False,
+            match_any=False,
+        )
+    human_out = capsys.readouterr().out
+    assert {r["name"] for r in results} == {"docs", "mirror"}
+    assert "• docs (alias libtmux-docs) → ~/work/libtmux/docs" in human_out
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "the search pattern 'alias:^libtmux-docs$' matched the handle" in warnings[0]
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        by_field = search_repos(
+            query_terms=["docs"],
+            config_path=config_file,
+            workspace_root=None,
+            output_json=True,
+            output_ndjson=False,
+            color="never",
+            fields=["name"],
+            ignore_case=False,
+            smart_case=False,
+            fixed_strings=False,
+            word_regexp=False,
+            invert_match=False,
+            match_any=False,
+        )
+    json_rows = json.loads(capsys.readouterr().out)
+    assert [r["name"] for r in by_field] == ["docs", "docs"]
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+    by_path = {row["path"]: row for row in json_rows}
+    assert by_path["~/work/libtmux/docs"]["alias"] == "libtmux-docs"
+    assert by_path["~/study/python/docs"]["alias"] is None

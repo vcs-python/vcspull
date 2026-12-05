@@ -364,3 +364,82 @@ def test_list_repos_path_contraction(
             assert not path.startswith(str(tmp_path)), (
                 f"Path {path} should not contain absolute home path"
             )
+
+
+def test_list_matches_alias_globs_shared_handles_and_formats_output(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """``list`` matches aliases and globs, tolerates shared handles, and emits alias."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = tmp_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {
+            "~/work/libtmux/": {
+                "libtmux-haskell": {
+                    "repo": "git+https://github.com/libtmux/libtmux-haskell.git",
+                },
+                "docs": {
+                    "repo": "git+https://github.com/libtmux/docs.git",
+                    "alias": "libtmux-docs",
+                },
+            },
+            "~/study/python/": {
+                "docs": {
+                    "repo": "git+https://github.com/python/cpython-docs.git",
+                },
+                "shared-copy": {
+                    "repo": "git+https://example.com/shared.git",
+                    "alias": "libtmux-docs",
+                },
+            },
+        },
+    )
+
+    list_repos(
+        repo_patterns=["libtmux-*"],
+        config_path=config_file,
+        workspace_root=None,
+        tree=False,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+    )
+    human_out = capsys.readouterr().out
+    assert "• docs (alias libtmux-docs) → ~/work/libtmux/docs" in human_out
+    assert "• libtmux-haskell → ~/work/libtmux/libtmux-haskell" in human_out
+    assert "• shared-copy (alias libtmux-docs) → ~/study/python/shared-copy" in (
+        human_out
+    )
+    assert "~/study/python/docs" not in human_out
+
+    list_repos(
+        repo_patterns=[],
+        config_path=config_file,
+        workspace_root=None,
+        tree=False,
+        output_json=True,
+        output_ndjson=False,
+        color="never",
+    )
+    json_rows = json.loads(capsys.readouterr().out)
+    by_path = {row["path"]: row for row in json_rows}
+    assert by_path["~/work/libtmux/docs"]["name"] == "docs"
+    assert by_path["~/work/libtmux/docs"]["alias"] == "libtmux-docs"
+    assert by_path["~/study/python/docs"]["name"] == "docs"
+    assert by_path["~/study/python/docs"]["alias"] is None
+
+    list_repos(
+        repo_patterns=["libtmux-*"],
+        config_path=config_file,
+        workspace_root=None,
+        tree=True,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+    )
+    tree_out = capsys.readouterr().out
+    assert "~/work/libtmux/" in tree_out
+    assert "• docs (alias libtmux-docs) → ~/work/libtmux/docs" in tree_out

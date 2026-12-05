@@ -7,11 +7,11 @@ import logging
 import pathlib
 
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import filter_repos, load_scoped_configs
+from vcspull.config import filter_repos, load_scoped_configs, unique_repos
 from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
-from ._output import OutputFormatter, get_output_mode
+from ._output import OutputFormatter, get_output_mode, repo_label
 from ._workspaces import filter_by_workspace
 
 log = logging.getLogger(__name__)
@@ -42,9 +42,12 @@ def create_list_subparser(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "repo_patterns",
-        metavar="pattern",
+        metavar="term",
         nargs="*",
-        help="filter repositories by name pattern (supports fnmatch)",
+        help=(
+            "terms: a name or an alias (supports fnmatch). "
+            "A term that names an alias selects every repo that answers to it"
+        ),
     )
     parser.add_argument(
         "--tree",
@@ -119,6 +122,7 @@ def list_repos(
         config_path,
         include_project=include_project,
         trust_project=trust_project,
+        terms=repo_patterns or (),
     )
 
     # Filter by patterns if provided
@@ -126,6 +130,7 @@ def list_repos(
         found_repos: list[ConfigDict] = []
         for pattern in repo_patterns:
             found_repos.extend(filter_repos(configs, name=pattern))
+        found_repos = unique_repos(found_repos)
     else:
         # No patterns = all repos
         found_repos = configs
@@ -181,6 +186,7 @@ def _output_flat(
         formatter.emit(
             {
                 "name": repo_name,
+                "alias": repo.get("alias"),
                 "url": str(repo_url),
                 "path": str(PrivatePath(repo_path)),
                 "workspace_root": str(repo.get("workspace_root", "")),
@@ -189,7 +195,8 @@ def _output_flat(
 
         # Human output (contract home directory for privacy/brevity)
         formatter.emit_text(
-            f"{colors.muted('•')} {colors.info(repo_name)} "
+            f"{colors.muted('•')} "
+            f"{colors.info(repo_label(repo_name, repo.get('alias')))} "
             f"{colors.muted('→')} {PrivatePath(repo_path)}",
         )
 
@@ -265,6 +272,7 @@ def _output_tree(
             formatter.emit(
                 {
                     "name": repo_name,
+                    "alias": repo.get("alias"),
                     "url": str(repo_url),
                     "path": str(PrivatePath(repo_path)),
                     "workspace_root": workspace,
@@ -273,7 +281,8 @@ def _output_tree(
 
             # Human output: indented repo (contract home directory for privacy/brevity)
             formatter.emit_text(
-                f"  {colors.muted('•')} {colors.info(repo_name)} "
+                f"  {colors.muted('•')} "
+                f"{colors.info(repo_label(repo_name, repo.get('alias')))} "
                 f"{colors.muted('→')} {PrivatePath(repo_path)}",
             )
 
