@@ -572,11 +572,11 @@ wheels = [
 
 [[package]]
 name = "libvt"
-version = "0.0.1a5"
+version = "0.0.1a6"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/bb/96/2eb9fb46534a28d767fe67c22df198e39f0634a09c90395f38f825754f8b/libvt-0.0.1a5.tar.gz", hash = "sha256:704af5c37012783a96203fdbf346b60ebe8e3792ee7d5abfc37e2e63cf83c088", size = 401839, upload-time = "2026-12-01T03:22:55.088Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/11/c892e571c05465b7ecc363197e68b278ced89111b86f43c411d9d35fea4c/libvt-0.0.1a6.tar.gz", hash = "sha256:a2c37b08cdbc43876023592ad927feb09f52c553c3f33da963d8526f84ee8f7b", size = 512525, upload-time = "2026-12-05T14:34:23.939Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/86/f8/e7c31defff03fec80cc23f22a8d22d4483d3da5816a64954e9105d8ce803/libvt-0.0.1a5-py3-none-any.whl", hash = "sha256:c161e07791fb84acee3491f4b1e9646d15ba1dea8d2c285f1b9f6771799a0fe5", size = 253987, upload-time = "2026-12-01T03:22:53.849Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/86/56aa67a7c0bd5a134006e79e7d795bab782603b6a0b3d8830f296da97bbc/libvt-0.0.1a6-py3-none-any.whl", hash = "sha256:a99ee7c97cc32dace94f69f0325e86ace641a3d76cc42ea8d4b31cf92cf22582", size = 274272, upload-time = "2026-12-05T14:34:22.006Z" },
 ]
 
 [package.optional-dependencies]
@@ -1892,7 +1892,7 @@ dev = [
     { name = "gp-libs", specifier = ">=0.0.19" },
     { name = "gp-sphinx", specifier = "==0.1.0a39" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a5,<0.1" },
+    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a6,<0.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1928,7 +1928,7 @@ lint = [
 testing = [
     { name = "gp-libs", specifier = ">=0.0.19" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a5,<0.1" },
+    { name = "libvt", extras = ["pytest", "syrupy"], marker = "python_full_version >= '3.12'", specifier = ">=0.0.1a6,<0.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
