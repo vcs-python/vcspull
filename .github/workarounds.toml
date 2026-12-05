@@ -1,0 +1,6 @@
+[[workaround]]
+id = "vcspull-daemon-url-schemes"
+path = "src/vcspull/validator.py"
+owner = "libvcs"
+issue = "https://github.com/vcs-python/libvcs/issues/546"
+remove_when = "pypi:libvcs>=0.49.0"

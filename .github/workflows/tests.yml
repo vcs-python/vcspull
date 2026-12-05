@@ -51,6 +51,9 @@ jobs:
       - name: Check types with ty
         run: uv run ty check --error-on-warning --python-version "$UV_PYTHON" .
 
+      - name: Check declared workarounds
+        run: PYTHONDONTWRITEBYTECODE=1 uv run python -B scripts/check_workarounds.py
+
       - name: Test with pytest
         run: uv run py.test -ra --cov=./ --cov-append --cov-report=xml
         env:
