@@ -32,29 +32,40 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.72.x (unreleased)
+## vcspull v1.73.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+## vcspull v1.72.0 (2026-12-05)
+
+vcspull v1.72.0 excludes archived and deletion-scheduled GitLab groups and
+ancestor subgroups during {ref}`cli-import-gitlab` (`--mode org` and `--mode
+search`), with automatic group and descendant-group inspection on self-hosted
+GitLab releases earlier than 18.8, and drops workspace root sections emptied by
+pruning during {ref}`cli-import` `--sync`, `--prune`, and `--prune-untracked`.
+{ref}`cli-sync` and {ref}`cli-worktree-sync` also raise their post-timeout and
+post-interrupt recovery-inspection deadline from one second to five seconds so
+busy hosts retain `dirty: preserve` recovery tokens.
+
 ### Fixes
 
-#### Retain recovery records under load after timeout or Ctrl-C (#616)
+#### Retain recovery records under load after timeout or Ctrl-C (#617)
 
 {ref}`cli-sync` and {ref}`cli-worktree-sync` now allow five seconds (up from
 one second) for post-timeout and post-interrupt recovery inspection and skip
 loading CLI subcommand modules inside worker inspection processes, preventing
-busy hosts from dropping retained `dirty: preserve` recovery tokens.
+busy hosts from dropping retained `dirty: preserve` recovery tokens (#616).
 
-#### Exclude archived GitLab subgroups and drop emptied workspace roots (#579)
+#### Exclude archived GitLab subgroups and drop emptied workspace roots (#615)
 
 {ref}`cli-import-gitlab` now excludes projects belonging to archived groups,
 archived ancestor subgroups, and groups or projects scheduled for delayed
 deletion unless `--archived` is passed, in both `--mode org` and `--mode
 search`. Self-hosted GitLab instances earlier than 18.8 fall back automatically
 to inspecting group and descendant-group metadata when filtering subgroup
-projects.
+projects (#579).
 
 Running {ref}`cli-import` with `--sync`, `--prune`, or `--prune-untracked` now
 removes workspace root sections that become empty during pruning — such as a
@@ -62,7 +73,7 @@ subgroup directory whose repositories were all archived — while preserving
 pre-existing empty workspace sections and {ref}`pinned <config-pin>` entries.
 Directly syncing a GitLab group or subgroup that has been archived reconciles
 its stale `metadata.imported_from` entries after confirming the group's
-inactive state with GitLab.
+inactive state with GitLab (#579).
 
 ## vcspull v1.71.0 (2026-12-05)
 
