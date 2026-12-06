@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import subprocess
 import textwrap
 import typing as t
@@ -22,7 +23,12 @@ from libvcs.sync.svn import SvnSync
 
 from vcspull._internal.config_reader import ConfigReader
 from vcspull.cli import cli
-from vcspull.cli.sync import _looks_like_branch_error, sync, update_repo
+from vcspull.cli.sync import (
+    _looks_like_branch_error,
+    _resolve_repo_timeout,
+    sync,
+    update_repo,
+)
 from vcspull.config import (
     detect_git_depth,
     detect_git_shallow,
@@ -870,11 +876,10 @@ def test_hg_configured_remote_reaches_native_sync(
     """Loaded Mercurial paths retain pull selection and separate push URLs."""
     from vcspull._internal.sync_process import run_sync_process
 
+    shutil.copytree(hg_repo.path, tmp_path / "upstream")
     upstream = HgSync(url=hg_repo.url, path=tmp_path / "upstream")
-    upstream.obtain()
     (upstream.path / "next").write_text("new upstream revision\n")
-    upstream.run(["add", "next"])
-    upstream.run(["commit", "-m", "advance upstream"])
+    upstream.run(["commit", "-A", "-m", "advance upstream"])
     expected = upstream.get_revision()
     push_url = (tmp_path / "push-only").as_uri()
     config = tmp_path / "repos.yaml"
@@ -899,7 +904,10 @@ def test_hg_configured_remote_reaches_native_sync(
     entry = load_configs([config])[0]
     if worker:
         outcome = run_sync_process(
-            entry, progress_callback=lambda *args: None, timeout=15, is_human=False
+            entry,
+            progress_callback=lambda *args: None,
+            timeout=_resolve_repo_timeout(None),
+            is_human=False,
         )
         assert outcome.status == "synced", outcome.error
     else:
