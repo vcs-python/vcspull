@@ -93,5 +93,4 @@ def handle_gitea(args: argparse.Namespace) -> int:
         prune_untracked=getattr(args, "prune_untracked", False),
         import_source=f"gitea:{args.target}",
         include_project=not getattr(args, "no_project", False),
-        trust_project=getattr(args, "trust_project", False),
     )

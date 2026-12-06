@@ -439,7 +439,6 @@ def status_repos(
     concurrent: bool = True,
     max_concurrent: int | None = None,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> None:
     """Check status of configured repositories.
 
@@ -465,14 +464,12 @@ def status_repos(
         Maximum concurrent status checks (default: based on CPU count)
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
-    trust_project : bool
-        Trust project configs that check repositories out beyond their directory
     """
     # Load configs
     configs = load_scoped_configs(
         config_path,
         include_project=include_project,
-        trust_project=trust_project,
+        report=not (output_json or output_ndjson),
         terms=repo_patterns or (),
     )
 

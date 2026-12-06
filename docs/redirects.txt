@@ -21,3 +21,6 @@
 
 # developing.md -> project/contributing.md
 "developing.md" "project/contributing.md"
+
+# cli/trust.md -> configuration/scopes.md
+"cli/trust.md" "configuration/scopes.md"

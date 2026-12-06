@@ -170,7 +170,9 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
     configs = load_scoped_configs(
         config_path,
         include_project=not getattr(args, "no_project", False),
-        trust_project=getattr(args, "trust_project", False),
+        report=not (
+            getattr(args, "output_json", False) or getattr(args, "output_ndjson", False)
+        ),
         terms=args.repo_patterns or (),
     )
 

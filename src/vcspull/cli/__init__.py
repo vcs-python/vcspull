@@ -22,8 +22,6 @@ from .add import add_repo, create_add_subparser, handle_add_command
 from .config import (
     config_ls,
     create_config_subparser,
-    create_trust_subparser,
-    trust_command,
 )
 from .discover import create_discover_subparser, discover_repos
 from .fmt import create_fmt_subparser, format_config_file
@@ -388,28 +386,6 @@ CONFIG_DESCRIPTION = build_description(
     ),
 )
 
-TRUST_DESCRIPTION = build_description(
-    """
-    Trust a project directory's configuration.
-
-    A project config that would check a repository out beyond its own
-    directory needs your consent before vcspull will act on it. Trust is
-    recorded per directory, so a second config in the same project does not
-    re-ask.
-    """,
-    (
-        (
-            None,
-            [
-                "vcspull trust",
-                "vcspull trust ~/work/api",
-                "vcspull trust --untrust ~/work/api",
-                "vcspull trust --show",
-            ],
-        ),
-    ),
-)
-
 WORKTREE_DESCRIPTION = build_description(
     """
     Manage git worktrees for repositories.
@@ -431,31 +407,9 @@ WORKTREE_DESCRIPTION = build_description(
 )
 
 
-def _trust_parser() -> argparse.ArgumentParser:
-    """Return the shared parent parser carrying ``--trust-project``.
-
-    Every command that may act on a project ``.vcspull.*`` accepts the trust
-    bypass, and the root parser inherits it too, so both
-    ``vcspull --trust-project sync`` and ``vcspull sync --trust-project``
-    parse. ``SUPPRESS`` keeps the subcommand from clobbering a value the root
-    already set.
-    """
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument(
-        "--trust-project",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help=(
-            "load project configs that check repositories out beyond their "
-            "own directory (also VCSPULL_YES=1)"
-        ),
-    )
-    return parser
-
-
-def _scope_parser(trust: argparse.ArgumentParser) -> argparse.ArgumentParser:
+def _scope_parser() -> argparse.ArgumentParser:
     """Return the shared parent parser for commands that resolve the stack."""
-    parser = argparse.ArgumentParser(add_help=False, parents=[trust])
+    parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
         "--no-project",
         action="store_true",
@@ -479,8 +433,7 @@ def create_parser(
     return_subparsers: bool = False,
 ) -> argparse.ArgumentParser | tuple[argparse.ArgumentParser, SubparserTuple]:
     """Create CLI argument parser for vcspull."""
-    trust_parent = _trust_parser()
-    scope_parent = _scope_parser(trust_parent)
+    scope_parent = _scope_parser()
 
     parser = argparse.ArgumentParser(
         prog="vcspull",
@@ -549,7 +502,7 @@ def create_parser(
         help="add a single repository",
         formatter_class=VcspullHelpFormatter,
         description=ADD_DESCRIPTION,
-        parents=[trust_parent],
+        parents=[scope_parent],
     )
     create_add_subparser(add_parser)
 
@@ -603,15 +556,6 @@ def create_parser(
     )
     create_config_subparser(config_parser, scope_parent)
 
-    # Trust command
-    trust_parser = subparsers.add_parser(
-        "trust",
-        help="trust a project directory's configuration",
-        formatter_class=VcspullHelpFormatter,
-        description=TRUST_DESCRIPTION,
-    )
-    create_trust_subparser(trust_parser)
-
     # Worktree command
     worktree_parser = subparsers.add_parser(
         "worktree",
@@ -644,7 +588,7 @@ def cli(_args: builtins.list[str] | None = None) -> None:
     """CLI entry point for vcspull.
 
     A :exc:`vcspull.exc.VCSPullError` is the tool telling you something
-    actionable — an untrusted project config, an unreadable file — so it is
+    actionable — an invalid configuration, an unreadable file — so it is
     reported as one line rather than a traceback. Run with
     ``--log-level debug`` to see the stack.
     """
@@ -714,7 +658,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             jobs=getattr(args, "jobs", None),
             yes=getattr(args, "yes", False),
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
         )
     elif args.subparser_name == "list":
         list_repos(
@@ -727,7 +670,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             color=args.color,
             include_worktrees=getattr(args, "include_worktrees", False),
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
         )
     elif args.subparser_name == "status":
         status_repos(
@@ -741,7 +683,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             concurrent=not getattr(args, "no_concurrent", False),
             max_concurrent=getattr(args, "max_concurrent", None),
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
         )
     elif args.subparser_name == "search":
         if not args.query_terms:
@@ -762,7 +703,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             invert_match=getattr(args, "invert_match", False),
             match_any=getattr(args, "match_any", False),
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
         )
     elif args.subparser_name == "add":
         if not args.repo_path:
@@ -779,7 +719,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             recursive=args.recursive,
             workspace_root_override=args.workspace_root_path,
             yes=args.yes,
-            trust_project=getattr(args, "trust_project", False),
             dry_run=args.dry_run,
             merge_duplicates=args.merge_duplicates,
             include_worktrees=getattr(args, "include_worktrees", False),
@@ -796,7 +735,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             merge_roots=args.merge_roots,
             style=ConfigStyle(args.style) if args.style else None,
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
         )
         if result:
             raise SystemExit(result)
@@ -806,7 +744,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             args.write,
             args.all,
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
         )
         if result:
             raise SystemExit(result)
@@ -824,13 +761,6 @@ def _run(_args: builtins.list[str] | None) -> None:
             return
         config_ls(
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
-        )
-    elif args.subparser_name == "trust":
-        trust_command(
-            args.directory,
-            untrust=args.untrust,
-            show=args.show,
         )
     elif args.subparser_name == "worktree":
         handle_worktree_command(args)

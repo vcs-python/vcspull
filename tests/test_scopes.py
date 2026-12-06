@@ -1,11 +1,10 @@
-"""Tests for configuration scope resolution, merging, and project trust."""
+"""Tests for configuration scope resolution, merging, and project containment."""
 
 from __future__ import annotations
 
-import io
+import logging
 import os
 import pathlib
-import sys
 import textwrap
 import typing as t
 
@@ -198,103 +197,64 @@ def test_explicit_file_replaces_the_whole_stack(
     assert [repo["name"] for repo in repos] == ["solo"]
 
 
-def test_escaping_project_config_errors_without_a_tty(
+def test_escaping_project_config_is_skipped_with_one_line_warning(
     scoped_tree: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """No terminal means a hard error naming ``vcspull trust``, never a hang."""
+    """An escaping project config is skipped with a warning; other scopes load."""
     write_config(
         scoped_tree.parent / ".vcspull.yaml",
         "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
     )
 
-    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
-        config.load_scoped_configs(cwd=scoped_tree)
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        repos = _by_name(config.load_scoped_configs(cwd=scoped_tree))
+
+    skip_warnings = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("skipping ")
+    ]
+    assert "payload" not in repos
+    assert {"flask", "shared", "outer", "inner"} <= repos.keys()
+    assert len(skip_warnings) == 1
+    assert "project configs cannot target paths outside" in skip_warnings[0]
+    assert "pass -f " in skip_warnings[0]
 
 
-def test_escaping_project_config_loads_with_trust_project(
+def test_escaping_project_config_loads_when_named_explicitly(
     scoped_tree: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """``--trust-project`` accepts an escaping config non-interactively."""
+    """Explicit ``-f`` / *config_path* loads an out-of-directory manifest."""
+    escaping = write_config(
+        scoped_tree.parent / ".vcspull.yaml",
+        "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        repos = _by_name(config.load_scoped_configs(escaping, cwd=scoped_tree))
+
+    assert list(repos) == ["payload"]
+    assert caplog.records == []
+
+
+def test_escaping_project_config_report_false_suppresses_warning(
+    scoped_tree: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``report=False`` skips escaping project configs silently for JSON streams."""
     write_config(
         scoped_tree.parent / ".vcspull.yaml",
         "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
     )
 
-    repos = _by_name(config.load_scoped_configs(cwd=scoped_tree, trust_project=True))
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        repos = _by_name(config.load_scoped_configs(cwd=scoped_tree, report=False))
 
-    assert "payload" in repos
-
-
-class _Tty(io.StringIO):
-    """Stand-in for an interactive stdin."""
-
-    def isatty(self) -> bool:
-        """Report an interactive terminal."""
-        return True
-
-
-class TrustAnswerFixture(t.NamedTuple):
-    """Fixture for the interactive trust prompt."""
-
-    test_id: str
-    answer: str
-    loads: bool
-    remembers: bool
-
-
-TRUST_ANSWER_FIXTURES: list[TrustAnswerFixture] = [
-    TrustAnswerFixture(test_id="declined", answer="n", loads=False, remembers=False),
-    TrustAnswerFixture(
-        test_id="empty-declines", answer="", loads=False, remembers=False
-    ),
-    TrustAnswerFixture(
-        test_id="accepted-once", answer="y", loads=True, remembers=False
-    ),
-    TrustAnswerFixture(test_id="always", answer="always", loads=True, remembers=True),
-]
-
-
-@pytest.mark.parametrize(
-    list(TrustAnswerFixture._fields),
-    TRUST_ANSWER_FIXTURES,
-    ids=[fixture.test_id for fixture in TRUST_ANSWER_FIXTURES],
-)
-def test_trust_prompt_answers(
-    test_id: str,
-    answer: str,
-    loads: bool,
-    remembers: bool,
-    scoped_tree: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The prompt gates the file, and ``always`` remembers the directory."""
-    project = scoped_tree.parent
-    write_config(
-        project / ".vcspull.yaml",
-        "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
-    )
-    monkeypatch.setattr(sys, "stdin", _Tty())
-    monkeypatch.setattr("builtins.input", lambda _prompt="": answer)
-
-    repos = _by_name(config.load_scoped_configs(cwd=scoped_tree))
-    trusted = scopes.read_trusted(scopes.trust_state_file())
-
-    assert ("payload" in repos) is loads
-    assert (project.resolve() in trusted) is remembers
-
-
-def test_trusted_directory_skips_the_prompt(
-    scoped_tree: pathlib.Path,
-) -> None:
-    """A remembered project directory loads without asking again."""
-    project = scoped_tree.parent
-    write_config(
-        project / ".vcspull.yaml",
-        "~/.ssh/:\n  payload: git+https://example.com/payload.git\n",
-    )
-    scopes.trust_directory(scopes.trust_state_file(), project)
-
-    assert "payload" in _by_name(config.load_scoped_configs(cwd=scoped_tree))
+    skip_warnings = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("skipping ")
+    ]
+    assert "payload" not in repos
+    assert skip_warnings == []
 
 
 class DivergenceFixture(t.NamedTuple):
@@ -422,12 +382,13 @@ def test_escaping_destinations(
 
 def test_path_override_cannot_smuggle_a_destination_out(
     scoped_tree: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A contained workspace root does not license an escaping ``path:``.
 
     ``extract_repos`` honours a per-entry ``path:`` and never consults the
     workspace root, so a gate reading only the top-level keys would clone this
-    into ``~/.ssh`` without asking.
+    into ``~/.ssh``.
     """
     write_config(
         scoped_tree.parent / ".vcspull.yaml",
@@ -441,8 +402,14 @@ def test_path_override_cannot_smuggle_a_destination_out(
         ),
     )
 
-    with pytest.raises(exc.VCSPullError, match="vcspull trust"):
-        config.load_scoped_configs(cwd=scoped_tree)
+    with caplog.at_level(logging.WARNING, logger="vcspull.config"):
+        repos = _by_name(config.load_scoped_configs(cwd=scoped_tree))
+
+    skip_warnings = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("skipping ")
+    ]
+    assert "evil" not in repos
+    assert len(skip_warnings) == 1
 
 
 def test_symlinked_home_stops_the_walk_and_loads_once(

@@ -5080,8 +5080,6 @@ def test_import_shared_handle_refusal_project_warning_and_aliased_checkout(
     """``import`` skips shared handles, warns on project, and keeps aliased repos."""
     caplog.set_level(logging.INFO)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("VCSPULL_YES", "1")
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
 
