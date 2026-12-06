@@ -38,6 +38,51 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Breaking changes
+
+#### Structural project containment replaces `vcspull trust` (#621)
+
+{ref}`Configuration scope resolution <config-scopes>` now enforces structural
+project containment ({ref}`ADR 0002 <adr-structural-project-containment>`):
+upward-walked `.vcspull.{yaml,yml,json}` project configuration files load
+automatically when every workspace root, repository entry, and worktree stays
+inside the configuration file's directory and no entry sets `hg.ssh` or
+`hg.remote_cmd`. Project configuration files that reach outside their
+directory, symlink outside their directory, or set `hg.ssh` or `hg.remote_cmd`
+are skipped with a one-line warning naming `--file` and user configuration
+(suppressed on `--json` and `--ndjson` output), and appear as skipped in
+{ref}`cli-config` (`vcspull config ls`).
+
+`vcspull trust`, `--trust-project`, `VCSPULL_YES`, and
+`$XDG_STATE_HOME/vcspull/trusted` are removed. Pass cross-directory
+configuration files explicitly with `--file` or link them into
+`~/.config/vcspull/` (see {ref}`migration`).
+
+Before:
+
+```console
+$ vcspull trust ~/work/meta && vcspull sync --trust-project --all
+```
+
+After:
+
+```console
+$ vcspull sync --file ~/work/meta/.vcspull.yaml --all
+```
+
+In Python, {func}`~vcspull.config.project_config_contained` replaces
+`vcspull.config.ensure_config_trusted` for configuration writers.
+
+### Fixes
+
+#### Clean `--json` output and `vcspull fmt --all` scope labels (#621)
+
+{ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, {ref}`cli-sync`,
+{ref}`cli-worktree`, and {ref}`cli-import` suppress legacy-option,
+duplicate-root, handle, and alias-collision warnings on `stdout` when `--json`
+or `--ndjson` is passed. {ref}`cli-fmt` `--all` preserves each configuration
+file's `(user scope)` or `(project scope)` label in shared-handle notices.
+
 ## vcspull v1.73.0 (2026-12-06)
 
 vcspull v1.73.0 fixes {ref}`configuration scope resolution <config-scopes>` when
@@ -164,8 +209,8 @@ remaining entries (#598).
 
 vcspull v1.70.0 resolves configuration across system, user, and ancestor
 project scopes ({ref}`config-scopes`) with consent-gated project checkouts,
-adding {ref}`cli-config` (`vcspull config ls`) and {ref}`cli-trust` (`vcspull
-trust`). {ref}`cli-sync` updates matched repositories concurrently by default
+adding {ref}`cli-config` (`vcspull config ls`) and `vcspull trust`.
+{ref}`cli-sync` updates matched repositories concurrently by default
 with `--jobs` (`-j`) and a multi-row terminal progress footer, while
 {ref}`cli-fmt` adds `--style {concise,standard,verbose}` to convert entries
 across URL strings, standard mappings, and verbose remote definitions. Public
@@ -248,16 +293,16 @@ Project configurations whose checkout destinations stay inside their own
 directory load without prompting. Escaping project configurations require
 consent, persisted per project directory in `$XDG_STATE_HOME/vcspull/trusted`
 (`~/.local/state/vcspull/trusted` by default). {ref}`cli-config` (`vcspull
-config ls`) inspects active files and overrides, {ref}`cli-trust` (`vcspull
-trust`) manages trusted project directories, `--no-project`
-(`VCSPULL_NO_PROJECT=1`) skips ancestor project files, and `--trust-project`
-(`VCSPULL_YES=1`) authorizes escaping project files without prompting.
+config ls`) inspects active files and overrides, `vcspull trust` manages trusted
+project directories, `--no-project` (`VCSPULL_NO_PROJECT=1`) skips ancestor
+project files, and `--trust-project` (`VCSPULL_YES=1`) authorizes escaping
+project files without prompting.
 
 In Python, {mod}`vcspull.config` exposes
 {func}`~vcspull.config.load_scoped_configs`,
 {func}`~vcspull.config.repo_destinations`,
 {func}`~vcspull.config.source_escapes`, and
-{func}`~vcspull.config.ensure_config_trusted`. CLI commands report actionable
+`vcspull.config.ensure_config_trusted`. CLI commands report actionable
 {exc}`~vcspull.exc.VCSPullError` failures on stderr as `vcspull: <message>`
 instead of a traceback unless `--log-level debug` is set.
 
