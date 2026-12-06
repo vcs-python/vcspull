@@ -21,7 +21,6 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
-    ensure_config_trusted,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -31,6 +30,7 @@ from vcspull.config import (
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
     normalize_workspace_roots,
+    project_config_contained,
     project_handle_warning,
     resolve_clone_depth,
     save_config,
@@ -312,7 +312,6 @@ def discover_repos(
     yes: bool,
     dry_run: bool,
     *,
-    trust_project: bool = False,
     merge_duplicates: bool = True,
     include_worktrees: bool = False,
     rev: str | None = None,
@@ -387,13 +386,18 @@ def discover_repos(
     config_scope = classify_scope(config_file_path, cwd=cwd, home=home)
     allow_relative_workspace = config_scope == "project"
 
-    if not ensure_config_trusted(
+    if not project_config_contained(
         config_file_path,
         cwd=cwd,
-        trust_project=trust_project,
         explicit=bool(config_file_path_str),
+        report=False,
     ):
-        return
+        root = PrivatePath(os.path.realpath(config_file_path.parent))
+        msg = (
+            f"refusing to modify {display_config_path}: project configs cannot "
+            f"target paths outside {root} (pass -f {display_config_path})"
+        )
+        raise VCSPullError(msg)
 
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
@@ -623,7 +627,6 @@ def discover_repos(
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
     )
     explicit_target = bool(config_file_path_str)
     target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {

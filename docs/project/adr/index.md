@@ -8,4 +8,5 @@ Significant design decisions and their rationale.
 :maxdepth: 1
 
 0001-repository-aliases
+0002-structural-project-containment
 ```

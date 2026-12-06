@@ -2517,11 +2517,9 @@ def _alias_sandbox(
 ) -> pathlib.Path:
     """Isolate HOME, XDG, and cwd in *tmp_path*."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
-    monkeypatch.delenv("VCSPULL_YES", raising=False)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 

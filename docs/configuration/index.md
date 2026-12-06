@@ -20,7 +20,7 @@ Most users can start with one `~/.vcspull.yaml` file:
 :::{grid-item-card} Configuration scopes
 :link: scopes
 :link-type: doc
-Where vcspull looks, in what order, and how project configs are trusted.
+Where vcspull looks, in what order, and how project configs stay contained.
 :::
 
 :::{grid-item-card} Repository aliases
@@ -65,8 +65,7 @@ vcspull resolves configuration across four scopes (weakest to strongest):
 Pass `--file ./path/to/file.yaml` to any CLI subcommand (such as
 {ref}`vcspull sync <cli-sync>`) to replace the entire scope stack with a single
 explicit file. See {ref}`config-scopes` for precedence rules, how overlapping
-entries merge, and when project configs ask for {ref}`trust <cli-trust>` before
-acting.
+entries merge, and how project configs are confined to their own directory.
 
 [xdg]: https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
 

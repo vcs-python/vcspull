@@ -7,11 +7,10 @@ If you need an internal API stabilized please [file an issue](https://github.com
 :::
 
 {mod}`vcspull._internal.scopes` resolves active configuration files across
-system, user, and ancestor project scopes and evaluates destination containment
-against the trusted project directory set — the resolver beneath
-{func}`vcspull.config.load_scoped_configs`, {ref}`vcspull config <cli-config>`,
-and {ref}`vcspull trust <cli-trust>`. See {ref}`config-scopes` for user-facing
-semantics.
+system, user, and ancestor project scopes and evaluates structural destination
+containment — the resolver beneath {func}`vcspull.config.load_scoped_configs`
+and {ref}`vcspull config <cli-config>`. See {ref}`config-scopes` and
+{ref}`ADR 0002 <adr-structural-project-containment>` for user-facing semantics.
 
 ```{eval-rst}
 .. automodule:: vcspull._internal.scopes

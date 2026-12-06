@@ -90,7 +90,6 @@ def list_repos(
     color: str,
     include_worktrees: bool = False,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> None:
     """List configured repositories.
 
@@ -114,14 +113,12 @@ def list_repos(
         Include configured worktrees in the listing (default: False)
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
-    trust_project : bool
-        Trust project configs that check repositories out beyond their directory
     """
     # Load configs
     configs = load_scoped_configs(
         config_path,
         include_project=include_project,
-        trust_project=trust_project,
+        report=not (output_json or output_ndjson),
         terms=repo_patterns or (),
     )
 

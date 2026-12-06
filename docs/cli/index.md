@@ -73,12 +73,6 @@
 {ref}`vcspull config <cli-config>` shows which config files are in effect.
 :::
 
-:::{grid-item-card} Trust
-:link: trust
-:link-type: doc
-{ref}`vcspull trust <cli-trust>` allows a project config to act outside its directory.
-:::
-
 :::{grid-item-card} Completion
 :link: completion
 :link-type: doc
@@ -102,7 +96,6 @@ worktree/index
 fmt
 migrate
 config
-trust
 ```
 
 ```{toctree}
@@ -124,10 +117,6 @@ Top-level options apply across subcommands:
 - `--no-project` (or `VCSPULL_NO_PROJECT=1`) skips ancestor `.vcspull.*` files
   during {ref}`scope resolution <config-scopes>`. Accepted before or after any
   subcommand that resolves configuration scopes.
-- `--trust-project` (or `VCSPULL_YES=1`) authorizes project configurations whose
-  checkout destinations resolve outside their own directory without prompting;
-  see {ref}`cli-trust`. Accepted before or after any subcommand that acts on
-  project configurations.
 
 (cli-main)=
 
@@ -144,5 +133,5 @@ Top-level options apply across subcommands:
     :no-description:
 
     subparser_name : @replace
-        See :ref:`cli-sync`, :ref:`cli-add`, :ref:`cli-import`, :ref:`cli-discover`, :ref:`cli-list`, :ref:`cli-search`, :ref:`cli-status`, :ref:`cli-worktree`, :ref:`cli-fmt`, :ref:`cli-migrate`, :ref:`cli-config`, :ref:`cli-trust`
+        See :ref:`cli-sync`, :ref:`cli-add`, :ref:`cli-import`, :ref:`cli-discover`, :ref:`cli-list`, :ref:`cli-search`, :ref:`cli-status`, :ref:`cli-worktree`, :ref:`cli-fmt`, :ref:`cli-migrate`, :ref:`cli-config`
 ```

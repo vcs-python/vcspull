@@ -426,11 +426,6 @@ SUBCOMMAND_OUTPUT_FIXTURES: list[SubcommandOutputFixture] = [
         subcommand="config",
         input_text="vcspull config ls",
     ),
-    SubcommandOutputFixture(
-        test_id="trust_subcommand",
-        subcommand="trust",
-        input_text="Allow one with vcspull trust ~/work/api",
-    ),
 ]
 
 

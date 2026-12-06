@@ -132,9 +132,8 @@ $ vcspull search --ndjson django
 ## Choosing configuration files and workspace filtering
 
 By default, `search` unions every active {ref}`configuration scope <config-scopes>`.
-Replace the stack with a single file via `--file` (`-f`), skip ancestor project
-configs with `--no-project` (`VCSPULL_NO_PROJECT=1`), or authorize escaping
-project configs non-interactively with `--trust-project` (`VCSPULL_YES=1`):
+Replace the stack with a single file via `--file` (`-f`), or skip ancestor
+project configs with `--no-project` (`VCSPULL_NO_PROJECT=1`):
 
 ```console
 $ vcspull search --file ~/projects/.vcspull.yaml django

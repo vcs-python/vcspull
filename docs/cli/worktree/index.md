@@ -199,9 +199,8 @@ $ vcspull worktree list --workspace ~/code/
 
 By default, `worktree` subcommands resolve the active
 {ref}`configuration scopes <config-scopes>`. Specify a single configuration file
-with `--file` (`-f`), skip ancestor project files with `--no-project`
-(`VCSPULL_NO_PROJECT=1`), or authorize escaping project files without prompting
-with `--trust-project` (`VCSPULL_YES=1`):
+with `--file` (`-f`), or skip ancestor project files with `--no-project`
+(`VCSPULL_NO_PROJECT=1`):
 
 ```console
 $ vcspull worktree list --file ~/projects/.vcspull.yaml

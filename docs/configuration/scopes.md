@@ -16,12 +16,12 @@ stop reading. Nothing below changes what one file does.
 Weakest to strongest. Every scope that exists contributes, and a repository
 named by more than one scope comes from the strongest.
 
-| Scope | Where | Trust |
+| Scope | Where | Containment |
 | --- | --- | --- |
-| system | `/etc/vcspull/*.{yaml,yml,json}` | automatic |
-| user directory | `$VCSPULL_CONFIGDIR`, else `$XDG_CONFIG_HOME/vcspull/`, else `~/.config/vcspull/`, else `~/.vcspull/` — the first that exists | automatic |
-| user dotfile | `~/.vcspull.yaml` or `~/.vcspull.json` | automatic |
-| project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | gated |
+| system | `/etc/vcspull/*.{yaml,yml,json}` | unrestricted |
+| user directory | `$VCSPULL_CONFIGDIR`, else `$XDG_CONFIG_HOME/vcspull/`, else `~/.config/vcspull/`, else `~/.vcspull/` — the first that exists | unrestricted |
+| user dotfile | `~/.vcspull.yaml` or `~/.vcspull.json` | unrestricted |
+| project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | inside project directory |
 
 Passing `-f/--file` replaces that entire stack with the one file you name, so
 existing scripts and CI jobs behave exactly as they always have. Symlinked user
@@ -102,84 +102,56 @@ guard for the project tier: a project `.vcspull.*` file never removes or
 replaces an alias declared in a user or system file, so your personal handle
 keeps working inside a project that redefines the entry.
 
-## Trusting a project config
+## Project containment
 
-A configuration is a set of destination paths, so a `.vcspull.yaml` inside a
-repository you just cloned could name `~/.ssh/` as a workspace root and have
-`vcspull sync` clone into it. The project scope is the only scope that can
-arrive with untrusted code, so it is the only one vcspull gates.
+A configuration is a set of destination paths, so an unchecked `.vcspull.yaml`
+inside a repository you just cloned could name `~/.ssh/` as a workspace root and
+have `vcspull sync` clone into it. The project scope is the only scope that can
+arrive inside an untrusted checkout, so vcspull confines it structurally to its
+own directory ({ref}`ADR 0002 <adr-structural-project-containment>`).
 
-The gate is containment: a project config is *contained* when every
-repository it declares would be checked out at or beneath the directory
-holding that config. The check runs over destinations, not over the workspace
-roots you wrote — a repository entry can override its destination with
-`path:` and never consult its workspace root at all — and it expands `~`,
-environment variables, and symlinks on both sides first. A config targeting
-`./vendor/` or a sibling checkout is contained, and loads silently. This is
-the overwhelming majority of them, which is what keeps the gate from becoming
-a nag.
+A project config is *contained* when every repository it declares would be
+checked out at or beneath the directory holding that config. The check runs over
+destinations, not over the workspace roots you wrote — a repository entry can
+override its destination with `path:` and never consult its workspace root at
+all — and it expands `~`, environment variables, and symlinks on both sides
+first. A config targeting `./vendor/` or a subdirectory is contained, and loads
+automatically with no prompt and no state file.
 
-A config that escapes its own directory asks once:
-
-```vcspull-output
-! ~/work/proj/escaping/.vcspull.yaml would check repositories out outside its directory:
-    ~/.ssh/evil
-  Trust this config? [y/N/always]
-```
-
-Answering `always` records the project *directory*, not the file, so adding a
-second config to a project you already trust does not ask again. The record
-lives in `$XDG_STATE_HOME/vcspull/trusted` (`~/.local/state/vcspull/trusted`
-when `XDG_STATE_HOME` is unset).
-
-Without a terminal there is no prompt — vcspull fails with the whole remedy in
-one line, because a sync in CI must never block on a question nobody can see:
+A discovered project config whose destinations resolve outside its directory is
+skipped with a one-line warning, while your `system`, `user`, and contained
+`project` configs still load:
 
 ```vcspull-output
-vcspull: ~/work/proj/escaping/.vcspull.yaml would check repositories out outside its directory (~/.ssh/evil) and there is no terminal to confirm on. Run 'vcspull trust ~/work/proj/escaping' to allow it, pass --trust-project, or use --no-project to skip project configs.
+skipping ~/work/proj/escaping/.vcspull.yaml: project configs cannot target paths outside ~/work/proj/escaping (pass -f ~/work/proj/escaping/.vcspull.yaml or link it in user config)
 ```
 
-When you do want to accept non-interactively, pass `--trust-project` or export
-`VCSPULL_YES=1`. That switch is deliberately its own word rather than a
-general `--yes`: an unrelated confirmation flag must never become a standing
-grant to write outside a directory.
+Commands running with `--json` or `--ndjson` skip escaping project configs
+silently so `stdout` stays valid JSON. {ref}`vcspull config ls <cli-config>`
+shows skipped project files in place as `(outside directory, skipped)` so you
+can see why an entry did not join the stack.
 
-Trusting a directory is not free. It means a configuration committed to that
-directory can direct your checkouts anywhere on disk, including next time,
-when somebody else has edited it. Trust the project, not just the file you
-read.
-
-The same check guards the commands that write: {ref}`add <cli-add>`,
-{ref}`discover <cli-discover>`, {ref}`fmt <cli-fmt>`, and
-{ref}`migrate <cli-migrate>`. A repository that ships a config redirecting
-your writes deserves the same question as one redirecting your clones. Naming
-a file with `-f/--file` is consent and skips the gate, the same way `--file`
-skips the scope stack on the read side.
-
-Manage the record directly with {ref}`vcspull trust <cli-trust>` (omitting
-`DIR` trusts the current directory):
+When a manifest intentionally manages repositories across unrelated directories
+on disk, either pass it explicitly with `-f` / `--file`:
 
 ```console
-$ vcspull trust
+$ vcspull sync --file ~/work/meta/.vcspull.yaml --all
 ```
 
-```console
-$ vcspull trust ~/work/api
-```
+or place (or symlink) it in `~/.vcspull.yaml` or `~/.config/vcspull/`, where
+user-scoped configurations may target any path on disk.
 
-```console
-$ vcspull trust --untrust ~/work/api
-```
-
-```console
-$ vcspull trust --show
-```
+The same containment boundary protects the commands that write:
+{ref}`add <cli-add>`, {ref}`discover <cli-discover>`, {ref}`fmt <cli-fmt>`, and
+{ref}`migrate <cli-migrate>`. An existing escaping project file is skipped by
+`fmt --all` and `migrate --all` and refused as a default write target unless you
+name it explicitly with `-f/--file`.
 
 ## For the Python reader
 
 Everything above is one function. {func}`vcspull.config.load_scoped_configs`
-resolves the stack, merges it, and runs the trust gate, returning the same
-list of entries the CLI syncs:
+resolves the stack, enforces project containment, and merges the active scopes,
+returning the same list of entries the CLI syncs:
 
 ```python
 from vcspull.config import load_scoped_configs
@@ -188,11 +160,12 @@ repos = load_scoped_configs()
 ```
 
 Pass `config_path` to replace the stack the way `--file` does,
-`include_project=False` for `--no-project`, or `cwd` to resolve as if you were
+`include_project=False` for `--no-project`, `report=False` to suppress skip
+warnings on machine-readable streams, or `cwd` to resolve as if you were
 standing somewhere else.
 
 Two lower-level pieces are worth knowing if you are building on this.
 {func}`vcspull.config.repo_destinations` answers "where would this check
 out?" for a list of entries, honouring `path:` overrides — it is what the
-containment check reads. {func}`vcspull.config.ensure_config_trusted` is the
-gate the write commands call, and returns `False` when the user declines.
+containment check reads. {func}`vcspull.config.project_config_contained` checks
+whether a write command may modify a target file without `--file`.

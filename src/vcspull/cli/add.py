@@ -33,11 +33,9 @@ from vcspull.config import (
     canonicalize_workspace_path,
     check_alias_conflict,
     effective_entries,
-    ensure_config_trusted,
     entry_directory,
     expand_dir,
     expand_single_entry,
-    file_scope,
     find_home_config_files,
     get_pin_reason,
     is_pinned_for_op,
@@ -45,6 +43,7 @@ from vcspull.config import (
     loader_order,
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
+    project_config_contained,
     project_handle_warning,
     render_config_items,
     resolve_clone_depth,
@@ -1035,7 +1034,6 @@ def _plan_alias_target(
     known: collections.abc.Sequence[KnownEntry],
     cwd: pathlib.Path,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> _AliasPlan:
     """Resolve which entry ``add PATH --alias X`` edits, or why it refuses.
 
@@ -1053,7 +1051,6 @@ def _plan_alias_target(
     stack_scope: dict[str, ScopeLabel] = {}
     files: list[pathlib.Path] = []
     known_real = {os.path.realpath(entry.file) for entry in known}
-    consent = trust_project or scopes.env_flag("VCSPULL_YES")
     for source_path, source_scope in active_scope_files(
         cwd=cwd, include_project=include_project
     ):
@@ -1063,7 +1060,6 @@ def _plan_alias_target(
         if (
             source_scope == "project"
             and real not in known_real
-            and not consent
             and source_escapes(
                 scopes.ConfigSource("project", source_path, source_path.parent),
                 cwd=cwd,
@@ -1825,7 +1821,6 @@ def _preflight_alias(
     config_file_path: pathlib.Path,
     explicit: bool,
     include_project: bool,
-    trust_project: bool,
     cwd: pathlib.Path,
     report_unreadable: bool = True,
     flags: _AttachFlags | None = None,
@@ -1842,7 +1837,6 @@ def _preflight_alias(
         known = known_entries_for_writer(
             cwd=cwd,
             include_project=include_project,
-            trust_project=trust_project,
             report=report_unreadable,
             expanded=expanded,
         )
@@ -1854,7 +1848,6 @@ def _preflight_alias(
             known=known,
             cwd=cwd,
             include_project=include_project,
-            trust_project=trust_project,
         )
     if plan.refusal:
         return _Preflight(
@@ -1976,7 +1969,7 @@ class _ConfiguredForAttach(t.NamedTuple):
     expanded : dict[str, list[ConfigDict]]
         Cached expanded repository entries by real file path.
     problems : list[str]
-        Diagnostics for unreadable or untrusted scope files.
+        Diagnostics for unreadable or skipped scope files.
     """
 
     known: list[KnownEntry]
@@ -2006,13 +1999,11 @@ def _configured_for_attach(
     if resolution.ambiguous or resolution.path is None:
         return None
     include_project = not getattr(args, "no_project", False)
-    trust_project = getattr(args, "trust_project", False)
     expanded: dict[str, list[ConfigDict]] = {}
     problems: list[str] = []
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
         report=False,
         expanded=expanded,
         problems=problems,
@@ -2024,21 +2015,8 @@ def _configured_for_attach(
         known=known,
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
     )
     return _ConfiguredForAttach(known, plan, expanded, problems)
-
-
-def _trust_may_ask(
-    config_file_path: pathlib.Path,
-    *,
-    named: bool,
-    trust_project: bool,
-) -> bool:
-    """Return whether :func:`ensure_config_trusted` may have waited for input."""
-    if named or trust_project or scopes.env_flag("VCSPULL_YES"):
-        return False
-    return config_file_path.is_file() and file_scope(config_file_path) == "project"
 
 
 def handle_add_command(args: argparse.Namespace) -> None:
@@ -2238,7 +2216,6 @@ def handle_add_command(args: argparse.Namespace) -> None:
             config_file_path=config_file_path,
             explicit=bool(getattr(args, "config", None)),
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
             cwd=cwd,
             flags=_AttachFlags(
                 pin=pin_rev,
@@ -2457,7 +2434,6 @@ def handle_add_command(args: argparse.Namespace) -> None:
         workspace_root_path=workspace_root_input,
         dry_run=args.dry_run,
         merge_duplicates=args.merge_duplicates,
-        trust_project=getattr(args, "trust_project", False),
         rev=effective_rev,
         shallow=shallow,
         depth=depth,
@@ -2478,7 +2454,6 @@ def add_repo(
     dry_run: bool,
     *,
     merge_duplicates: bool = True,
-    trust_project: bool = False,
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
@@ -2566,7 +2541,6 @@ def add_repo(
                 config_file_path=config_file_path,
                 explicit=named,
                 include_project=include_project,
-                trust_project=trust_project,
                 cwd=cwd,
                 report_unreadable=report_unreadable,
                 flags=attach_flags,
@@ -2586,35 +2560,20 @@ def add_repo(
             log.error("%s", preflight.refusal)
             return
 
-    if not ensure_config_trusted(
-        config_file_path,
-        trust_project=trust_project,
-        explicit=bool(config_file_path_str),
-    ):
-        return
-
-    if alias is not None and _trust_may_ask(
-        config_file_path, named=named, trust_project=trust_project
-    ):
-        preflight = _preflight_alias(
-            name=name,
-            alias=alias,
-            workspace_path=workspace_path,
-            checkout=checkout,
-            config_file_path=config_file_path,
-            explicit=named,
-            include_project=include_project,
-            trust_project=trust_project,
-            cwd=cwd,
-            report_unreadable=False,
-            flags=attach_flags,
-            path_mode=path is not None,
-        )
-        if preflight.refusal:
-            log.error("%s", preflight.refusal)
-            return
-
     display_config_path = str(PrivatePath(config_file_path))
+    if not project_config_contained(
+        config_file_path,
+        cwd=cwd,
+        explicit=bool(config_file_path_str),
+        report=False,
+    ):
+        root = PrivatePath(os.path.realpath(config_file_path.parent))
+        msg = (
+            f"refusing to modify {display_config_path}: project configs cannot "
+            f"target paths outside {root} (pass -f {display_config_path})"
+        )
+        raise VCSPullError(msg)
+
     if alias is not None and preflight is not None and preflight.located is not None:
         attach_file = preflight.plan.target or config_file_path
         _attach_alias(
