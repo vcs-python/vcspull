@@ -296,6 +296,21 @@ def _emit_worktree_entry(
         Output formatter for JSON/NDJSON/human output.
     colors : Colors
         Color manager for terminal output.
+
+    Examples
+    --------
+    >>> from vcspull._internal.worktree_sync import WorktreeAction, WorktreePlanEntry
+    >>> from vcspull.cli._colors import ColorMode, Colors
+    >>> from vcspull.cli._output import OutputFormatter, OutputMode
+    >>> entry = WorktreePlanEntry(
+    ...     worktree_path=tmp_path / "wt",
+    ...     ref_type="tag",
+    ...     ref_value="v1.0.0",
+    ...     action=WorktreeAction.CREATE,
+    ... )
+    >>> fmt = OutputFormatter(OutputMode.HUMAN)
+    >>> _emit_worktree_entry(entry, fmt, Colors(ColorMode.NEVER))
+      + tag:v1.0.0           ... (missing)
     """
     symbol = WORKTREE_SYMBOLS.get(entry.action, "?")
 
@@ -350,7 +365,7 @@ def _emit_worktree_entry(
     # Human output
     detail_text = entry.detail or entry.error or status
     formatter.emit_text(
-        f"  {color_fn(symbol)} {colors.info(ref_display):20s} "
+        f"  {color_fn(symbol)} {colors.info(ref_display.ljust(20))} "
         f"{colors.muted(str(PrivatePath(entry.worktree_path)))} "
         f"({color_fn(detail_text)})"
     )
