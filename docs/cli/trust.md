@@ -11,6 +11,12 @@ or take the answer back.
 Most people never run this command. See {ref}`config-scopes` for when the
 question comes up at all.
 
+```{image} ../_static/demos/asciinema/vcspull-trust.gif
+:alt: vcspull trust allowing and listing a project directory
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}

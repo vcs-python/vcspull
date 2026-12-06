@@ -7,6 +7,12 @@ showing which repositories exist on disk, which are missing, and their native
 checkout state. It compares local metadata with your
 {ref}`configuration <configuration>` without fetching or changing a checkout.
 
+```{image} ../_static/demos/asciinema/vcspull-status.gif
+:alt: vcspull status reporting clean, dirty, and missing repositories
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}

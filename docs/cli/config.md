@@ -7,6 +7,12 @@ that follows from that: standing here, which files are in effect, and which
 one wins? Reach for it when `vcspull sync` picks up a repository you did not
 expect, or refuses one you did.
 
+```{image} ../_static/demos/asciinema/vcspull-config.gif
+:alt: vcspull config ls showing user and project configuration scopes
+:width: 100%
+:loading: lazy
+```
+
 ## Command
 
 ```{eval-rst}
