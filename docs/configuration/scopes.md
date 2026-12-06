@@ -24,8 +24,11 @@ named by more than one scope comes from the strongest.
 | project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | gated |
 
 Passing `-f/--file` replaces that entire stack with the one file you name, so
-existing scripts and CI jobs behave exactly as they always have. When write
-commands classify a target path, files under `/etc/vcspull` or
+existing scripts and CI jobs behave exactly as they always have. Symlinked user
+configurations — such as `~/.vcspull.yaml` or `~/.config/vcspull/` pointing into
+a dotfiles checkout — keep their `user` scope and are not loaded a second time
+as `project` configurations when you work inside that dotfiles directory. When
+write commands classify a target path, files under `/etc/vcspull` or
 `$XDG_CONFIG_DIRS/vcspull` (`/etc/xdg/vcspull` when `XDG_CONFIG_DIRS` is unset)
 are also treated as `system` scope.
 

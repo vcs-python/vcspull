@@ -11,35 +11,26 @@ LEGACY_CONFIG_DIR = pathlib.Path("~/.vcspull/").expanduser()  # remove dupes of 
 
 
 def get_config_dir() -> pathlib.Path:
-    """
-    Return vcspull configuration directory.
+    """Return vcspull configuration directory.
 
-    ``VCSPULL_CONFIGDIR`` environmental variable has precedence if set. We also
-    evaluate XDG default directory from XDG_CONFIG_HOME environmental variable
-    if set or its default. Then the old default ~/.vcspull is returned for
-    compatibility.
+    ``VCSPULL_CONFIGDIR`` environmental variable has precedence if set to an
+    absolute (or ``~``-prefixed) path. Next, ``$XDG_CONFIG_HOME/vcspull`` (when
+    absolute) or ``~/.config/vcspull`` is checked, falling back to
+    ``~/.vcspull``.
 
     Returns
     -------
     pathlib.Path
         Expanded path to the vcspull configuration directory.
+
+    Examples
+    --------
+    >>> isinstance(get_config_dir(), pathlib.Path)
+    True
     """
-    paths: list[pathlib.Path] = []
-    if "VCSPULL_CONFIGDIR" in os.environ:
-        paths.append(pathlib.Path(os.environ["VCSPULL_CONFIGDIR"]))
-    if "XDG_CONFIG_HOME" in os.environ:
-        paths.append(pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "vcspull")
-    else:
-        paths.append(pathlib.Path("~/.config/vcspull/"))
-    paths.append(LEGACY_CONFIG_DIR)
+    from ._internal.scopes import _active_user_config_dir
 
-    for path in paths:
-        path = path.expanduser()
-        if path.is_dir():
-            return path
-
-    # Return last path as default if none of the previous ones matched
-    return LEGACY_CONFIG_DIR.expanduser()
+    return _active_user_config_dir(home=None, environ=os.environ)
 
 
 T = t.TypeVar("T", bound=MutableMapping[str, object])
