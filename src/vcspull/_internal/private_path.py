@@ -45,22 +45,33 @@ class PrivatePath(PrivatePathBase):
 
     @classmethod
     def _collapse_home(cls, value: str) -> str:
-        """Collapse the user's home directory to ``~`` in ``value``."""
+        """Collapse the user's home directory (and its realpath) to ``~``."""
         if value.startswith("~"):
             return value
 
-        home = str(pathlib.Path.home())
-        if value == home:
-            return "~"
+        try:
+            target_home = pathlib.Path.home().expanduser()
+        except RuntimeError:
+            return value
+        if not str(target_home).strip() or not target_home.is_absolute():
+            return value
+        candidates = tuple(
+            dict.fromkeys((str(target_home), os.path.realpath(target_home))),
+        )
 
         separators = {os.sep}
         if os.altsep:
             separators.add(os.altsep)
 
-        for sep in separators:
-            home_with_sep = home + sep
-            if value.startswith(home_with_sep):
-                return "~" + value[len(home) :]
+        for candidate in candidates:
+            if not candidate or candidate == os.sep:
+                continue
+            if value == candidate:
+                return "~"
+            for sep in separators:
+                home_with_sep = candidate + sep
+                if value.startswith(home_with_sep):
+                    return "~" + value[len(candidate) :]
 
         return value
 

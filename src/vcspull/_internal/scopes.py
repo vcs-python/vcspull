@@ -23,9 +23,8 @@ from __future__ import annotations
 
 import os
 import pathlib
+import pwd
 import typing as t
-
-from ..util import get_config_dir
 
 if t.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -42,7 +41,147 @@ SYSTEM_CONFIG_DIR: t.Final = pathlib.Path("/etc/vcspull")
 PROJECT_CONFIG_STEM: t.Final = ".vcspull"
 """Basename of a project configuration, before its suffix."""
 
+_PROJECT_FILENAMES: t.Final = frozenset(
+    f"{PROJECT_CONFIG_STEM}{suffix}" for suffix in CONFIG_SUFFIXES
+)
+
 _TRUTHY: t.Final = frozenset({"1", "true", "yes", "on"})
+
+
+def _expand_home(path: pathlib.Path, home: pathlib.Path) -> pathlib.Path:
+    """Expand leading ``~`` in *path* against *home*, safely handling ``~user``.
+
+    Examples
+    --------
+    >>> _expand_home(pathlib.Path("~/.vcspull.yaml"), pathlib.Path("/home/u"))
+    PosixPath('/home/u/.vcspull.yaml')
+    >>> _expand_home(pathlib.Path("~"), pathlib.Path("/home/u"))
+    PosixPath('/home/u')
+    >>> _expand_home(pathlib.Path("/etc/vcspull"), pathlib.Path("/home/u"))
+    PosixPath('/etc/vcspull')
+    """
+    raw = str(path)
+    if raw == "~":
+        return home
+    for sep in (os.sep, *([os.altsep] if os.altsep else [])):
+        prefix = f"~{sep}"
+        if raw.startswith(prefix):
+            return home / raw[len(prefix) :]
+    if raw.startswith("~"):
+        try:
+            return path.expanduser()
+        except RuntimeError:
+            return path
+    return path
+
+
+def _resolve_home(
+    home: pathlib.Path | None = None,
+    environ: Mapping[str, str] = os.environ,
+) -> pathlib.Path:
+    """Resolve an absolute user home directory from *home* or *environ*.
+
+    Examples
+    --------
+    >>> _resolve_home(None, {"HOME": "/tmp/custom-home"})
+    PosixPath('/tmp/custom-home')
+    >>> _resolve_home(pathlib.Path("~/sub"), {"HOME": "/tmp/custom-home"})
+    PosixPath('/tmp/custom-home/sub')
+    """
+    env_home: pathlib.Path | None = None
+    for key in ("HOME", "USERPROFILE"):
+        raw_env = environ.get(key, "").strip()
+        if raw_env:
+            cand = pathlib.Path(raw_env)
+            if cand.is_absolute():
+                env_home = cand
+                break
+    if env_home is None:
+        try:
+            env_home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
+        except (AttributeError, KeyError, OSError):
+            env_home = pathlib.Path("/nonexistent-home")
+
+    if home is None:
+        return env_home
+    expanded = _expand_home(home, env_home)
+    return expanded if expanded.is_absolute() else env_home / expanded
+
+
+def _user_config_dirs(
+    *,
+    home: pathlib.Path,
+    environ: Mapping[str, str] = os.environ,
+) -> tuple[pathlib.Path, ...]:
+    """Return candidate user configuration directories in precedence order.
+
+    Relative paths in ``VCSPULL_CONFIGDIR`` and ``XDG_CONFIG_HOME`` are ignored
+    in accordance with the XDG Base Directory Specification so repo-local
+    directories are never promoted to ``user`` scope.
+
+    Examples
+    --------
+    >>> _user_config_dirs(
+    ...     home=pathlib.Path("/home/u"),
+    ...     environ={"VCSPULL_CONFIGDIR": "", "XDG_CONFIG_HOME": "relative"},
+    ... )
+    (PosixPath('/home/u/.config/vcspull'), PosixPath('/home/u/.vcspull'))
+    """
+    dirs: list[pathlib.Path] = []
+    custom = environ.get("VCSPULL_CONFIGDIR", "").strip()
+    if custom:
+        custom_path = _expand_home(pathlib.Path(custom), home)
+        if custom_path.is_absolute():
+            dirs.append(custom_path)
+
+    xdg_raw = environ.get("XDG_CONFIG_HOME", "").strip()
+    xdg_path = _expand_home(pathlib.Path(xdg_raw), home) if xdg_raw else None
+    if xdg_path is not None and xdg_path.is_absolute():
+        dirs.append(xdg_path / "vcspull")
+    else:
+        dirs.append(home / ".config" / "vcspull")
+
+    dirs.append(home / ".vcspull")
+    return tuple(dict.fromkeys(dirs))
+
+
+def _active_user_config_dir(
+    *,
+    home: pathlib.Path | None = None,
+    environ: Mapping[str, str] = os.environ,
+) -> pathlib.Path:
+    """Return the active user configuration directory in effect.
+
+    Examples
+    --------
+    >>> xdg = tmp_path / "xdg"
+    >>> (xdg / "vcspull").mkdir(parents=True)
+    >>> _active_user_config_dir(
+    ...     home=tmp_path, environ={"XDG_CONFIG_HOME": str(xdg)}
+    ... ) == xdg / "vcspull"
+    True
+    """
+    resolved_home = _resolve_home(home, environ)
+    candidates = _user_config_dirs(home=resolved_home, environ=environ)
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    # When none exist yet on disk, an explicit absolute VCSPULL_CONFIGDIR or
+    # XDG_CONFIG_HOME selects the prospective directory; otherwise preserve
+    # get_config_dir()'s historical ~/.vcspull fallback.
+    if environ.get("VCSPULL_CONFIGDIR", "").strip():
+        custom = _expand_home(
+            pathlib.Path(environ["VCSPULL_CONFIGDIR"].strip()), resolved_home
+        )
+        if custom.is_absolute():
+            return custom
+    if environ.get("XDG_CONFIG_HOME", "").strip():
+        xdg = _expand_home(
+            pathlib.Path(environ["XDG_CONFIG_HOME"].strip()), resolved_home
+        )
+        if xdg.is_absolute():
+            return xdg / "vcspull"
+    return candidates[-1]
 
 
 def _real(path: pathlib.Path) -> pathlib.Path:
@@ -59,7 +198,11 @@ def _real(path: pathlib.Path) -> pathlib.Path:
     >>> _real(link / "sub") == _real(tmp_path / "sub")
     True
     """
-    return pathlib.Path(os.path.realpath(path.expanduser()))
+    try:
+        expanded = path.expanduser()
+    except RuntimeError:
+        expanded = path
+    return pathlib.Path(os.path.realpath(expanded))
 
 
 class ConfigSource(t.NamedTuple):
@@ -274,7 +417,9 @@ def resolve_sources(
     Returns
     -------
     tuple of ConfigSource
-        Existing files only, ordered weakest to strongest.
+        Existing files only, ordered weakest to strongest, deduplicated by
+        resolved target path so symlinked user dotfiles are never re-added as
+        project configurations.
 
     Raises
     ------
@@ -300,7 +445,7 @@ def resolve_sources(
     """
     from ..config import find_home_config_files
 
-    home = (home or pathlib.Path.home()).expanduser()
+    resolved_home = _resolve_home(home, environ)
     sources: list[ConfigSource] = []
 
     sources.extend(
@@ -308,7 +453,7 @@ def resolve_sources(
         for path in _config_files_in(SYSTEM_CONFIG_DIR)
     )
 
-    user_dir = get_config_dir()
+    user_dir = _active_user_config_dir(home=resolved_home, environ=environ)
     sources.extend(
         ConfigSource("user", path, user_dir) for path in _config_files_in(user_dir)
     )
@@ -317,18 +462,183 @@ def resolve_sources(
     # still raises MultipleConfigError, as it did before scopes existed.
     sources.extend(
         ConfigSource("user", path, path.parent)
-        for path in find_home_config_files(home=home)
+        for path in find_home_config_files(home=resolved_home)
     )
 
     if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
-        ceilings = ceiling_paths(environ, home=home)
+        seen_non_project = {_real(source.path) for source in sources}
+        ceilings = ceiling_paths(environ, home=resolved_home)
         for directory in project_dirs(cwd, ceilings=ceilings):
-            sources.extend(
-                ConfigSource("project", path, directory)
-                for path in _project_files_in(directory)
-            )
+            for path in _project_files_in(directory):
+                if _real(path) in seen_non_project:
+                    continue
+                sources.append(ConfigSource("project", path, directory))
 
     return tuple(sources)
+
+
+def _posix_norm(
+    path: pathlib.Path,
+    *,
+    cwd: pathlib.Path,
+    home: pathlib.Path,
+) -> pathlib.Path:
+    """Normalize *path* against *cwd* using POSIX ``..`` symlink semantics.
+
+    Unlike lexical ``..`` stripping, collapsing ``..`` resolves symlinks on the
+    preceding prefix first, matching the kernel's path walk so a symlink inside
+    a project directory followed by ``../..`` cannot masquerade as ``$HOME``.
+
+    Examples
+    --------
+    >>> sub = tmp_path / "evil" / "a" / "b"
+    >>> sub.mkdir(parents=True)
+    >>> tramp = tmp_path / "evil" / "tramp"
+    >>> tramp.symlink_to("a/b", target_is_directory=True)
+    >>> _posix_norm(
+    ...     tramp / ".." / ".." / ".vcspull.yaml",
+    ...     cwd=tmp_path,
+    ...     home=tmp_path,
+    ... ) == _real(tmp_path / "evil") / ".vcspull.yaml"
+    True
+    """
+    expanded = _expand_home(path, home)
+    base = expanded if expanded.is_absolute() else cwd / expanded
+    cur = pathlib.Path(base.anchor)
+    for part in base.parts[1:]:
+        if part in {"", "."}:
+            continue
+        cur = _real(cur).parent if part == ".." else cur / part
+    return cur
+
+
+def _config_entries_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Return config files and config-named symlinks directly inside *directory*.
+
+    Includes dangling symlinks so a pre-created user dotfile link classifies
+    its target as ``user`` before the first write.
+
+    Examples
+    --------
+    >>> d = tmp_path / "cfg"
+    >>> d.mkdir()
+    >>> (d / "dangling.yaml").symlink_to(tmp_path / "target.yaml")
+    >>> [p.name for p in _config_entries_in(d)]
+    ['dangling.yaml']
+    """
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError:
+        return ()
+    return tuple(
+        entry
+        for entry in entries
+        if entry.suffix in CONFIG_SUFFIXES and (entry.is_symlink() or entry.is_file())
+    )
+
+
+def _collect_prefix_symlinks(
+    path: pathlib.Path,
+    *,
+    home: pathlib.Path,
+    out: set[tuple[str, str]],
+) -> None:
+    """Record ``(real_parent, name)`` for every symlink traversed along *path*.
+
+    Examples
+    --------
+    >>> real_dir = tmp_path / "store" / "cfg"
+    >>> real_dir.mkdir(parents=True)
+    >>> link = tmp_path / "cfg-link"
+    >>> link.symlink_to(tmp_path / "store", target_is_directory=True)
+    >>> seen: set[tuple[str, str]] = set()
+    >>> _collect_prefix_symlinks(link / "cfg" / "work.yaml", home=tmp_path, out=seen)
+    >>> (str(_real(tmp_path)), "cfg-link") in seen
+    True
+    """
+    cur = _posix_norm(path, cwd=home, home=home)
+    visited: set[pathlib.Path] = set()
+    for _ in range(40):
+        if cur in visited:
+            break
+        visited.add(cur)
+        stepped = False
+        parts = cur.parts
+        prefix = pathlib.Path(parts[0])
+        for idx in range(1, len(parts)):
+            name = parts[idx]
+            candidate = prefix / name
+            if candidate.is_symlink():
+                parent_real = os.path.realpath(prefix)
+                out.add((parent_real, name))
+                try:
+                    link_target = candidate.readlink()
+                except OSError:
+                    return
+                resolved_prefix = (
+                    link_target
+                    if link_target.is_absolute()
+                    else pathlib.Path(parent_real) / link_target
+                )
+                remainder = (
+                    pathlib.Path(*parts[idx + 1 :]) if idx + 1 < len(parts) else None
+                )
+                next_path = (
+                    resolved_prefix / remainder
+                    if remainder is not None
+                    else resolved_prefix
+                )
+                cur = _posix_norm(
+                    next_path,
+                    cwd=pathlib.Path(parent_real),
+                    home=home,
+                )
+                stepped = True
+                break
+            prefix = candidate
+        if not stepped:
+            break
+
+
+def _has_untrusted_escape_symlink(
+    norm_path: pathlib.Path,
+    *,
+    real_home: pathlib.Path,
+    trusted_symlinks: set[tuple[str, str]],
+) -> bool:
+    """Return whether *norm_path* traverses an untrusted symlink escaping its dir.
+
+    Examples
+    --------
+    >>> home = tmp_path / "home"
+    >>> home.mkdir()
+    >>> user_cfg = home / ".vcspull.yaml"
+    >>> _ = user_cfg.write_text("", encoding="utf-8")
+    >>> evil = home / "evil"
+    >>> evil.mkdir()
+    >>> rogue = evil / ".vcspull.yaml"
+    >>> rogue.symlink_to(user_cfg)
+    >>> _has_untrusted_escape_symlink(
+    ...     rogue, real_home=_real(home), trusted_symlinks=set()
+    ... )
+    True
+    """
+    parts = norm_path.parts
+    prefix = pathlib.Path(parts[0])
+    real_home_str = str(real_home)
+    for idx in range(1, len(parts)):
+        name = parts[idx]
+        candidate = prefix / name
+        if candidate.is_symlink():
+            parent_real = os.path.realpath(prefix)
+            if (
+                (parent_real, name) not in trusted_symlinks
+                and parent_real != real_home_str
+                and not _is_within(_real(candidate), pathlib.Path(parent_real))
+            ):
+                return True
+        prefix = candidate
+    return False
 
 
 def classify_scope(
@@ -342,8 +652,8 @@ def classify_scope(
 
     Unlike :func:`resolve_sources`, this answers the question for a path the
     caller already holds — a ``--file`` argument, or the file a write command
-    is about to touch. A path that is neither user, system, nor inside the
-    working directory is ``external``.
+    is about to touch. A path that is neither user, system, nor inside an
+    active project directory is ``external``.
 
     Parameters
     ----------
@@ -375,36 +685,97 @@ def classify_scope(
     ... )
     'external'
     """
-    resolved = _real(config_path)
-    home = _real(home)
-    cwd = _real(cwd)
+    raw_home = _resolve_home(home, environ)
+    norm_home = _posix_norm(raw_home, cwd=pathlib.Path("/"), home=raw_home)
+    real_home = _real(norm_home)
+    base_cwd = _expand_home(cwd, norm_home)
+    if not base_cwd.is_absolute():
+        base_cwd = pathlib.Path.cwd() / base_cwd
+    norm_cwd = _posix_norm(base_cwd, cwd=norm_home, home=norm_home)
+    norm = _posix_norm(config_path, cwd=norm_cwd, home=norm_home)
 
-    if resolved.parent == home and resolved.name in {
-        f"{PROJECT_CONFIG_STEM}{suffix}" for suffix in CONFIG_SUFFIXES
-    }:
-        return "user"
+    active_user_dir = _active_user_config_dir(home=norm_home, environ=environ)
+    user_bases = [active_user_dir]
+    # When none of the user config dirs exist yet on disk and no env override
+    # was set, ~/.config/vcspull is also a prospective user directory.
+    if not active_user_dir.is_dir():
+        xdg_default = norm_home / ".config" / "vcspull"
+        if (
+            xdg_default not in user_bases
+            and not environ.get("VCSPULL_CONFIGDIR", "").strip()
+            and not environ.get("XDG_CONFIG_HOME", "").strip()
+        ):
+            user_bases.append(xdg_default)
 
-    xdg_config_home = _real(
-        pathlib.Path(environ.get("XDG_CONFIG_HOME", home / ".config")),
-    )
-    if _is_within(resolved, xdg_config_home / "vcspull"):
-        return "user"
-
-    xdg_config_dirs = environ.get("XDG_CONFIG_DIRS")
-    system_bases = [SYSTEM_CONFIG_DIR]
+    xdg_config_dirs = environ.get("XDG_CONFIG_DIRS", "").strip()
+    system_bases: list[pathlib.Path] = [SYSTEM_CONFIG_DIR]
     if xdg_config_dirs:
-        system_bases.extend(
-            pathlib.Path(entry) / "vcspull"
-            for entry in xdg_config_dirs.split(os.pathsep)
-            if entry
-        )
+        for entry in xdg_config_dirs.split(os.pathsep):
+            stripped = entry.strip()
+            if not stripped:
+                continue
+            sys_cand = _expand_home(pathlib.Path(stripped), norm_home)
+            if sys_cand.is_absolute():
+                system_bases.append(sys_cand / "vcspull")
     else:
         system_bases.append(pathlib.Path("/etc/xdg/vcspull"))
-    for base in system_bases:
-        if _is_within(resolved, _real(base)):
+
+    trusted_symlinks: set[tuple[str, str]] = set()
+    _collect_prefix_symlinks(norm_home, home=norm_home, out=trusted_symlinks)
+    user_file_reals: set[pathlib.Path] = set()
+    user_dir_reals: set[pathlib.Path] = set()
+
+    for dotfile_name in _PROJECT_FILENAMES:
+        dotfile = norm_home / dotfile_name
+        _collect_prefix_symlinks(dotfile, home=norm_home, out=trusted_symlinks)
+        user_file_reals.add(_real(dotfile))
+        user_file_reals.add(real_home / dotfile_name)
+
+    for user_base in user_bases:
+        _collect_prefix_symlinks(user_base, home=norm_home, out=trusted_symlinks)
+        user_dir_reals.add(_real(user_base))
+        for entry in _config_entries_in(user_base):
+            _collect_prefix_symlinks(entry, home=norm_home, out=trusted_symlinks)
+            user_file_reals.add(_real(entry))
+
+    system_file_reals: set[pathlib.Path] = set()
+    system_dir_reals: set[pathlib.Path] = set()
+    for sys_base in system_bases:
+        _collect_prefix_symlinks(sys_base, home=norm_home, out=trusted_symlinks)
+        system_dir_reals.add(_real(sys_base))
+        for entry in _config_entries_in(sys_base):
+            _collect_prefix_symlinks(entry, home=norm_home, out=trusted_symlinks)
+            system_file_reals.add(_real(entry))
+
+    if not _has_untrusted_escape_symlink(
+        norm,
+        real_home=real_home,
+        trusted_symlinks=trusted_symlinks,
+    ):
+        target_real = _real(norm)
+        if target_real in user_file_reals or any(
+            _is_within(target_real, ud) for ud in user_dir_reals
+        ):
+            return "user"
+        if target_real in system_file_reals or any(
+            _is_within(target_real, sd) for sd in system_dir_reals
+        ):
             return "system"
 
-    return "project" if _is_within(resolved, cwd) else "external"
+    real_cwd = _real(norm_cwd)
+    entry_parent = norm.parent
+    entry_dir = _real(entry_parent)
+    ceilings = ceiling_paths(environ, home=real_home)
+    active_project_dirs = {
+        _real(directory) for directory in project_dirs(norm_cwd, ceilings=ceilings)
+    }
+    is_ancestor_project_config = (
+        norm.name in _PROJECT_FILENAMES and entry_dir in active_project_dirs
+    )
+    entered_cwd = any(
+        _is_within(_real(p), real_cwd) for p in (entry_parent, *entry_parent.parents)
+    )
+    return "project" if is_ancestor_project_config or entered_cwd else "external"
 
 
 def _is_within(path: pathlib.Path, directory: pathlib.Path) -> bool:

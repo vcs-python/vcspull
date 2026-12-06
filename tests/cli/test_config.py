@@ -339,3 +339,30 @@ def test_config_ls_audits_shared_kept_ignored_lost_and_dropped_aliases(
         in out
     )
     assert "alias 'dropped-handle' dropped from 'dup_repo'" in out
+
+
+def test_config_ls_in_dotfiles_repo_lists_symlinked_user_config_once(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Running ``vcspull config ls`` inside ~/.dot-config shows one user row."""
+    home = tmp_path / "home"
+    dotfiles = home / ".dot-config"
+    dotfiles.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+    monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
+    monkeypatch.chdir(dotfiles)
+
+    manifest = write_config(
+        dotfiles / ".vcspull.yaml",
+        "~/study/python/:\n  libtmux: git+https://github.com/tmux-python/libtmux.git\n",
+    )
+    (home / ".vcspull.yaml").symlink_to(manifest)
+
+    cli(["config", "ls"])
+    out = capsys.readouterr().out
+    assert out == "user  ~/.vcspull.yaml  1 repo\n\n1 repository in effect.\n"
