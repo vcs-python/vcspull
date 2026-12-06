@@ -44,20 +44,30 @@ _Notes on upcoming releases will be added here_
 
 {ref}`Configuration scope resolution <config-scopes>` now enforces structural
 project containment ({ref}`ADR 0002 <adr-structural-project-containment>`)
-instead of interactive or stateful directory trust:
+instead of interactive or stateful directory trust. Upward-walked
+`.vcspull.{yaml,yml,json}` project files whose repository and worktree
+destinations stay at or beneath their own directory load automatically;
+discovered project files with destinations outside their own directory are
+skipped with a one-line warning naming `-f FILE` and user configuration (or
+silently when `--json` / `--ndjson` writes to `stdout`), and appear in
+{ref}`cli-config` (`vcspull config ls`) as `(outside directory, skipped)`.
 
-- Upward-walked `.vcspull.{yaml,yml,json}` project files whose checkout
-  destinations stay at or beneath their own directory continue to load
-  automatically.
-- Discovered project files with destinations outside their own directory are
-  skipped with a one-line warning naming `-f FILE` and user configuration (or
-  silently when `--json` / `--ndjson` writes to `stdout`), and appear in
-  {ref}`cli-config` (`vcspull config ls`) as `(outside directory, skipped)`.
-- `vcspull trust`, `--trust-project`, `VCSPULL_YES`,
-  `$XDG_STATE_HOME/vcspull/trusted`, and `vcspull.config.ensure_config_trusted`
-  are removed; {func}`~vcspull.config.project_config_contained` replaces
-  `ensure_config_trusted` for configuration writers, and {ref}`migration` covers
-  switching cross-directory manifests to `-f FILE` or `~/.config/vcspull/`.
+`vcspull trust`, `--trust-project`, `VCSPULL_YES`,
+`$XDG_STATE_HOME/vcspull/trusted`, and `vcspull.config.ensure_config_trusted`
+are removed, and {func}`~vcspull.config.project_config_contained` replaces
+`ensure_config_trusted` for configuration writers. Pass cross-directory
+manifests explicitly with `--file` or link them into `~/.config/vcspull/` (see
+{ref}`migration`):
+
+```console
+$ vcspull trust ~/work/meta && vcspull sync --trust-project --all
+```
+
+becomes:
+
+```console
+$ vcspull sync --file ~/work/meta/.vcspull.yaml --all
+```
 
 ### Fixes
 

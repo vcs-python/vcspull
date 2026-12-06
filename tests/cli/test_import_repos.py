@@ -5433,7 +5433,6 @@ def test_prune_untracked_confirmation_drops_or_keeps_workspace_section(
 ) -> None:
     """Confirmed --prune-untracked drops an emptied workspace; declined keeps it."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.chdir(tmp_path)
 
@@ -5914,7 +5913,6 @@ def test_import_pruning_all_sections_writes_empty_mapping_and_round_trips(
 ) -> None:
     """Emptying every workspace writes ``{}`` and round-trips across CLI readers."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.chdir(tmp_path)
 
@@ -6065,7 +6063,6 @@ def test_cli_import_json_and_ndjson_stdout_stays_valid_under_sync_and_dry_run(
     from vcspull.log import get_cli_logger_names
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("GITLAB_TOKEN", "glpat-json-test")
     monkeypatch.chdir(tmp_path)
 

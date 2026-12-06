@@ -734,22 +734,25 @@ def format_config_file(
     """
     if format_all:
         cwd = pathlib.Path.cwd()
-        config_files = [
-            source.path
-            for source in scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
-            )
-            if project_config_contained(source.path, cwd=cwd, explicit=False)
-        ]
-
-        if not config_files:
+        sources = scopes.resolve_sources(
+            cwd=cwd,
+            include_project=include_project,
+        )
+        if not sources:
             log.error(
                 "%s✗%s No configuration files found.",
                 Fore.RED,
                 Style.RESET_ALL,
             )
             return 1
+
+        config_files = [
+            source.path
+            for source in sources
+            if project_config_contained(source.path, cwd=cwd, explicit=False)
+        ]
+        if not config_files:
+            return 0
 
         log.info(
             "%si%s Found %s%d%s configuration %s to format:",
@@ -781,7 +784,7 @@ def format_config_file(
                 write,
                 merge_roots=merge_roots,
                 style=style,
-                explicit=False,
+                explicit=True,
             ):
                 success_count += 1
 

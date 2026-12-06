@@ -214,11 +214,23 @@ def test_list_skips_escaping_project_config_and_keeps_json_stdout_clean(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Escaping project configs warn once in human output and stay silent in JSON."""
-    escaping = _escaping(scoped_cli)
+    escaping = write_config(
+        scoped_cli / ".vcspull.yaml",
+        textwrap.dedent(
+            """\
+            ./vendor/:
+              evil:
+                repo: git+https://example.com/evil.git
+                path: ~/.ssh/evil
+                rev: main
+            """,
+        ),
+    )
 
     cli(["list"])
     human_out = capsys.readouterr().out
     assert "skipping " in human_out
+    assert "legacy option" not in human_out
     assert "flask" in human_out
     assert "evil" not in human_out
 
@@ -244,29 +256,63 @@ def test_fmt_write_skips_discovered_escaping_project_config(
 
     (pathlib.Path.home() / ".vcspull.yaml").unlink()
     capsys.readouterr()
+    cli(["fmt", "--all", "--write"])
+    all_out = capsys.readouterr().out
+    assert "skipping " in all_out
+    assert "No configuration files found" not in all_out
+    assert escaping.read_text(encoding="utf-8") == before
+
     with pytest.raises(SystemExit) as excinfo:
         cli(["fmt", "--write"])
     assert excinfo.value.code == 1
     assert escaping.read_text(encoding="utf-8") == before
 
 
-def test_discover_yes_refuses_escaping_project_config_without_explicit_file(
+def test_discover_and_add_guard_or_route_project_targets(
     scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``discover --yes`` refuses to rewrite an escaping project file without ``-f``."""
-    (pathlib.Path.home() / ".vcspull.yaml").unlink()
+    """``discover`` and ``add`` guard project files and route new escapes home."""
+    home_cfg = pathlib.Path.home() / ".vcspull.yaml"
+    home_cfg.unlink()
     escaping = _escaping(scoped_cli)
     before = escaping.read_text(encoding="utf-8")
     (scoped_cli / "vendor").mkdir()
 
     with pytest.raises(SystemExit) as excinfo:
         cli(["discover", str(scoped_cli / "vendor"), "--yes"])
-
     captured = capsys.readouterr()
     assert excinfo.value.code == 1
     assert "refusing to modify" in captured.err
     assert escaping.read_text(encoding="utf-8") == before
+
+    # Interactive 'add' refuses BEFORE prompting on an escaping ./.vcspull.yaml
+    def forbid_prompt(_: str = "") -> str:
+        msg = "add must refuse escaping project config before prompting"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr("builtins.input", forbid_prompt)
+    with pytest.raises(SystemExit) as add_exc:
+        cli(["add", "https://github.com/pallets/flask.git"])
+    assert add_exc.value.code == 1
+    assert "refusing to modify" in capsys.readouterr().err
+
+    # With no ~/.vcspull.yaml and no ./.vcspull.yaml, adding an out-of-dir URL
+    # creates ~/.vcspull.yaml instead of a dead-on-arrival project config
+    escaping.unlink()
+    cli(
+        [
+            "add",
+            "https://github.com/pallets/flask.git",
+            "-w",
+            str(pathlib.Path.home() / "code"),
+            "--yes",
+        ]
+    )
+    capsys.readouterr()
+    assert home_cfg.is_file()
+    assert not (scoped_cli / ".vcspull.yaml").exists()
 
 
 def test_config_ls_audits_shared_kept_ignored_lost_and_dropped_aliases(

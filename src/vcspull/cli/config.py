@@ -17,6 +17,7 @@ from vcspull.config import (
     extract_repos,
     handle_notices,
     holder_lines,
+    merge_duplicate_workspace_roots,
     source_escapes,
 )
 from vcspull.types import ConfigDict
@@ -86,9 +87,11 @@ def _note(declared: int, effective: int, *, skipped: bool) -> str:
 def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]:
     """Return the destination of every repository a single file declares."""
     try:
-        content, _duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
+        content, duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
             path,
         )
+        if duplicates and isinstance(content, dict):
+            content, *_ = merge_duplicate_workspace_roots(content, duplicates)
         if not is_valid_config(content):
             log.warning("could not read %s", PrivatePath(path))
             return []
@@ -98,6 +101,7 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
         ]
     except (
         OSError,
+        RuntimeError,
         TypeError,
         ValueError,
         NotImplementedError,

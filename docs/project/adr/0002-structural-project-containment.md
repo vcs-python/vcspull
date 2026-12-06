@@ -57,10 +57,11 @@ containment rather than interactive or stateful trust.
    dotfiles), and explicit `-f` / `--file` manifests may target any destination
    path on disk.
 2. A discovered `project` `.vcspull.{yaml,yml,json}` file is *contained* when
-   every repository destination it declares resolves at or beneath the directory
-   holding that file. Destination checks run on expanded entries — after
-   applying entry-level `path:` overrides, `~`, environment variables, and
-   following symlinks on both the destination and the project directory.
+   every repository and worktree destination it declares resolves at or beneath
+   the directory holding that file. Destination checks inspect merged workspace
+   sections, entry-level `path:` overrides (both literal and with `~` and
+   environment variables expanded), linked `worktrees` `dir` paths, and symlink
+   targets on both sides.
 3. Contained `project` files join the scope stack automatically with no prompt
    and no state file.
 
@@ -76,19 +77,20 @@ containment rather than interactive or stateful trust.
    prompt or fail.
 5. In human-readable output, skipping an escaping project file logs one warning
    line naming the skipped file, the directory boundary, `-f FILE`, and user
-   configuration:
+   configuration (or notes that handles in the skipped file were not checked
+   during writer collision checks):
 
-   ```text
+   ```vcspull-output
    skipping ~/work/proj/.vcspull.yaml: project configs cannot target paths outside ~/work/proj (pass -f ~/work/proj/.vcspull.yaml or link it in user config)
    ```
 
-6. Commands emitting `--json` or `--ndjson` on `stdout` suppress that warning so
-   machine-readable streams stay valid JSON.
-7. Single-file write commands ({ref}`vcspull add <cli-add>`,
+6. Commands emitting `--json` or `--ndjson` on `stdout` suppress configuration
+   warnings so machine-readable streams stay valid JSON.
+7. Single-file commands ({ref}`vcspull add <cli-add>`,
    {ref}`vcspull discover <cli-discover>`, {ref}`vcspull fmt <cli-fmt>`,
-   {ref}`vcspull migrate <cli-migrate>`) refuse to modify an existing escaping
-   project file discovered by default, leaving the file untouched unless
-   `-f FILE` names it explicitly.
+   {ref}`vcspull migrate <cli-migrate>`) refuse to process or modify an existing
+   escaping project file (or write out-of-directory entries into an existing
+   project file) unless `-f FILE` names it explicitly.
 
 ### Diagnostics and overrides
 
@@ -121,10 +123,9 @@ callers, and behaviour is a pure function of the files on disk and command-line
 flags.
 
 The trade-off is that an upward-walked `.vcspull.yaml` inside `~/work/meta`
-cannot sync `~/other/repo` unless invoked with `-f ~/work/meta/.vcspull.yaml` or
-linked into `~/.config/vcspull/`. Rule 10 accepts that: cross-directory
-workspace manifests describe user layout rather than a single self-contained
-project checkout.
+cannot sync `~/other/repo` unless invoked with `--file ~/work/meta/.vcspull.yaml`
+or linked into `~/.config/vcspull/`: cross-directory workspace manifests
+describe user layout rather than a single self-contained project checkout.
 
 ### Interactive trust prompt and state file with bounded previews
 

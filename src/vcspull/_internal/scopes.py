@@ -824,11 +824,27 @@ def escaping_destinations(
     escaping: list[pathlib.Path] = []
 
     for destination in destinations:
-        target = pathlib.Path(os.path.expandvars(str(destination)))
-        if not target.expanduser().is_absolute():
-            target = cwd / target
-        resolved = _real(target)
-        if not _is_within(resolved, root):
-            escaping.append(resolved)
+        raw = str(destination)
+        literal_base = pathlib.Path(raw)
+        literal_target = (
+            literal_base if literal_base.is_absolute() else cwd / literal_base
+        )
+        literal_resolved = pathlib.Path(os.path.realpath(literal_target))
+
+        expanded_base = pathlib.Path(os.path.expandvars(raw))
+        try:
+            expanded_user = expanded_base.expanduser()
+        except RuntimeError:
+            expanded_user = expanded_base
+        expanded_target = (
+            expanded_user if expanded_user.is_absolute() else cwd / expanded_base
+        )
+        expanded_resolved = _real(expanded_target)
+
+        escaping.extend(
+            resolved
+            for resolved in (literal_resolved, expanded_resolved)
+            if not _is_within(resolved, root)
+        )
 
     return tuple(dict.fromkeys(escaping))

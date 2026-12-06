@@ -763,7 +763,8 @@ def search_repos(
     if not emit_output:
         return results
 
-    warn_handle_notices(notices, patterns)
+    if not (output_json or output_ndjson):
+        warn_handle_notices(notices, patterns)
 
     output_mode = get_output_mode(output_json, output_ndjson)
     formatter = OutputFormatter(output_mode)
