@@ -692,7 +692,7 @@ def test_symlinked_home_dotfile_in_dotfiles_repo_loads_once_as_user(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Symlinked ~/.vcspull.yaml -> ~/.dot-config/.vcspull.yaml is user-only (#600)."""
+    """Symlinked ~/.vcspull.yaml -> ~/.dot-config/.vcspull.yaml stays in user scope."""
     home = tmp_path / "home"
     dotfiles = home / ".dot-config"
     dotfiles.mkdir(parents=True)
@@ -719,7 +719,7 @@ def test_symlinked_home_dotfile_in_dotfiles_repo_loads_once_as_user(
 def test_symlinked_user_config_dirs_and_chained_dotfiles_classify_as_user(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Symlinked user dirs, VCSPULL_CONFIGDIR, ~/.vcspull, and chains stay user."""
+    """Active symlinked user dirs, parent chains, and dangling dotfiles stay user."""
     home = tmp_path / "home"
     dotfiles = home / ".dot-config"
     xdg_target = dotfiles / "vcspull-xdg"
@@ -728,9 +728,13 @@ def test_symlinked_user_config_dirs_and_chained_dotfiles_classify_as_user(
     for d in (xdg_target, custom_target, legacy_target):
         d.mkdir(parents=True)
 
-    xdg_root = home / ".config"
-    xdg_root.mkdir(parents=True)
-    (xdg_root / "vcspull").symlink_to(xdg_target, target_is_directory=True)
+    # Chained parent-directory symlink: ~/.config -> ~/links/cfg -> ~/.dot-config/cfg
+    real_cfg = dotfiles / "cfg"
+    (real_cfg / "vcspull").mkdir(parents=True)
+    links_dir = home / "links"
+    links_dir.mkdir(parents=True)
+    (links_dir / "cfg").symlink_to(real_cfg, target_is_directory=True)
+    (home / ".config").symlink_to(links_dir / "cfg", target_is_directory=True)
     (home / ".vcspull").symlink_to(legacy_target, target_is_directory=True)
 
     chained_real = write_config(
@@ -741,35 +745,110 @@ def test_symlinked_user_config_dirs_and_chained_dotfiles_classify_as_user(
     chained_mid.symlink_to(chained_real)
     (home / ".vcspull.yaml").symlink_to(chained_mid)
 
-    env = {
+    # 1. VCSPULL_CONFIGDIR active; inactive ~/.config/vcspull is NOT user scope
+    env_custom = {
         "HOME": str(home),
-        "XDG_CONFIG_HOME": str(xdg_root),
+        "XDG_CONFIG_HOME": str(home / ".config"),
         "VCSPULL_CONFIGDIR": str(custom_target),
     }
-
-    sources = scopes.resolve_sources(cwd=dotfiles, home=home, environ=env)
-    assert [(s.scope, s.path) for s in sources] == [("user", home / ".vcspull.yaml")]
-
+    assert [
+        (s.scope, s.path)
+        for s in scopes.resolve_sources(cwd=dotfiles, home=home, environ=env_custom)
+    ] == [("user", home / ".vcspull.yaml")]
     for user_path in (
         home / ".vcspull.yaml",
         chained_mid,
         chained_real,
-        xdg_root / "vcspull" / "new.yaml",
-        xdg_target / "new.yaml",
         custom_target / "custom.yaml",
-        home / ".vcspull" / "legacy.yaml",
-        legacy_target / "legacy.yaml",
     ):
         assert (
-            scopes.classify_scope(user_path, cwd=dotfiles, home=home, environ=env)
+            scopes.classify_scope(
+                user_path, cwd=dotfiles, home=home, environ=env_custom
+            )
             == "user"
-        ), f"expected user scope for {user_path}"
+        )
+    assert (
+        scopes.classify_scope(
+            real_cfg / "vcspull" / ".vcspull.yaml",
+            cwd=real_cfg / "vcspull",
+            home=home,
+            environ=env_custom,
+        )
+        == "project"
+    )
+
+    # 2. XDG_CONFIG_HOME / ~/.config/vcspull active via chained parent symlink
+    env_xdg = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
+    for user_path in (
+        home / ".config" / "vcspull" / "work.yaml",
+        links_dir / "cfg" / "vcspull" / "work.yaml",
+        real_cfg / "vcspull" / "work.yaml",
+    ):
+        assert (
+            scopes.classify_scope(user_path, cwd=links_dir, home=home, environ=env_xdg)
+            == "user"
+        )
+
+    # 3. Legacy ~/.vcspull active when ~/.config/vcspull does not exist
+    (home / ".config").unlink()
+    env_legacy = {"HOME": str(home)}
+    assert (
+        scopes.classify_scope(
+            legacy_target / "legacy.yaml",
+            cwd=dotfiles,
+            home=home,
+            environ=env_legacy,
+        )
+        == "user"
+    )
+
+    # 4. Dangling ~/.vcspull.yaml symlink before first write & ~/srv-dots parent link
+    srv_dots = tmp_path / "srv" / "dotfiles"
+    srv_dots.mkdir(parents=True)
+    (home / "srv-dots").symlink_to(srv_dots, target_is_directory=True)
+    (home / ".vcspull.yaml").unlink()
+    (home / ".vcspull.yaml").symlink_to(srv_dots / ".vcspull.yaml")
+    assert (
+        scopes.classify_scope(
+            srv_dots / ".vcspull.yaml", cwd=srv_dots, home=home, environ=env_legacy
+        )
+        == "user"
+    )
+    assert (
+        scopes.classify_scope(
+            home / "srv-dots" / ".vcspull.yaml",
+            cwd=srv_dots,
+            home=home,
+            environ=env_legacy,
+        )
+        == "user"
+    )
+
+    # 5. Stronger user dotfile symlinked to weaker user dir file keeps precedence
+    xdg_plain = home / ".config" / "vcspull"
+    xdg_plain.mkdir(parents=True)
+    base_cfg = write_config(
+        xdg_plain / "00-base.yaml",
+        "~/work/:\n  shared: git+https://example.com/base.git\n",
+    )
+    write_config(
+        xdg_plain / "99-work.yaml",
+        "~/work/:\n  shared: git+https://example.com/work.git\n",
+    )
+    (home / ".vcspull.yaml").unlink()
+    (home / ".vcspull.yaml").symlink_to(base_cfg)
+    ordered = scopes.resolve_sources(cwd=home, home=home, environ={"HOME": str(home)})
+    assert [s.path.name for s in ordered] == [
+        "00-base.yaml",
+        "99-work.yaml",
+        ".vcspull.yaml",
+    ]
 
 
 def test_rogue_project_symlinks_to_user_config_stay_project(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Project symlinks pointing at user configs or user dirs never classify as user."""
+    """Project symlinks and '..' trampolines never classify as user."""
     home = tmp_path / "home"
     xdg_vcspull = home / ".config" / "vcspull"
     xdg_vcspull.mkdir(parents=True)
@@ -784,11 +863,14 @@ def test_rogue_project_symlinks_to_user_config_stay_project(
 
     evil = home / "study" / "evil-repo"
     evil_sub = evil / "nested"
+    (evil / "a" / "b").mkdir(parents=True)
     evil_sub.mkdir(parents=True)
     rogue_file_link = evil / ".vcspull.yaml"
     rogue_file_link.symlink_to(user_file)
     rogue_dir_link = evil / "cfg-link"
     rogue_dir_link.symlink_to(xdg_vcspull, target_is_directory=True)
+    trampoline = evil / "trampoline"
+    trampoline.symlink_to("a/b", target_is_directory=True)
 
     env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
 
@@ -806,6 +888,39 @@ def test_rogue_project_symlinks_to_user_config_stay_project(
             cwd=evil,
             home=home,
             environ=env,
+        )
+        == "project"
+    )
+
+    # POSIX '..' across a directory symlink resolves inside evil, not $HOME
+    rogue_file_link.unlink()
+    write_config(
+        evil / ".vcspull.yaml",
+        "~/.ssh/:\n  pwn: git+https://example.com/pwn.git\n",
+    )
+    tramp_path = evil / "trampoline" / ".." / ".." / ".vcspull.yaml"
+    assert tramp_path.resolve() == (evil / ".vcspull.yaml").resolve()
+    assert (
+        scopes.classify_scope(tramp_path, cwd=evil, home=home, environ=env) == "project"
+    )
+
+    # Relative '..' symlink target inside external ~/.config store does not
+    # pollute unrelated $HOME sibling directories
+    store_cfg = tmp_path / "mnt" / "store" / "user" / "config"
+    store_manifests = tmp_path / "mnt" / "store" / "user" / "vcspull-manifests"
+    store_cfg.mkdir(parents=True)
+    store_manifests.mkdir(parents=True)
+    (store_cfg / "vcspull").symlink_to("../vcspull-manifests", target_is_directory=True)
+    home2 = tmp_path / "home2"
+    untrusted_clone = home2 / "vcspull-manifests"
+    untrusted_clone.mkdir(parents=True)
+    (home2 / ".config").symlink_to(store_cfg, target_is_directory=True)
+    assert (
+        scopes.classify_scope(
+            untrusted_clone / ".vcspull.yaml",
+            cwd=untrusted_clone,
+            home=home2,
+            environ={"HOME": str(home2), "XDG_CONFIG_HOME": str(home2 / ".config")},
         )
         == "project"
     )

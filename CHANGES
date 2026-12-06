@@ -43,11 +43,12 @@ _Notes on upcoming releases will be added here_
 #### Symlinked user configuration deduplication (#600)
 
 {ref}`Configuration scope resolution <config-scopes>` now deduplicates resolved
-paths across `system`, `user`, and `project` scopes so symlinked user dotfiles
-(`~/.vcspull.yaml`, `~/.config/vcspull`, `$VCSPULL_CONFIGDIR`, or `~/.vcspull`
-pointing into a dotfiles checkout) stay in the `user` scope and are not
-re-discovered as `project` configurations when running inside the dotfiles
-directory (#600).
+`system` and `user` configuration paths before scanning ancestor `project`
+directories, so symlinked user dotfiles (`~/.vcspull.yaml` or the active user
+configuration directory via `$VCSPULL_CONFIGDIR`, `$XDG_CONFIG_HOME/vcspull`,
+`~/.config/vcspull`, or `~/.vcspull` pointing into a dotfiles checkout) stay in
+the `user` scope and are not re-discovered as `project` configurations when
+running inside the dotfiles directory (#600).
 
 ## vcspull v1.72.0 (2026-12-05)
 

@@ -49,7 +49,12 @@ class PrivatePath(PrivatePathBase):
         if value.startswith("~"):
             return value
 
-        target_home = pathlib.Path.home().expanduser()
+        try:
+            target_home = pathlib.Path.home().expanduser()
+        except RuntimeError:
+            return value
+        if not str(target_home).strip() or not target_home.is_absolute():
+            return value
         candidates = tuple(
             dict.fromkeys((str(target_home), os.path.realpath(target_home))),
         )

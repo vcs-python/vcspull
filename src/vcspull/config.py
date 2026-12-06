@@ -2246,8 +2246,8 @@ def ensure_config_trusted(
     True
     """
     cwd = cwd or pathlib.Path.cwd()
-    anchor = config_path if config_path.is_absolute() else cwd / config_path
-    if explicit or not anchor.is_file():
+    anchor = normalize_config_file_path(config_path, cwd=cwd)
+    if explicit:
         return True
 
     scope = scopes.classify_scope(
@@ -2256,6 +2256,18 @@ def ensure_config_trusted(
         home=pathlib.Path.home(),
     )
     if scope != "project":
+        return True
+    if anchor.is_symlink() and not scopes._is_within(
+        scopes._real(anchor),
+        scopes._real(anchor.parent),
+    ):
+        return _authorize_config(
+            scopes.ConfigSource("project", anchor, anchor.parent),
+            (scopes._real(anchor),),
+            state_file=scopes.trust_state_file(),
+            trust_project=trust_project,
+        )
+    if not anchor.is_file():
         return True
 
     source = scopes.ConfigSource("project", anchor, anchor.parent)

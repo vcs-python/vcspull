@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import typing as t
 
+from vcspull._internal import scopes
 from vcspull._internal.private_path import PrivatePath
-from vcspull.util import expand_home, get_config_dir, resolve_home, user_config_dirs
+from vcspull.util import get_config_dir
 
 if t.TYPE_CHECKING:
     import pathlib
@@ -41,17 +42,24 @@ def test_vcspull_configdir_no_xdg(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_config_dir()
 
 
-def test_user_config_dirs_ignores_empty_env_vars(tmp_path: pathlib.Path) -> None:
-    """Empty VCSPULL_CONFIGDIR and XDG_CONFIG_HOME do not resolve to cwd."""
+def test_user_config_dirs_ignores_empty_and_relative_env_vars(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty or relative VCSPULL_CONFIGDIR and XDG_CONFIG_HOME never select cwd."""
     home = tmp_path / "home"
     home.mkdir()
-    dirs = user_config_dirs(
+    dirs = scopes._user_config_dirs(
         home=home,
-        environ={"VCSPULL_CONFIGDIR": "", "XDG_CONFIG_HOME": "   "},
+        environ={"VCSPULL_CONFIGDIR": ".", "XDG_CONFIG_HOME": "relative/cfg"},
     )
     assert dirs == (home / ".config" / "vcspull", home / ".vcspull")
-    assert resolve_home(None, {"HOME": str(home)}) == home
-    assert expand_home(tmp_path / "x", home) == tmp_path / "x"
+    assert scopes._resolve_home(None, {"HOME": str(home)}) == home
+    assert scopes._resolve_home(None, {"HOME": "   "}).is_absolute()
+    assert scopes._expand_home(tmp_path / "x", home) == tmp_path / "x"
+
+    monkeypatch.setenv("HOME", "   ")
+    assert str(PrivatePath(tmp_path / "repo")) == str(tmp_path / "repo")
 
 
 def test_private_path_collapses_symlinked_home_realpath(

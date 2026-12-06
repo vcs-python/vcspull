@@ -346,7 +346,7 @@ def test_config_ls_in_dotfiles_repo_lists_symlinked_user_config_once(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Running ``vcspull config ls`` inside ~/.dot-config shows one user row (#600)."""
+    """Running ``vcspull config ls`` inside ~/.dot-config shows one user row."""
     home = tmp_path / "home"
     dotfiles = home / ".dot-config"
     dotfiles.mkdir(parents=True)
