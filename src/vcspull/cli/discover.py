@@ -15,12 +15,13 @@ from colorama import Fore, Style
 
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
-from vcspull._internal.scopes import classify_scope, escaping_destinations
+from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
     active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_project_write_target,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -30,7 +31,6 @@ from vcspull.config import (
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
     normalize_workspace_roots,
-    project_config_contained,
     project_handle_warning,
     resolve_clone_depth,
     save_config,
@@ -368,18 +368,7 @@ def discover_repos(
     else:
         home_configs = find_home_config_files(filetype=["yaml"])
         if not home_configs:
-            local_config = cwd / ".vcspull.yaml"
-            if (
-                not local_config.exists()
-                and not local_config.is_symlink()
-                and classify_scope(local_config, cwd=cwd, home=home) == "project"
-                and escaping_destinations(
-                    [target_workspace], config_dir=local_config.parent, cwd=cwd
-                )
-            ):
-                config_file_path = home / ".vcspull.yaml"
-            else:
-                config_file_path = local_config
+            config_file_path = cwd / ".vcspull.yaml"
             log.info(
                 "%si%s No config specified and no default "
                 "home config, will use/create %s%s%s",
@@ -398,37 +387,16 @@ def discover_repos(
             config_file_path = home_configs[0]
 
     display_config_path = str(PrivatePath(config_file_path))
-    config_scope = classify_scope(config_file_path, cwd=cwd, home=home)
-    allow_relative_workspace = config_scope == "project"
-
-    if not project_config_contained(
+    allow_relative_workspace = (
+        classify_scope(config_file_path, cwd=cwd, home=home) == "project"
+    )
+    explicit_target = bool(config_file_path_str)
+    check_project_write_target(
         config_file_path,
+        [target_workspace],
         cwd=cwd,
-        explicit=bool(config_file_path_str),
-        report=False,
-    ):
-        root = PrivatePath(os.path.realpath(config_file_path.parent))
-        msg = (
-            f"refusing to modify {display_config_path}: project configs cannot "
-            f"target paths outside {root} (pass -f {display_config_path})"
-        )
-        raise VCSPullError(msg)
-
-    if (
-        not config_file_path_str
-        and config_scope == "project"
-        and escaping_destinations(
-            [target_workspace], config_dir=config_file_path.parent, cwd=cwd
-        )
-    ):
-        root = PrivatePath(os.path.realpath(config_file_path.parent))
-        msg = (
-            f"refusing to write {PrivatePath(target_workspace)} into "
-            f"{display_config_path}: project configs cannot target paths "
-            f"outside {root} (pass --file ~/.vcspull.yaml or -f "
-            f"{display_config_path})"
-        )
-        raise VCSPullError(msg)
+        explicit=explicit_target,
+    )
 
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
@@ -652,6 +620,13 @@ def discover_repos(
         )
         return
 
+    check_project_write_target(
+        config_file_path,
+        [r.workspace_path / r.name for r in found_repos],
+        cwd=cwd,
+        explicit=explicit_target,
+    )
+
     repos_to_add: list[_FoundRepo] = []
     existing_repos: list[_FoundRepo] = []
 
@@ -659,7 +634,6 @@ def discover_repos(
         cwd=cwd,
         include_project=include_project,
     )
-    explicit_target = bool(config_file_path_str)
     target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
         os.path.realpath(file)
         for file, _ in active_scope_files(cwd=cwd, include_project=include_project)

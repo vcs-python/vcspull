@@ -395,6 +395,7 @@ def format_single_config(
     merge_roots: bool,
     style: ConfigStyle | None = None,
     explicit: bool = True,
+    check_containment: bool = True,
 ) -> bool:
     """Format a single vcspull configuration file.
 
@@ -429,7 +430,7 @@ def format_single_config(
         )
         return False
 
-    if not project_config_contained(
+    if check_containment and not project_config_contained(
         config_file_path,
         explicit=explicit,
     ):
@@ -784,7 +785,8 @@ def format_config_file(
                 write,
                 merge_roots=merge_roots,
                 style=style,
-                explicit=True,
+                explicit=False,
+                check_containment=False,
             ):
                 success_count += 1
 

@@ -2447,6 +2447,52 @@ def project_config_contained(
     return False
 
 
+def check_project_write_target(
+    config_path: pathlib.Path,
+    destinations: Iterable[pathlib.Path] = (),
+    *,
+    cwd: pathlib.Path | None = None,
+    explicit: bool = False,
+) -> None:
+    """Raise :exc:`vcspull.exc.VCSPullError` if an implicit project write escapes.
+
+    Examples
+    --------
+    >>> proj = tmp_path / "proj"
+    >>> proj.mkdir()
+    >>> check_project_write_target(proj / ".vcspull.yaml", [proj / "v"], cwd=proj)
+    """
+    resolved_cwd = cwd or pathlib.Path.cwd()
+    anchor = normalize_config_file_path(config_path, cwd=resolved_cwd)
+    display = PrivatePath(anchor)
+    if not project_config_contained(
+        anchor, cwd=resolved_cwd, explicit=explicit, report=False
+    ):
+        root = PrivatePath(os.path.realpath(anchor.parent))
+        msg = (
+            f"refusing to modify {display}: project configs cannot "
+            f"target paths outside {root} (pass -f {display})"
+        )
+        raise exc.VCSPullError(msg)
+    if (
+        not explicit
+        and scopes.classify_scope(anchor, cwd=resolved_cwd, home=pathlib.Path.home())
+        == "project"
+        and (
+            escaping := scopes.escaping_destinations(
+                destinations, config_dir=anchor.parent, cwd=resolved_cwd
+            )
+        )
+    ):
+        root = PrivatePath(os.path.realpath(anchor.parent))
+        msg = (
+            f"refusing to write {PrivatePath(escaping[0])} into {display}: "
+            f"project configs cannot target paths outside {root} "
+            f"(pass --file ~/.vcspull.yaml or -f {display})"
+        )
+        raise exc.VCSPullError(msg)
+
+
 def detect_duplicate_repos(
     config1: list[ConfigDict],
     config2: list[ConfigDict],

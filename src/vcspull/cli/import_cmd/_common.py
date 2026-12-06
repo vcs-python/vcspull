@@ -1294,19 +1294,22 @@ def _run_import(
                 explicit=explicit_target,
             )
         ):
-            log.warning(
-                "%s Skipping %s: %s. Rename or remove that alias to import it.",
-                colors.warning("⊘"),
-                repo.name,
-                conflict,
-            )
+            if is_human:
+                log.warning(
+                    "%s Skipping %s: %s. Rename or remove that alias to import it.",
+                    colors.warning("⊘"),
+                    repo.name,
+                    conflict,
+                )
             skip_existing_count += 1
         elif action == ImportAction.ADD:
-            if project_warning := project_handle_warning(
-                known,
-                repo.name,
-                identity=repo_workspace_path / repo.name,
-                target=config_file_path,
+            if is_human and (
+                project_warning := project_handle_warning(
+                    known,
+                    repo.name,
+                    identity=repo_workspace_path / repo.name,
+                    target=config_file_path,
+                )
             ):
                 log.warning("Adding %s: %s", repo.name, project_warning)
             if not dry_run:

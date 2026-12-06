@@ -268,51 +268,132 @@ def test_fmt_write_skips_discovered_escaping_project_config(
     assert escaping.read_text(encoding="utf-8") == before
 
 
-def test_discover_and_add_guard_or_route_project_targets(
+def test_discover_and_add_guard_project_targets(
     scoped_cli: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``discover`` and ``add`` guard project files and route new escapes home."""
-    home_cfg = pathlib.Path.home() / ".vcspull.yaml"
-    home_cfg.unlink()
+    """``discover``, ``add``, ``fmt --all``, and ``import --json`` guard scopes."""
+    home = pathlib.Path.home()
+    (home / ".vcspull.yaml").unlink()
+    write_config(
+        home / ".vcspull.json", '{"~/existing/": {"a": "git+https://e.com/a"}}'
+    )
     escaping = _escaping(scoped_cli)
     before = escaping.read_text(encoding="utf-8")
     (scoped_cli / "vendor").mkdir()
 
     with pytest.raises(SystemExit) as excinfo:
         cli(["discover", str(scoped_cli / "vendor"), "--yes"])
-    captured = capsys.readouterr()
     assert excinfo.value.code == 1
-    assert "refusing to modify" in captured.err
+    assert "refusing to modify" in capsys.readouterr().err
     assert escaping.read_text(encoding="utf-8") == before
 
-    # Interactive 'add' refuses BEFORE prompting on an escaping ./.vcspull.yaml
+    # 'add' and 'add --alias' refuse before prompting or reading escaping config
     def forbid_prompt(_: str = "") -> str:
         msg = "add must refuse escaping project config before prompting"
         raise AssertionError(msg)
 
     monkeypatch.setattr("builtins.input", forbid_prompt)
-    with pytest.raises(SystemExit) as add_exc:
-        cli(["add", "https://github.com/pallets/flask.git"])
-    assert add_exc.value.code == 1
-    assert "refusing to modify" in capsys.readouterr().err
+    for argv in (
+        ["add", "https://github.com/pallets/flask.git"],
+        ["add", "https://github.com/pallets/flask.git", "--alias", "evil"],
+    ):
+        with pytest.raises(SystemExit) as add_exc:
+            cli(argv)
+        assert add_exc.value.code == 1
+        assert "refusing to modify" in capsys.readouterr().err
 
-    # With no ~/.vcspull.yaml and no ./.vcspull.yaml, adding an out-of-dir URL
-    # creates ~/.vcspull.yaml instead of a dead-on-arrival project config
+    # Out-of-dir write without -f refuses instead of creating ~/.vcspull.yaml
     escaping.unlink()
-    cli(
-        [
-            "add",
-            "https://github.com/pallets/flask.git",
-            "-w",
-            str(pathlib.Path.home() / "code"),
-            "--yes",
-        ]
-    )
-    capsys.readouterr()
-    assert home_cfg.is_file()
+    with pytest.raises(SystemExit) as out_exc:
+        cli(
+            [
+                "add",
+                "https://github.com/pallets/flask.git",
+                "-w",
+                str(home / "code"),
+                "--yes",
+            ]
+        )
+    assert out_exc.value.code == 1
+    assert "refusing to write" in capsys.readouterr().err
+    assert not (home / ".vcspull.yaml").exists()
     assert not (scoped_cli / ".vcspull.yaml").exists()
+
+    # 'discover .' catches a symlinked checkout pointing outside the project dir
+    from tests.cli.test_discover import init_git_repo
+
+    ext_repo = home / "code" / "ext"
+    init_git_repo(ext_repo, "https://e.com/ext.git")
+    (scoped_cli / "ext").symlink_to(ext_repo, target_is_directory=True)
+    with pytest.raises(SystemExit) as disc_exc:
+        cli(["discover", str(scoped_cli), "--yes"])
+    assert disc_exc.value.code == 1
+    assert "refusing to write" in capsys.readouterr().err
+    (scoped_cli / "ext").unlink()
+
+    # 'fmt --all' preserves real scope labels (not 'explicit scope') in handle notes
+    (home / ".vcspull.json").unlink()
+    write_config(
+        home / ".vcspull.yaml",
+        "~/w/:\n  a: {repo: git+https://e.com/a, alias: x}\n  x: git+https://e.com/x\n",
+    )
+    cli(["fmt", "--all"])
+    fmt_out = capsys.readouterr()
+    assert "(user scope)" in fmt_out.out + fmt_out.err
+    assert "(explicit scope)" not in fmt_out.out + fmt_out.err
+
+    # 'import --json' suppresses alias-collision warnings on stdout
+    from vcspull._internal.remotes.base import RemoteRepo
+    from vcspull.cli.import_cmd._common import _run_import
+    from vcspull.log import setup_logger
+
+    class _StubImporter:
+        service_name = "GitHub"
+
+        def fetch_repos(self, options: object) -> t.Iterator[RemoteRepo]:
+            del options
+            yield RemoteRepo(
+                name="x",
+                clone_url="https://e.com/x.git",
+                ssh_url="git@e.com:o/x.git",
+                html_url="https://e.com/o/x",
+                description=None,
+                language=None,
+                topics=(),
+                stars=0,
+                is_fork=False,
+                is_archived=False,
+                default_branch="main",
+                owner="o",
+            )
+
+    setup_logger()
+    capsys.readouterr()
+    assert (
+        _run_import(
+            _StubImporter(),
+            service_name="github",
+            target="o",
+            workspace=str(home / "code"),
+            mode="user",
+            language=None,
+            topics=None,
+            min_stars=0,
+            include_archived=False,
+            include_forks=False,
+            limit=10,
+            config_path_str=None,
+            dry_run=True,
+            yes=True,
+            output_json=True,
+            output_ndjson=False,
+            color="never",
+        )
+        == 0
+    )
+    assert len(json.loads(capsys.readouterr().out)) == 1
 
 
 def test_config_ls_audits_shared_kept_ignored_lost_and_dropped_aliases(
