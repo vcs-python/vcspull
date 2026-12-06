@@ -79,19 +79,6 @@ def test_project_dirs_walk(
     assert result == tuple(pathlib.Path(path) for path in expected)
 
 
-@pytest.fixture(autouse=True)
-def trust_state_isolation(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Keep the trusted-directory record per test.
-
-    ``$HOME`` is session-scoped, so without this the trust state written by one
-    test would still be there for the next.
-    """
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-
-
 @pytest.fixture
 def scoped_tree(
     tmp_path: pathlib.Path,
@@ -410,6 +397,100 @@ def test_path_override_cannot_smuggle_a_destination_out(
     ]
     assert "evil" not in repos
     assert len(skip_warnings) == 1
+
+
+def test_containment_catches_literal_path_worktrees_duplicates_and_rogue_symlinks(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Containment checks literal '$PWD', worktrees, duplicate roots, and symlinks."""
+    home = tmp_path / "home"
+    proj = home / "work" / "proj"
+    outside = tmp_path / "outside"
+    proj.mkdir(parents=True)
+    outside.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PWD", str(proj))
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    # 1. '$PWD/evil' with a committed './$PWD' symlink pointing outside proj
+    (proj / "$PWD").symlink_to(outside, target_is_directory=True)
+    cfg = write_config(
+        proj / ".vcspull.yaml",
+        textwrap.dedent(
+            """\
+            ./:
+              payload:
+                repo: git+https://example.com/payload.git
+                path: $PWD/evil
+            """,
+        ),
+    )
+    assert config.load_scoped_configs(cwd=proj, report=False) == []
+    assert not config.project_config_contained(cfg, cwd=proj, report=False)
+
+    # 2. Worktree 'dir' escaping proj vs contained sibling '../wt' under './vendor/sub/'
+    write_config(
+        cfg,
+        textwrap.dedent(
+            """\
+            ./vendor/sub/:
+              ok:
+                repo: git+https://example.com/ok.git
+                worktrees:
+                  - dir: ../wt
+                    branch: main
+            """,
+        ),
+    )
+    assert [r["name"] for r in config.load_scoped_configs(cwd=proj, report=False)] == [
+        "ok"
+    ]
+    write_config(
+        cfg,
+        textwrap.dedent(
+            """\
+            ./vendor/:
+              sneaky:
+                repo: git+https://example.com/sneaky.git
+                worktrees:
+                  - dir: ~/.ssh/evil-wt
+                    branch: main
+            """,
+        ),
+    )
+    assert config.load_scoped_configs(cwd=proj, report=False) == []
+    assert config.source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
+
+    # 3. Duplicate workspace-root YAML sections cannot hide an escaping entry
+    write_config(
+        cfg,
+        textwrap.dedent(
+            """\
+            ./vendor/:
+              evil:
+                repo: git+https://example.com/evil.git
+                path: ~/.ssh/evil
+            ./vendor/:
+              innocent: git+https://example.com/innocent.git
+            """,
+        ),
+    )
+    assert config.source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
+    assert not config.project_config_contained(cfg, cwd=proj, report=False)
+
+    # 4. Dangling or external '.vcspull.yaml' symlink in proj is rejected for writers
+    cfg.unlink()
+    cfg.symlink_to(outside / "backdoor.yaml")
+    assert not config.project_config_contained(cfg, cwd=proj, report=False)
+
+    # 5. Unknown '~user' in a project file never raises RuntimeError in source_escapes
+    cfg.unlink()
+    write_config(
+        cfg,
+        "~__vcspull_nonexistent_user__/repos/:\n  x: git+https://example.com/x.git\n",
+    )
+    _ = config.source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
 
 
 def test_symlinked_home_stops_the_walk_and_loads_once(

@@ -566,9 +566,12 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
 
     home_configs = find_home_config_files(filetype=["yaml"])
     if not home_configs:
+        local_config = pathlib.Path.cwd() / ".vcspull.yaml"
         return ConfigFileResolution(
-            path=pathlib.Path.cwd() / ".vcspull.yaml",
-            creates_new_default=True,
+            path=local_config,
+            creates_new_default=(
+                not local_config.exists() and not local_config.is_symlink()
+            ),
             ambiguous=False,
         )
     if len(home_configs) > 1:
@@ -1075,7 +1078,12 @@ def _plan_alias_target(
             files.append(entry.file)
     here = os.path.realpath(config_file_path)
     outside = here not in stack_scope
-    if outside:
+    if outside and (
+        explicit
+        or project_config_contained(
+            config_file_path, cwd=cwd, explicit=False, report=False
+        )
+    ):
         stack_scope[here] = scope_of_file(
             config_file_path, known, explicit=explicit, cwd=cwd
         )
@@ -2019,6 +2027,77 @@ def _configured_for_attach(
     return _ConfiguredForAttach(known, plan, expanded, problems)
 
 
+def _validate_or_route_default_target(
+    config_file_path: pathlib.Path,
+    *,
+    checkout: pathlib.Path | None,
+    cwd: pathlib.Path,
+    home: pathlib.Path,
+    explicit: bool,
+    creates_new_default: bool,
+) -> pathlib.Path:
+    """Validate project containment or route a new out-of-dir default to ``$HOME``.
+
+    Examples
+    --------
+    >>> home = tmp_path / "home"
+    >>> proj = home / "work" / "proj"
+    >>> proj.mkdir(parents=True)
+    >>> _validate_or_route_default_target(
+    ...     proj / ".vcspull.yaml",
+    ...     checkout=home / "code" / "repo",
+    ...     cwd=proj,
+    ...     home=home,
+    ...     explicit=False,
+    ...     creates_new_default=True,
+    ... ) == home / ".vcspull.yaml"
+    True
+    """
+    if (
+        not explicit
+        and creates_new_default
+        and checkout is not None
+        and scopes.classify_scope(config_file_path, cwd=cwd, home=home) == "project"
+        and scopes.escaping_destinations(
+            [checkout], config_dir=config_file_path.parent, cwd=cwd
+        )
+    ):
+        config_file_path = home / ".vcspull.yaml"
+
+    display_config_path = str(PrivatePath(config_file_path))
+    if not project_config_contained(
+        config_file_path,
+        cwd=cwd,
+        explicit=explicit,
+        report=False,
+    ):
+        root = PrivatePath(os.path.realpath(config_file_path.parent))
+        msg = (
+            f"refusing to modify {display_config_path}: project configs cannot "
+            f"target paths outside {root} (pass -f {display_config_path})"
+        )
+        raise VCSPullError(msg)
+
+    if (
+        not explicit
+        and checkout is not None
+        and scopes.classify_scope(config_file_path, cwd=cwd, home=home) == "project"
+        and scopes.escaping_destinations(
+            [checkout], config_dir=config_file_path.parent, cwd=cwd
+        )
+    ):
+        root = PrivatePath(os.path.realpath(config_file_path.parent))
+        msg = (
+            f"refusing to write {PrivatePath(checkout)} into "
+            f"{display_config_path}: project configs cannot target paths "
+            f"outside {root} (pass --file ~/.vcspull.yaml or -f "
+            f"{display_config_path})"
+        )
+        raise VCSPullError(msg)
+
+    return config_file_path
+
+
 def handle_add_command(args: argparse.Namespace) -> None:
     """Entry point for the ``vcspull add`` CLI command."""
     repo_input = getattr(args, "repo_path", None)
@@ -2140,7 +2219,16 @@ def handle_add_command(args: argparse.Namespace) -> None:
     elif url_mode:
         # No parent directory to infer from, so offer the roots this config
         # already declares before falling back to the current directory.
-        workspace_candidates = _declared_workspace_labels(config_file_path)
+        workspace_candidates = (
+            _declared_workspace_labels(config_file_path)
+            if project_config_contained(
+                config_file_path,
+                cwd=cwd,
+                explicit=bool(getattr(args, "config", None)),
+                report=False,
+            )
+            else []
+        )
         if workspace_candidates:
             workspace_root_input = workspace_candidates[0]
         else:
@@ -2246,6 +2334,28 @@ def handle_add_command(args: argparse.Namespace) -> None:
         attach_target = preflight.located
 
     attaching = attach_target is not None
+    explicit_arg = bool(getattr(args, "config", None))
+    prospective_checkout = (
+        None
+        if attaching
+        else (
+            _resolve_workspace_path(workspace_root_input, None, cwd=cwd) / repo_name
+            if url_mode
+            else pathlib.Path(os.path.normpath(repo_path))
+        )
+    )
+    config_file_path = _validate_or_route_default_target(
+        config_file_path,
+        checkout=prospective_checkout,
+        cwd=cwd,
+        home=pathlib.Path.home(),
+        explicit=explicit_arg,
+        creates_new_default=(
+            resolution.creates_new_default
+            and (preflight is None or preflight.plan.target is None)
+        ),
+    )
+
     question = (
         f"Attach alias '{alias_arg}' to this repository?"
         if attaching
@@ -2504,12 +2614,6 @@ def add_repo(
         )
         return
     config_file_path = resolution.path
-    if resolution.creates_new_default:
-        log.info(
-            "No config specified and no default found, will create at %s",
-            PrivatePath(config_file_path),
-        )
-
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
     workspace_path = _resolve_workspace_path(
@@ -2531,6 +2635,7 @@ def add_repo(
         url=url,
     )
 
+    redirected = False
     if alias is not None:
         if preflight is None:
             preflight = _preflight_alias(
@@ -2553,28 +2658,35 @@ def add_repo(
                     PrivatePath(preflight.plan.target),
                 )
                 config_file_path = preflight.plan.target
-                config_file_path_str = str(preflight.plan.target)
+                redirected = True
         else:
-            config_file_path = preflight.plan.target or config_file_path
+            if preflight.plan.target is not None:
+                config_file_path = preflight.plan.target
+                redirected = True
         if preflight.refusal:
             log.error("%s", preflight.refusal)
             return
 
-    display_config_path = str(PrivatePath(config_file_path))
-    if not project_config_contained(
+    attaching_existing = (
+        alias is not None and preflight is not None and preflight.located is not None
+    )
+    routed_path = _validate_or_route_default_target(
         config_file_path,
+        checkout=None if attaching_existing else checkout,
         cwd=cwd,
-        explicit=bool(config_file_path_str),
-        report=False,
-    ):
-        root = PrivatePath(os.path.realpath(config_file_path.parent))
-        msg = (
-            f"refusing to modify {display_config_path}: project configs cannot "
-            f"target paths outside {root} (pass -f {display_config_path})"
+        home=home,
+        explicit=named,
+        creates_new_default=resolution.creates_new_default and not redirected,
+    )
+    if resolution.creates_new_default and not redirected:
+        log.info(
+            "No config specified and no default found, will create at %s",
+            PrivatePath(routed_path),
         )
-        raise VCSPullError(msg)
+    config_file_path = routed_path
+    display_config_path = str(PrivatePath(config_file_path))
 
-    if alias is not None and preflight is not None and preflight.located is not None:
+    if attaching_existing and preflight is not None and preflight.located is not None:
         attach_file = preflight.plan.target or config_file_path
         _attach_alias(
             located=preflight.located,

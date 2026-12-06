@@ -581,6 +581,7 @@ def load_configs(
     warn_legacy_options: bool = True,
     gate: ConfigGate | None = None,
     scope_labels: Mapping[pathlib.Path, str] | None = None,
+    report: bool = True,
     terms: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
@@ -607,6 +608,9 @@ def load_configs(
         file contributes. Returning ``False`` skips the file.
     scope_labels : Mapping[pathlib.Path, str], optional
         Scope name (``system``, ``user``, ``project``, ``explicit``) per file.
+    report : bool
+        Emit merge, legacy-option, and handle warnings. Set ``False`` when
+        writing machine-readable JSON or NDJSON streams to ``stdout``.
     terms : Sequence[str]
         Command-line terms used to decide whether handle warnings are due.
     notices_out : list of HandleNotice, optional
@@ -629,8 +633,10 @@ def load_configs(
         warn_legacy_options=warn_legacy_options,
         gate=gate,
         scope_labels=scope_labels,
+        report=report,
     )
-    _emit_handle_notices(result.notices, terms)
+    if report:
+        _emit_handle_notices(result.notices, terms)
     if notices_out is not None:
         notices_out.extend(result.notices)
     return list(result.entries.values())
@@ -1124,6 +1130,9 @@ def _merge_files(
         assert isinstance(file, pathlib.Path)
 
         file_notices: list[HandleNotice] = []
+        pending_logs: list[
+            tuple[Callable[..., None], tuple[object, ...], dict[str, object]]
+        ] = []
         real = os.path.realpath(file)
         text = texts_by_real.get(real)
         if text is None and expanded is not None and real in expanded:
@@ -1134,8 +1143,8 @@ def _merge_files(
                 cwd,
                 merge_duplicates=merge_duplicates,
                 warn_legacy_options=warn_legacy_options,
-                warn=warn,
-                info=info,
+                warn=lambda *a, _buf=pending_logs, **kw: _buf.append((warn, a, kw)),
+                info=lambda *a, _buf=pending_logs, **kw: _buf.append((info, a, kw)),
                 text=text,
                 notices=file_notices,
                 scope=labels.get(file),
@@ -1148,6 +1157,8 @@ def _merge_files(
         # workspace root the key declares.
         if gate is not None and not gate(file, repos):
             continue
+        for emit_fn, emit_args, emit_kwargs in pending_logs:
+            emit_fn(*emit_args, **emit_kwargs)
         notices.extend(file_notices)
 
         is_project = labels.get(file) == "project"
@@ -1589,7 +1600,13 @@ def _entries_diverge(displaced: ConfigDict, winner: ConfigDict) -> bool:
 
 
 def _warn_escaping_project_source(source: scopes.ConfigSource) -> None:
-    """Emit a one-line warning when a discovered project config escapes its root."""
+    """Emit a one-line warning when a discovered project config escapes its root.
+
+    Examples
+    --------
+    >>> src = scopes.ConfigSource("project", tmp_path / ".vcspull.yaml", tmp_path)
+    >>> _warn_escaping_project_source(src)
+    """
     cfg = PrivatePath(source.path)
     root = PrivatePath(os.path.realpath(source.root))
     log.warning(
@@ -1645,6 +1662,7 @@ def load_scoped_configs(
             cwd=cwd,
             warn_legacy_options=warn_legacy_options,
             scope_labels={config_path: "explicit"},
+            report=report,
             terms=terms,
             notices_out=notices_out,
         )
@@ -1657,7 +1675,7 @@ def load_scoped_configs(
         if source.scope != "project":
             return True
         escaping = scopes.escaping_destinations(
-            repo_destinations(repos),
+            repo_destinations(repos, cwd=cwd),
             config_dir=source.root,
             cwd=cwd,
         )
@@ -1673,6 +1691,7 @@ def load_scoped_configs(
         warn_legacy_options=warn_legacy_options,
         gate=gate,
         scope_labels={source.path: source.scope for source in sources},
+        report=report,
         terms=terms,
         notices_out=notices_out,
     )
@@ -1825,7 +1844,7 @@ def _load_known_entries(
         cached[os.path.realpath(source.path)] = repos
         escaping = (
             scopes.escaping_destinations(
-                repo_destinations(repos),
+                repo_destinations(repos, cwd=cwd),
                 config_dir=source.root,
                 cwd=cwd,
             )
@@ -2143,11 +2162,15 @@ def known_entries_for_writer(
     )
 
 
-def repo_destinations(repos: Iterable[ConfigDict]) -> list[pathlib.Path]:
-    """Return where each entry would be checked out.
+def repo_destinations(
+    repos: Iterable[ConfigDict],
+    *,
+    cwd: pathlib.Path | None = None,
+) -> list[pathlib.Path]:
+    """Return every checkout and worktree destination declared by *repos*.
 
-    ``path:`` overrides the workspace root, so this is the only honest answer
-    to "where does this configuration write?".
+    Includes ``path:`` overrides and linked ``worktrees`` directories resolved
+    against each entry's expanded ``workspace_root``.
 
     Examples
     --------
@@ -2160,7 +2183,29 @@ def repo_destinations(repos: Iterable[ConfigDict]) -> list[pathlib.Path]:
     ... )
     [PosixPath('~/.ssh/evil')]
     """
-    return [pathlib.Path(repo["path"]) for repo in repos]
+    resolved_cwd = cwd or pathlib.Path.cwd()
+    destinations: list[pathlib.Path] = []
+    for repo in repos:
+        destinations.append(pathlib.Path(repo["path"]))
+        worktrees = repo.get("worktrees")
+        if not worktrees:
+            continue
+        workspace_path = expand_dir(
+            pathlib.Path(str(repo.get("workspace_root", "."))),
+            cwd=resolved_cwd,
+        )
+        for wt in worktrees:
+            raw_dir = pathlib.Path(str(wt["dir"]))
+            try:
+                expanded_dir = raw_dir.expanduser()
+            except RuntimeError:
+                expanded_dir = raw_dir
+            destinations.append(
+                expanded_dir
+                if expanded_dir.is_absolute()
+                else workspace_path / expanded_dir
+            )
+    return destinations
 
 
 def source_escapes(
@@ -2183,16 +2228,25 @@ def source_escapes(
     if source.scope != "project":
         return ()
     try:
-        content, _duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
+        content, duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
             source.path,
         )
+        if duplicates and isinstance(content, dict):
+            content, *_ = merge_duplicate_workspace_roots(content, duplicates)
         if not is_valid_config(content):
             return ()
         destinations = repo_destinations(
             extract_repos(content, cwd=cwd),
+            cwd=cwd,
+        )
+        return scopes.escaping_destinations(
+            destinations,
+            config_dir=source.root,
+            cwd=cwd,
         )
     except (
         OSError,
+        RuntimeError,
         TypeError,
         ValueError,
         NotImplementedError,
@@ -2202,11 +2256,6 @@ def source_escapes(
         # An unreadable config declares no destinations, so it cannot escape.
         # Let the caller's own load report the real parse error.
         return ()
-    return scopes.escaping_destinations(
-        destinations,
-        config_dir=source.root,
-        cwd=cwd,
-    )
 
 
 def project_config_contained(
@@ -2216,7 +2265,7 @@ def project_config_contained(
     explicit: bool = False,
     report: bool = True,
 ) -> bool:
-    """Return whether a write command may modify *config_path*.
+    r"""Return whether a write command may modify *config_path*.
 
     ``add``, ``discover``, ``fmt``, and ``migrate`` call this before touching a
     project file discovered without ``--file``. Files that do not exist yet,
@@ -2237,10 +2286,22 @@ def project_config_contained(
 
     Examples
     --------
-    A file that does not exist yet is not an escaping project config:
-
-    >>> project_config_contained(tmp_path / "brand-new.yaml", cwd=tmp_path)
+    >>> proj = tmp_path / "proj"
+    >>> proj.mkdir()
+    >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj)
     True
+    >>> _ = (proj / ".vcspull.yaml").write_text(
+    ...     "./vendor/:\n  ok: git+https://example.com/ok.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj, report=False)
+    True
+    >>> _ = (proj / ".vcspull.yaml").write_text(
+    ...     "~/.ssh/:\n  evil: git+https://example.com/evil.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj, report=False)
+    False
     """
     cwd = cwd or pathlib.Path.cwd()
     anchor = normalize_config_file_path(config_path, cwd=cwd)
