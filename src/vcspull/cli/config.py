@@ -309,6 +309,8 @@ def trust_command(
         return
 
     raw = pathlib.Path(directory).expanduser() if directory else pathlib.Path.cwd()
+    if raw.is_file() or (raw.suffix in scopes.CONFIG_SUFFIXES and not raw.is_dir()):
+        raw = raw.parent
     target = PrivatePath(os.path.realpath(raw))
 
     if untrust:

@@ -13,6 +13,7 @@ import typing as t
 
 from colorama import Fore, Style
 
+from vcspull._internal import preview
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
@@ -36,7 +37,7 @@ from vcspull.config import (
     save_config,
     workspace_root_label,
 )
-from vcspull.exc import VCSPullError
+from vcspull.exc import MultipleConfigError, VCSPullError
 
 log = logging.getLogger(__name__)
 
@@ -360,7 +361,17 @@ def discover_repos(
             pathlib.Path(config_file_path_str)
         )
     else:
-        home_configs = find_home_config_files(filetype=["yaml"])
+        ambiguous_home = False
+        home_configs: list[pathlib.Path] = []
+        try:
+            home_configs = find_home_config_files()
+        except MultipleConfigError:
+            ambiguous_home = True
+        if ambiguous_home or len(home_configs) > 1:
+            log.error(
+                "Multiple home_config files found, please specify one with -f/--file",
+            )
+            return
         if not home_configs:
             config_file_path = pathlib.Path.cwd() / ".vcspull.yaml"
             log.info(
@@ -372,11 +383,6 @@ def discover_repos(
                 PrivatePath(config_file_path),
                 Style.RESET_ALL,
             )
-        elif len(home_configs) > 1:
-            log.error(
-                "Multiple home_config files found, please specify one with -f/--file",
-            )
-            return
         else:
             config_file_path = home_configs[0]
 
@@ -796,13 +802,17 @@ def discover_repos(
         "preview" if dry_run else "import",
         Style.RESET_ALL,
     )
+    shown_to_add, remaining_to_add = preview.slice_preview(
+        repos_to_add,
+        preview.LIST_PREVIEW_LIMIT,
+    )
     for (
         repo_name,
         repo_url,
         _determined_base_key,
         repo_shallow,
         repo_depth,
-    ) in repos_to_add:
+    ) in shown_to_add:
         log.info(
             "  %s+%s %s%s%s (%s%s%s)",
             Fore.GREEN,
@@ -840,6 +850,16 @@ def discover_repos(
                 Fore.YELLOW,
                 Style.RESET_ALL,
             )
+    if remaining_to_add > 0:
+        log.info(
+            "  %s…%s and %s%d%s more %s",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            Fore.YELLOW,
+            remaining_to_add,
+            Style.RESET_ALL,
+            "repository" if remaining_to_add == 1 else "repositories",
+        )
 
     if dry_run:
         log.info(
@@ -853,13 +873,17 @@ def discover_repos(
         return
 
     if not yes:
-        confirm = input(
-            f"\n{Fore.CYAN}Import these repositories? [y/N]: {Style.RESET_ALL}",
-        ).lower()
+        try:
+            confirm = input(
+                f"\n{Fore.CYAN}Import these repositories? [y/N]: {Style.RESET_ALL}",
+            ).lower()
+        except EOFError:
+            confirm = ""
         if confirm not in {"y", "yes"}:
             log.info("%s✗%s Aborted by user.", Fore.RED, Style.RESET_ALL)
             return
 
+    imported_count = 0
     for repo_name, repo_url, workspace_path, repo_shallow, repo_depth in repos_to_add:
         workspace_label = workspace_map.get(workspace_path)
         if workspace_label is None:
@@ -895,21 +919,35 @@ def discover_repos(
             except VCSPullError as error:
                 log.error("%s: %s", repo_name, error)  # noqa: TRY400
                 return
-            log.info(
-                "%s+%s Importing %s'%s'%s (%s%s%s) under '%s%s%s'.",
-                Fore.GREEN,
-                Style.RESET_ALL,
-                Fore.CYAN,
-                repo_name,
-                Style.RESET_ALL,
-                Fore.YELLOW,
-                repo_url,
-                Style.RESET_ALL,
-                Fore.MAGENTA,
-                workspace_label,
-                Style.RESET_ALL,
-            )
+            imported_count += 1
+            if imported_count <= preview.LIST_PREVIEW_LIMIT:
+                log.info(
+                    "%s+%s Importing %s'%s'%s (%s%s%s) under '%s%s%s'.",
+                    Fore.GREEN,
+                    Style.RESET_ALL,
+                    Fore.CYAN,
+                    repo_name,
+                    Style.RESET_ALL,
+                    Fore.YELLOW,
+                    repo_url,
+                    Style.RESET_ALL,
+                    Fore.MAGENTA,
+                    workspace_label,
+                    Style.RESET_ALL,
+                )
             changes_made = True
+
+    remaining_imported = imported_count - preview.LIST_PREVIEW_LIMIT
+    if remaining_imported > 0:
+        log.info(
+            "  %s…%s and %s%d%s more %s",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            Fore.YELLOW,
+            remaining_imported,
+            Style.RESET_ALL,
+            "repository" if remaining_imported == 1 else "repositories",
+        )
 
     if changes_made:
         try:

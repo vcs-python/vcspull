@@ -16,6 +16,7 @@ import pathlib
 import sys
 import typing as t
 
+from vcspull._internal import preview
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
@@ -1521,8 +1522,17 @@ def _run_import(
                         "entry" if len(names) == 1 else "entries",
                         ws_label,
                     )
-                    for name in names:
+                    shown_names, remaining_names = preview.slice_preview(
+                        names,
+                        preview.LIST_PREVIEW_LIMIT,
+                    )
+                    for name in shown_names:
                         log.warning("     %s", name)
+                    if remaining_names > 0:
+                        log.warning(
+                            "     … and %s",
+                            preview.more_noun(remaining_names, "entry", "entries"),
+                        )
                 log.warning(
                     "   These entries have no import provenance.",
                 )
