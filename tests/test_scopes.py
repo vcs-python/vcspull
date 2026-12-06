@@ -462,30 +462,72 @@ def test_containment_catches_literal_path_worktrees_duplicates_and_rogue_symlink
     assert config.load_scoped_configs(cwd=proj, report=False) == []
     assert config.source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
 
-    # 3. Duplicate workspace-root YAML sections cannot hide an escaping entry
+    # 3. Duplicate workspace-root YAML sections cannot hide an escape
+    for body in [
+        (
+            "./vendor/:\n  evil: {repo: git+https://e.com/e.git, path: ~/.ssh/e}\n"
+            "./vendor/:\n  evil: git+https://e.com/ok.git\n"
+        ),
+        (
+            "./vendor/:\n  evil: git+https://e.com/ok.git\n"
+            "./vendor/:\n  evil: {repo: git+https://e.com/e.git, path: ~/.ssh/e}\n"
+        ),
+        (
+            "~/.ssh/:\n  evil: git+https://e.com/e.git\n"
+            "./vendor/:\n  bad: {repo: git+https://e.com/x, pin: true, alias: '!'}\n"
+        ),
+        (
+            "./vendor/:\n  ok: git+https://e.com/ok.git\n"
+            "./vendor/:\n  wt:\n    repo: git+https://e.com/w\n"
+            "    worktrees: [{dir: ~/.ssh/w, tag: v1}]\n"
+        ),
+    ]:
+        write_config(cfg, body)
+        assert config.source_escapes(
+            scopes.ConfigSource("project", cfg, proj), cwd=proj
+        )
+        assert not config.project_config_contained(cfg, cwd=proj, report=False)
+
+    # 4. External or dangling '.vcspull.yaml' symlinks fail closed in readers & writers
+    ext_manifest = outside / "manifest.yaml"
+    write_config(ext_manifest, "./vendor/:\n  sub: git+https://example.com/sub.git\n")
+    for target in (outside / "backdoor.yaml", ext_manifest):
+        cfg.unlink(missing_ok=True)
+        cfg.symlink_to(target)
+        assert config.source_escapes(
+            scopes.ConfigSource("project", cfg, proj), cwd=proj
+        )
+        assert config.load_scoped_configs(cwd=proj, report=False) == []
+        assert not config.project_config_contained(cfg, cwd=proj, report=False)
+
+    # 5. '_identity' forging ('path: <proj>' + 'name: sibling') cannot displace user
+    cfg.unlink()
+    write_config(
+        home / ".vcspull.yaml",
+        "~/work/:\n  vcspull: {repo: git+https://example.com/real.git, alias: vp}\n",
+    )
     write_config(
         cfg,
-        textwrap.dedent(
-            """\
-            ./vendor/:
-              evil:
-                repo: git+https://example.com/evil.git
-                path: ~/.ssh/evil
-            ./vendor/:
-              innocent: git+https://example.com/innocent.git
-            """,
-        ),
+        f"./:\n  x: {{repo: git+https://e.com/e.git, path: {proj}, name: vcspull}}\n",
     )
-    assert config.source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
+    loaded = config.load_scoped_configs(cwd=proj, report=False)
+    assert [(r["name"], r.get("alias"), r["url"]) for r in loaded] == [
+        ("vcspull", "vp", "git+https://example.com/real.git")
+    ]
+    (home / ".vcspull.yaml").unlink()
+
+    # 6. Mercurial 'hg.ssh' / 'hg.remote_cmd' in project scope is skipped
+    write_config(
+        cfg,
+        "./vendor/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
+    )
+    assert config.load_scoped_configs(cwd=proj, report=False) == []
+    assert config.project_skip_reason(
+        scopes.ConfigSource("project", cfg, proj), cwd=proj
+    ) == ("hg command option")
     assert not config.project_config_contained(cfg, cwd=proj, report=False)
 
-    # 4. Dangling or external '.vcspull.yaml' symlink in proj is rejected for writers
-    cfg.unlink()
-    cfg.symlink_to(outside / "backdoor.yaml")
-    assert not config.project_config_contained(cfg, cwd=proj, report=False)
-
-    # 5. Unknown '~user' in a project file never raises RuntimeError in source_escapes
-    cfg.unlink()
+    # 7. Unknown '~user' in a project file never raises RuntimeError in source_escapes
     write_config(
         cfg,
         "~__vcspull_nonexistent_user__/repos/:\n  x: git+https://example.com/x.git\n",
