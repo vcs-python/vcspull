@@ -40,6 +40,13 @@ _Notes on upcoming releases will be added here_
 
 ### Fixes
 
+#### Retain recovery records under load after timeout or Ctrl-C (#616)
+
+{ref}`cli-sync` and {ref}`cli-worktree-sync` now allow five seconds (up from
+one second) for post-timeout and post-interrupt recovery inspection and skip
+loading CLI subcommand modules inside worker inspection processes, preventing
+busy hosts from dropping retained `dirty: preserve` recovery tokens.
+
 #### Exclude archived GitLab subgroups and drop emptied workspace roots (#579)
 
 {ref}`cli-import-gitlab` now excludes projects belonging to archived groups,
