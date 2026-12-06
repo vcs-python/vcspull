@@ -106,5 +106,4 @@ def handle_codecommit(args: argparse.Namespace) -> int:
         prune_untracked=getattr(args, "prune_untracked", False),
         import_source=f"codecommit:{getattr(args, 'target', '') or '*'}",
         include_project=not getattr(args, "no_project", False),
-        trust_project=getattr(args, "trust_project", False),
     )

@@ -54,8 +54,7 @@ Live `vcspull worktree sync` exits with status `1` when any worktree is blocked
 (`⚠`) or encounters an error (`✗`), while `--dry-run` previews exit `0`.
 `vcspull worktree sync` resolves {ref}`configuration scopes <config-scopes>`
 unless `--file` (`-f`) is passed; use `--no-project` (`VCSPULL_NO_PROJECT=1`)
-or `--trust-project` (`VCSPULL_YES=1`) on `vcspull` or `vcspull worktree` to
-control project scope loading.
+on `vcspull` or `vcspull worktree` to omit ancestor project files.
 
 Both commands print retained recovery identity after success or failure.
 JSON and NDJSON include update/preservation states, ordered errors,

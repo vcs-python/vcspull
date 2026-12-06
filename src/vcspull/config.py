@@ -12,7 +12,6 @@ import logging
 import os
 import pathlib
 import subprocess
-import sys
 import tempfile
 import typing as t
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
@@ -582,6 +581,7 @@ def load_configs(
     warn_legacy_options: bool = True,
     gate: ConfigGate | None = None,
     scope_labels: Mapping[pathlib.Path, str] | None = None,
+    report: bool = True,
     terms: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
@@ -608,6 +608,9 @@ def load_configs(
         file contributes. Returning ``False`` skips the file.
     scope_labels : Mapping[pathlib.Path, str], optional
         Scope name (``system``, ``user``, ``project``, ``explicit``) per file.
+    report : bool
+        Emit merge, legacy-option, and handle warnings. Set ``False`` when
+        writing machine-readable JSON or NDJSON streams to ``stdout``.
     terms : Sequence[str]
         Command-line terms used to decide whether handle warnings are due.
     notices_out : list of HandleNotice, optional
@@ -630,8 +633,10 @@ def load_configs(
         warn_legacy_options=warn_legacy_options,
         gate=gate,
         scope_labels=scope_labels,
+        report=report,
     )
-    _emit_handle_notices(result.notices, terms)
+    if report:
+        _emit_handle_notices(result.notices, terms)
     if notices_out is not None:
         notices_out.extend(result.notices)
     return list(result.entries.values())
@@ -1125,6 +1130,9 @@ def _merge_files(
         assert isinstance(file, pathlib.Path)
 
         file_notices: list[HandleNotice] = []
+        pending_logs: list[
+            tuple[Callable[..., None], tuple[object, ...], dict[str, object]]
+        ] = []
         real = os.path.realpath(file)
         text = texts_by_real.get(real)
         if text is None and expanded is not None and real in expanded:
@@ -1135,8 +1143,8 @@ def _merge_files(
                 cwd,
                 merge_duplicates=merge_duplicates,
                 warn_legacy_options=warn_legacy_options,
-                warn=warn,
-                info=info,
+                warn=lambda *a, _buf=pending_logs, **kw: _buf.append((warn, a, kw)),
+                info=lambda *a, _buf=pending_logs, **kw: _buf.append((info, a, kw)),
                 text=text,
                 notices=file_notices,
                 scope=labels.get(file),
@@ -1149,6 +1157,8 @@ def _merge_files(
         # workspace root the key declares.
         if gate is not None and not gate(file, repos):
             continue
+        for emit_fn, emit_args, emit_kwargs in pending_logs:
+            emit_fn(*emit_args, **emit_kwargs)
         notices.extend(file_notices)
 
         is_project = labels.get(file) == "project"
@@ -1589,22 +1599,91 @@ def _entries_diverge(displaced: ConfigDict, winner: ConfigDict) -> bool:
     )
 
 
+_SkipReason: t.TypeAlias = t.Literal["outside directory", "hg command option"]
+
+
+def _project_symlink_escapes(source: scopes.ConfigSource) -> bool:
+    """Return whether a project config file is a symlink outside *source.root*."""
+    return (
+        source.scope == "project"
+        and source.path.is_symlink()
+        and not scopes._is_within(scopes._real(source.path), scopes._real(source.root))
+    )
+
+
+def _has_command_options(value: object) -> bool:
+    """Return whether an entry mapping sets Mercurial command options."""
+    if not isinstance(value, Mapping):
+        return False
+    return any(
+        isinstance(block := value.get(key), Mapping)
+        and bool(block.get("ssh") or block.get("remote_cmd"))
+        for key in ("hg", "hg_options", "options")
+    )
+
+
+def _repos_skip_reason(
+    source: scopes.ConfigSource,
+    repos: Iterable[ConfigDict],
+    *,
+    cwd: pathlib.Path,
+) -> _SkipReason | None:
+    """Return why expanded *repos* from *source* must be skipped, or ``None``."""
+    if source.scope != "project":
+        return None
+    repo_list = list(repos)
+    if scopes.escaping_destinations(
+        repo_destinations(repo_list, cwd=cwd),
+        config_dir=source.root,
+        cwd=cwd,
+    ):
+        return "outside directory"
+    if any(_has_command_options(repo) for repo in repo_list):
+        return "hg command option"
+    return None
+
+
+def _warn_escaping_project_source(
+    source: scopes.ConfigSource,
+    reason: _SkipReason = "outside directory",
+) -> None:
+    """Emit a one-line warning when a discovered project config is skipped.
+
+    Examples
+    --------
+    >>> src = scopes.ConfigSource("project", tmp_path / ".vcspull.yaml", tmp_path)
+    >>> _warn_escaping_project_source(src)
+    """
+    cfg = PrivatePath(source.path)
+    detail = (
+        "set hg.ssh or hg.remote_cmd"
+        if reason == "hg command option"
+        else f"target paths outside {PrivatePath(os.path.realpath(source.root))}"
+    )
+    log.warning(
+        "skipping %s: project configs cannot %s (pass -f %s or link it in user config)",
+        cfg,
+        detail,
+        cfg,
+    )
+
+
 def load_scoped_configs(
     config_path: pathlib.Path | None = None,
     *,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
-    trust_project: bool = False,
     warn_legacy_options: bool = True,
+    report: bool = True,
     terms: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
 
     An explicit *config_path* replaces the whole stack. Otherwise the system,
-    user, and project scopes are unioned nearest-wins, and each project config
-    that would check a repository out beyond its own directory must be trusted
-    first.
+    user, and project scopes are unioned nearest-wins, and any project config
+    whose destinations resolve outside its own directory is skipped with a
+    warning.
 
     Parameters
     ----------
@@ -1614,21 +1693,16 @@ def load_scoped_configs(
         Working directory the project walk starts from.
     include_project : bool
         Set ``False`` to skip the project scope entirely (``--no-project``).
-    trust_project : bool
-        Trust escaping project configs without prompting
-        (``--trust-project``).
     warn_legacy_options : bool
         Warn about entries still using top-level ``rev``/``shallow``/``depth``.
+    report : bool
+        Log warnings when skipping out-of-directory project configs. Set
+        ``False`` when emitting machine-readable ``--json`` / ``--ndjson``
+        streams on ``stdout``.
     terms : Sequence[str]
         Terms of the command; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
-
-    Raises
-    ------
-    exc.VCSPullError
-        When an escaping project config cannot be confirmed because there is no
-        terminal to ask on.
     """
     cwd = cwd or pathlib.Path.cwd()
 
@@ -1638,31 +1712,28 @@ def load_scoped_configs(
             cwd=cwd,
             warn_legacy_options=warn_legacy_options,
             scope_labels={config_path: "explicit"},
+            report=report,
             terms=terms,
             notices_out=notices_out,
         )
 
-    sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
+    sources: list[scopes.ConfigSource] = []
+    for source in scopes.resolve_sources(cwd=cwd, include_project=include_project):
+        if _project_symlink_escapes(source):
+            if report:
+                _warn_escaping_project_source(source)
+            continue
+        sources.append(source)
     by_path = {source.path: source for source in sources}
-    state_file = scopes.trust_state_file()
-    trusted = scopes.read_trusted(state_file)
 
     def gate(path: pathlib.Path, repos: Sequence[ConfigDict]) -> bool:
         source = by_path[path]
-        escaping = scopes.requires_trust(
-            source,
-            repo_destinations(repos),
-            cwd=cwd,
-            trusted=trusted,
-        )
-        if not escaping:
+        reason = _repos_skip_reason(source, repos, cwd=cwd)
+        if reason is None:
             return True
-        return _authorize_config(
-            source,
-            escaping,
-            state_file=state_file,
-            trust_project=trust_project,
-        )
+        if report:
+            _warn_escaping_project_source(source, reason)
+        return False
 
     return load_configs(
         [source.path for source in sources],
@@ -1670,6 +1741,7 @@ def load_scoped_configs(
         warn_legacy_options=warn_legacy_options,
         gate=gate,
         scope_labels={source.path: source.scope for source in sources},
+        report=report,
         terms=terms,
         notices_out=notices_out,
     )
@@ -1774,6 +1846,7 @@ def active_scope_files(
     return [
         (source.path, t.cast("ScopeLabel", source.scope))
         for source in scopes.resolve_sources(cwd=cwd, include_project=include_project)
+        if _project_skip_reason(source, cwd=cwd) is None
     ]
 
 
@@ -1781,7 +1854,6 @@ def _load_known_entries(
     *,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
-    trust_project: bool = False,
     report: bool = True,
     expanded: dict[str, list[ConfigDict]] | None = None,
     problems: list[str] | None = None,
@@ -1789,11 +1861,23 @@ def _load_known_entries(
     """Return effective post-merge entries across the configuration scopes in effect."""
     cwd = cwd or pathlib.Path.cwd()
     sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
-    trusted = scopes.read_trusted(scopes.trust_state_file())
-    consent = trust_project or scopes.env_flag("VCSPULL_YES")
     valid_sources: list[scopes.ConfigSource] = []
     cached = expanded if expanded is not None else {}
+
+    def record_problem(line: str) -> None:
+        if problems is not None:
+            problems.append(line)
+        if report:
+            log.warning("%s", line)
+
     for source in sources:
+        if _project_symlink_escapes(source):
+            record_problem(
+                f"{PrivatePath(source.path)} targets paths outside "
+                f"{PrivatePath(os.path.realpath(source.root))} and was skipped; "
+                "handles in it were not checked"
+            )
+            continue
         try:
             repos = _load_file_repos(
                 source.path,
@@ -1813,32 +1897,23 @@ def _load_known_entries(
                 reason = shorten_reason(
                     " ".join(str(e).split()).removeprefix(f"{source.path}: ")
                 )
-            line = (
+            record_problem(
                 f"{PrivatePath(source.path)} could not be read ({reason}); "
                 "handles in it were not checked"
             )
-            if problems is not None:
-                problems.append(line)
-            if report:
-                log.warning("%s", line)
             continue
         cached[os.path.realpath(source.path)] = repos
-        escaping = scopes.requires_trust(
-            source,
-            repo_destinations(repos),
-            cwd=cwd,
-            trusted=trusted,
-        )
-        if escaping and not consent:
-            line = (
-                f"{PrivatePath(source.path)} is an untrusted project config; "
-                "handles in it were not checked (pass --trust-project to "
-                "include it)"
+        if skip := _repos_skip_reason(source, repos, cwd=cwd):
+            root_display = PrivatePath(os.path.realpath(source.root))
+            why = (
+                "sets hg.ssh or hg.remote_cmd"
+                if skip == "hg command option"
+                else f"targets paths outside {root_display}"
             )
-            if problems is not None:
-                problems.append(line)
-            if report:
-                log.warning("%s", line)
+            record_problem(
+                f"{PrivatePath(source.path)} {why} and was skipped; "
+                "handles in it were not checked"
+            )
             continue
         valid_sources.append(source)
 
@@ -2113,7 +2188,6 @@ def known_entries_for_writer(
     *,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
-    trust_project: bool = False,
     report: bool = True,
     expanded: dict[str, list[ConfigDict]] | None = None,
     problems: list[str] | None = None,
@@ -2135,18 +2209,47 @@ def known_entries_for_writer(
     return _load_known_entries(
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
         report=report,
         expanded=expanded,
         problems=problems,
     )
 
 
-def repo_destinations(repos: Iterable[ConfigDict]) -> list[pathlib.Path]:
-    """Return where each entry would be checked out.
+def _worktree_destinations(
+    worktrees: object,
+    workspace_path: pathlib.Path,
+) -> list[pathlib.Path]:
+    """Resolve raw or validated worktree ``dir`` entries against *workspace_path*."""
+    if not isinstance(worktrees, Sequence) or isinstance(worktrees, (str, bytes)):
+        return []
+    out: list[pathlib.Path] = []
+    for wt in worktrees:
+        if not isinstance(wt, Mapping) or not isinstance(
+            wt_dir := wt.get("dir"), (str, pathlib.Path)
+        ):
+            continue
+        raw_dir = pathlib.Path(wt_dir)
+        try:
+            expanded_dir = raw_dir.expanduser()
+        except RuntimeError:
+            expanded_dir = raw_dir
+        out.append(
+            expanded_dir
+            if expanded_dir.is_absolute()
+            else workspace_path / expanded_dir
+        )
+    return out
 
-    ``path:`` overrides the workspace root, so this is the only honest answer
-    to "where does this configuration write?".
+
+def repo_destinations(
+    repos: Iterable[ConfigDict],
+    *,
+    cwd: pathlib.Path | None = None,
+) -> list[pathlib.Path]:
+    """Return every checkout and worktree destination declared by *repos*.
+
+    Includes ``path:`` overrides, distinct merge identities, and linked
+    ``worktrees`` directories resolved against each entry's ``workspace_root``.
 
     Examples
     --------
@@ -2159,7 +2262,102 @@ def repo_destinations(repos: Iterable[ConfigDict]) -> list[pathlib.Path]:
     ... )
     [PosixPath('~/.ssh/evil')]
     """
-    return [pathlib.Path(repo["path"]) for repo in repos]
+    resolved_cwd = cwd or pathlib.Path.cwd()
+    destinations: list[pathlib.Path] = []
+    for repo in repos:
+        repo_path = pathlib.Path(repo["path"])
+        destinations.append(repo_path)
+        identity = _identity(repo)
+        if identity != repo_path:
+            destinations.append(identity)
+        if worktrees := repo.get("worktrees"):
+            workspace_path = expand_dir(
+                pathlib.Path(str(repo.get("workspace_root", "."))),
+                cwd=resolved_cwd,
+            )
+            destinations.extend(_worktree_destinations(worktrees, workspace_path))
+    return destinations
+
+
+def _inspect_project_source(
+    source: scopes.ConfigSource,
+    *,
+    cwd: pathlib.Path,
+) -> tuple[tuple[pathlib.Path, ...], bool]:
+    """Return ``(escaping_paths, has_command_options)`` for *source*."""
+    if source.scope != "project":
+        return (), False
+    if _project_symlink_escapes(source):
+        return (scopes._real(source.path),), False
+    if not source.path.is_file():
+        return (), False
+    try:
+        try:
+            items = DuplicateAwareConfigReader.load_items(source.path)
+        except yaml.constructor.ConstructorError:
+            content, _dups, raw_items = DuplicateAwareConfigReader.load_with_duplicates(
+                source.path,
+            )
+            items = [
+                *raw_items,
+                *(content.items() if isinstance(content, dict) else ()),
+            ]
+        repos: list[ConfigDict] = []
+        raw_paths: list[pathlib.Path] = []
+        raw_cmd = False
+        for label, section in items:
+            if not isinstance(label, str) or not isinstance(section, Mapping):
+                continue
+            if not section:
+                raw_paths.append(pathlib.Path(label))
+                continue
+            for key, value in section.items():
+                repo = (
+                    expand_single_entry(label, key, value, cwd=cwd)
+                    if isinstance(key, str)
+                    else None
+                )
+                if repo is not None:
+                    repos.append(repo)
+                    continue
+                raw_paths.append(pathlib.Path(label))
+                if isinstance(value, Mapping):
+                    if isinstance(raw_p := value.get("path"), (str, pathlib.Path)):
+                        raw_paths.append(pathlib.Path(raw_p))
+                    if wts := value.get("worktrees"):
+                        ws_path = expand_dir(pathlib.Path(label), cwd=cwd)
+                        raw_paths.extend(_worktree_destinations(wts, ws_path))
+                raw_cmd = raw_cmd or _has_command_options(value)
+        escapes = scopes.escaping_destinations(
+            [*repo_destinations(repos, cwd=cwd), *raw_paths],
+            config_dir=source.root,
+            cwd=cwd,
+        )
+        return escapes, raw_cmd or any(_has_command_options(r) for r in repos)
+    except (
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        NotImplementedError,
+        yaml.YAMLError,
+        exc.VCSPullError,
+    ):
+        return (), False
+
+
+def _project_skip_reason(
+    source: scopes.ConfigSource,
+    *,
+    cwd: pathlib.Path,
+) -> _SkipReason | None:
+    """Return why a discovered project *source* is skipped, or ``None``."""
+    escapes, command_opts = _inspect_project_source(source, cwd=cwd)
+    if escapes:
+        return "outside directory"
+    if command_opts:
+        return "hg command option"
+    return None
 
 
 def source_escapes(
@@ -2167,10 +2365,10 @@ def source_escapes(
     *,
     cwd: pathlib.Path,
 ) -> tuple[pathlib.Path, ...]:
-    """Return the destinations *source* declares that need consent, if any.
+    r"""Return the destinations *source* declares outside its project directory.
 
-    Never prompts and never raises, so a reporting command can ask the same
-    question the loader does without changing anything.
+    Never raises, so a reporting command can inspect the same structural
+    containment boundary the loader enforces.
 
     Parameters
     ----------
@@ -2178,54 +2376,33 @@ def source_escapes(
         Resolved configuration file.
     cwd : pathlib.Path
         Working directory, used to resolve relative destinations.
+
+    Examples
+    --------
+    >>> proj = tmp_path / "proj"
+    >>> proj.mkdir()
+    >>> cfg = proj / ".vcspull.yaml"
+    >>> _ = cfg.write_text("./v/:\n  ok: git+https://e.com/ok\n", encoding="utf-8")
+    >>> source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
+    ()
     """
-    try:
-        content, _duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
-            source.path,
-        )
-        if not is_valid_config(content):
-            return ()
-        destinations = repo_destinations(
-            extract_repos(content, cwd=cwd),
-        )
-    except (
-        OSError,
-        TypeError,
-        ValueError,
-        NotImplementedError,
-        yaml.YAMLError,
-        exc.VCSPullError,
-    ):
-        # An unreadable config declares no destinations, so it cannot escape.
-        # Let the caller's own load report the real parse error.
-        return ()
-    return scopes.requires_trust(
-        source,
-        destinations,
-        cwd=cwd,
-        trusted=scopes.read_trusted(scopes.trust_state_file()),
-    )
+    return _inspect_project_source(source, cwd=cwd)[0]
 
 
-def ensure_config_trusted(
+def project_config_contained(
     config_path: pathlib.Path,
     *,
     cwd: pathlib.Path | None = None,
-    trust_project: bool = False,
     explicit: bool = False,
+    report: bool = True,
 ) -> bool:
-    """Return whether a write command may target *config_path*.
+    r"""Return whether a write command may modify *config_path*.
 
-    A repository that ships a configuration redirecting your writes deserves
-    the same gate as one that redirects your clones, so ``add``, ``discover``,
-    ``fmt``, and ``migrate`` ask this before touching a project file vcspull
-    found on its own. Files that do not exist yet, and files outside the
-    project scope, are always allowed.
-
-    Naming a file with ``--file`` is consent, and *explicit* says so. The read
-    path does not gate ``--file`` either — it replaces the stack rather than
-    joining the project tier — and gating a reformat of a file you named while
-    ``vcspull sync --file`` clones from it freely would be incoherent.
+    ``add``, ``discover``, ``fmt``, and ``migrate`` call this before touching a
+    project file discovered without ``--file``. Files that do not exist yet,
+    explicit ``--file`` targets, and files outside the project scope are
+    allowed; an existing project file whose entries escape its directory or set
+    Mercurial command options is skipped.
 
     Parameters
     ----------
@@ -2233,103 +2410,95 @@ def ensure_config_trusted(
         File the command is about to read or rewrite.
     cwd : pathlib.Path, optional
         Working directory. Defaults to :meth:`pathlib.Path.cwd`.
-    trust_project : bool
-        Trust an escaping config without prompting (``--trust-project``).
     explicit : bool
         The caller named this file with ``--file``.
+    report : bool
+        Log a one-line warning when *config_path* is an uncontained project file.
 
     Examples
     --------
-    A file that does not exist yet is not a project config anybody shipped:
-
-    >>> ensure_config_trusted(tmp_path / "brand-new.yaml", cwd=tmp_path)
+    >>> proj = tmp_path / "proj"
+    >>> proj.mkdir()
+    >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj)
     True
+    >>> _ = (proj / ".vcspull.yaml").write_text(
+    ...     "./vendor/:\n  ok: git+https://example.com/ok.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj, report=False)
+    True
+    >>> _ = (proj / ".vcspull.yaml").write_text(
+    ...     "~/.ssh/:\n  evil: git+https://example.com/evil.git\n",
+    ...     encoding="utf-8",
+    ... )
+    >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj, report=False)
+    False
     """
-    cwd = cwd or pathlib.Path.cwd()
-    anchor = normalize_config_file_path(config_path, cwd=cwd)
     if explicit:
         return True
-
-    scope = scopes.classify_scope(
-        anchor,
-        cwd=cwd,
-        home=pathlib.Path.home(),
-    )
-    if scope != "project":
-        return True
-    if anchor.is_symlink() and not scopes._is_within(
-        scopes._real(anchor),
-        scopes._real(anchor.parent),
+    resolved_cwd = cwd or pathlib.Path.cwd()
+    anchor = normalize_config_file_path(config_path, cwd=resolved_cwd)
+    if (
+        scopes.classify_scope(anchor, cwd=resolved_cwd, home=pathlib.Path.home())
+        != "project"
     ):
-        return _authorize_config(
-            scopes.ConfigSource("project", anchor, anchor.parent),
-            (scopes._real(anchor),),
-            state_file=scopes.trust_state_file(),
-            trust_project=trust_project,
-        )
-    if not anchor.is_file():
         return True
-
     source = scopes.ConfigSource("project", anchor, anchor.parent)
-    escaping = source_escapes(source, cwd=cwd)
-    if not escaping:
+    reason = _project_skip_reason(source, cwd=resolved_cwd)
+    if reason is None:
         return True
-    return _authorize_config(
-        source,
-        escaping,
-        state_file=scopes.trust_state_file(),
-        trust_project=trust_project,
-    )
+    if report:
+        _warn_escaping_project_source(source, reason)
+    return False
 
 
-def _authorize_config(
-    source: scopes.ConfigSource,
-    escaping: Sequence[pathlib.Path],
+def _check_project_write_target(
+    config_path: pathlib.Path,
+    destinations: Iterable[pathlib.Path] = (),
     *,
-    state_file: pathlib.Path,
-    trust_project: bool,
-) -> bool:
-    """Ask whether an escaping project config may act, and remember ``always``.
+    cwd: pathlib.Path | None = None,
+    explicit: bool = False,
+) -> None:
+    """Raise :exc:`vcspull.exc.VCSPullError` if an implicit project write escapes.
 
-    Raises
-    ------
-    exc.VCSPullError
-        When there is no terminal to prompt on. A sync must never block on a
-        hidden prompt, so this is a hard error rather than a silent skip.
+    Examples
+    --------
+    >>> proj = tmp_path / "proj"
+    >>> proj.mkdir()
+    >>> _check_project_write_target(proj / ".vcspull.yaml", [proj / "v"], cwd=proj)
     """
-    config = PrivatePath(source.path)
-    directory = PrivatePath(os.path.realpath(source.trust_root))
-
-    if trust_project or scopes.env_flag("VCSPULL_YES"):
-        log.debug("trusting %s without prompting", config)
-        return True
-
-    if not sys.stdin.isatty():
-        listed = ", ".join(str(PrivatePath(path)) for path in escaping)
+    if explicit:
+        return
+    resolved_cwd = cwd or pathlib.Path.cwd()
+    anchor = normalize_config_file_path(config_path, cwd=resolved_cwd)
+    if (
+        scopes.classify_scope(anchor, cwd=resolved_cwd, home=pathlib.Path.home())
+        != "project"
+    ):
+        return
+    display = PrivatePath(anchor)
+    root = PrivatePath(os.path.realpath(anchor.parent))
+    source = scopes.ConfigSource("project", anchor, anchor.parent)
+    if reason := _project_skip_reason(source, cwd=resolved_cwd):
+        detail = (
+            "set hg.ssh or hg.remote_cmd"
+            if reason == "hg command option"
+            else f"target paths outside {root}"
+        )
         msg = (
-            f"{config} would check repositories out outside its directory "
-            f"({listed}) and there is no terminal to confirm on. "
-            f"Run 'vcspull trust {directory}' to allow it, pass "
-            "--trust-project, or use --no-project to skip project configs."
+            f"refusing to modify {display}: project configs cannot {detail} "
+            f"(pass -f {display})"
         )
         raise exc.VCSPullError(msg)
-
-    print(
-        f"! {config} would check repositories out outside its directory:",
-        file=sys.stderr,
-    )
-    for path in escaping:
-        print(f"    {PrivatePath(path)}", file=sys.stderr)
-    answer = input("  Trust this config? [y/N/always] ").strip().lower()
-
-    if answer == "always":
-        scopes.trust_directory(state_file, source.trust_root)
-        return True
-    if answer in {"y", "yes"}:
-        return True
-
-    log.warning("skipping untrusted config %s", config)
-    return False
+    if escaping := scopes.escaping_destinations(
+        destinations, config_dir=anchor.parent, cwd=resolved_cwd
+    ):
+        msg = (
+            f"refusing to write {PrivatePath(escaping[0])} into {display}: "
+            f"project configs cannot target paths outside {root} "
+            f"(pass --file ~/.vcspull.yaml or -f {display})"
+        )
+        raise exc.VCSPullError(msg)
 
 
 def detect_duplicate_repos(

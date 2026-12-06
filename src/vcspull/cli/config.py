@@ -1,10 +1,9 @@
-"""Configuration scope introspection and project trust for vcspull."""
+"""Configuration scope introspection for vcspull."""
 
 from __future__ import annotations
 
 import collections.abc
 import logging
-import os
 import pathlib
 import typing as t
 
@@ -15,12 +14,13 @@ from vcspull._internal import scopes
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    _project_skip_reason,
+    _project_symlink_escapes,
     extract_repos,
     handle_notices,
     holder_lines,
-    source_escapes,
+    merge_duplicate_workspace_roots,
 )
-from vcspull.types import ConfigDict
 from vcspull.validator import is_valid_config
 
 if t.TYPE_CHECKING:
@@ -40,35 +40,14 @@ def create_config_subparser(
     parser : argparse.ArgumentParser
         The ``config`` command parser.
     scope_parent : argparse.ArgumentParser
-        Shared parent carrying ``--no-project`` and ``--trust-project``, so
-        they parse after ``ls`` as well as before ``config``.
+        Shared parent carrying ``--no-project``, so it parses after ``ls`` as
+        well as before ``config``.
     """
     subparsers = parser.add_subparsers(dest="config_command")
     subparsers.add_parser(
         "ls",
         help="list the configuration scopes in effect",
         parents=[scope_parent],
-    )
-
-
-def create_trust_subparser(parser: argparse.ArgumentParser) -> None:
-    """Create ``vcspull trust`` argument subparser."""
-    parser.add_argument(
-        "directory",
-        metavar="DIR",
-        nargs="?",
-        help="project directory to trust (default: current directory)",
-    )
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "--untrust",
-        action="store_true",
-        help="remove the directory from the trusted set",
-    )
-    group.add_argument(
-        "--show",
-        action="store_true",
-        help="print the trusted project directories and exit",
     )
 
 
@@ -87,20 +66,20 @@ def _plural(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {singular if count == 1 else plural or singular + 's'}"
 
 
-def _note(declared: int, effective: int, *, untrusted: bool) -> str:
+def _note(declared: int, effective: int, *, skip_reason: str | None = None) -> str:
     """Return the parenthetical explaining why a file's count is not its whole.
 
     Examples
     --------
-    >>> _note(2, 2, untrusted=False)
+    >>> _note(2, 2)
     ''
-    >>> _note(2, 1, untrusted=False)
+    >>> _note(2, 1)
     ' (1 overridden)'
-    >>> _note(2, 0, untrusted=True)
-    ' (untrusted)'
+    >>> _note(2, 0, skip_reason="outside directory")
+    ' (outside directory, skipped)'
     """
-    if untrusted:
-        return " (untrusted)"
+    if skip_reason:
+        return f" ({skip_reason}, skipped)"
     overridden = declared - effective
     return f" ({overridden} overridden)" if overridden else ""
 
@@ -108,9 +87,11 @@ def _note(declared: int, effective: int, *, untrusted: bool) -> str:
 def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]:
     """Return the destination of every repository a single file declares."""
     try:
-        content, _duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
+        content, duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
             path,
         )
+        if duplicates and isinstance(content, dict):
+            content, *_ = merge_duplicate_workspace_roots(content, duplicates)
         if not is_valid_config(content):
             log.warning("could not read %s", PrivatePath(path))
             return []
@@ -120,6 +101,7 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
         ]
     except (
         OSError,
+        RuntimeError,
         TypeError,
         ValueError,
         NotImplementedError,
@@ -128,27 +110,6 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
     ):
         log.warning("could not read %s", PrivatePath(path))
         return []
-
-
-class _ScopeRow(t.NamedTuple):
-    """One line of ``vcspull config ls``.
-
-    Attributes
-    ----------
-    scope : str
-        Scope tier label (``system``, ``user``, or ``project``).
-    path : str
-        Display path of the configuration file.
-    declared : list[pathlib.Path]
-        Merge identities declared in the configuration file.
-    untrusted : bool
-        Whether the file is an escaping project config awaiting trust.
-    """
-
-    scope: str
-    path: str
-    declared: list[pathlib.Path]
-    untrusted: bool
 
 
 _AUDIT_SECTIONS = (
@@ -170,19 +131,14 @@ def _print_handle_audit(
     sources: collections.abc.Sequence[scopes.ConfigSource],
     *,
     cwd: pathlib.Path,
-    trust_project: bool,
+    skipped_paths: set[pathlib.Path],
 ) -> None:
     """Print every handle notice of the merge, grouped by kind."""
-    by_path = {source.path: source for source in sources}
-
-    def gate(path: pathlib.Path, _repos: collections.abc.Sequence[ConfigDict]) -> bool:
-        return trust_project or not source_escapes(by_path[path], cwd=cwd)
-
     try:
         notices = handle_notices(
             [source.path for source in sources],
             cwd=cwd,
-            gate=gate,
+            gate=lambda path, _repos: path not in skipped_paths,
             scope_labels={source.path: source.scope for source in sources},
         )
     except (OSError, TypeError, ValueError, yaml.YAMLError, exc.VCSPullError) as error:
@@ -202,23 +158,20 @@ def _print_handle_audit(
 def config_ls(
     *,
     include_project: bool = True,
-    trust_project: bool = False,
     cwd: pathlib.Path | None = None,
 ) -> None:
     """Print the configuration scopes in effect, weakest first.
 
     Each row is a file, its scope, and how many repositories it declares. A
     file whose entries are overridden by a nearer one says so, and a project
-    file awaiting trust is listed as untrusted rather than silently dropped —
-    this is the command you reach for when ``vcspull list`` refuses to load
-    something.
+    file whose destinations resolve outside its directory is shown as skipped
+    rather than omitted — this is the command you reach for when a project file
+    did not join the stack.
 
     Parameters
     ----------
     include_project : bool
         Set ``False`` to show the stack as ``--no-project`` resolves it.
-    trust_project : bool
-        Treat escaping project configs as trusted, as ``--trust-project`` does.
     cwd : pathlib.Path, optional
         Working directory. Defaults to :meth:`pathlib.Path.cwd`.
     """
@@ -229,91 +182,47 @@ def config_ls(
         print("no configuration files found")
         return
 
-    rows: list[_ScopeRow] = []
+    rows: list[tuple[str, str, int, str | None]] = []
     winner: dict[pathlib.Path, int] = {}
+    skipped_paths: set[pathlib.Path] = set()
 
     for index, source in enumerate(sources):
-        declared = _declared_repos(source.path, cwd)
-        untrusted = not trust_project and bool(source_escapes(source, cwd=cwd))
-        rows.append(
-            _ScopeRow(source.scope, str(PrivatePath(source.path)), declared, untrusted),
+        skip_reason = _project_skip_reason(source, cwd=cwd)
+        declared = (
+            []
+            if _project_symlink_escapes(source)
+            else _declared_repos(source.path, cwd)
         )
-        if untrusted:
+        rows.append(
+            (source.scope, str(PrivatePath(source.path)), len(declared), skip_reason),
+        )
+        if skip_reason is not None:
+            skipped_paths.add(source.path)
             continue
         for key in declared:
             winner[key] = index
 
-    scope_width = max(len(row.scope) for row in rows)
-    path_width = max(len(row.path) for row in rows)
+    scope_width = max(len(scope) for scope, *_ in rows)
+    path_width = max(len(path) for _, path, *_ in rows)
 
-    for index, row in enumerate(rows):
+    for index, (scope, path, declared_count, skip_reason) in enumerate(rows):
         effective = sum(1 for owner in winner.values() if owner == index)
-        count = _plural(len(row.declared), "repo") + _note(
-            len(row.declared),
+        count = _plural(declared_count, "repo") + _note(
+            declared_count,
             effective,
-            untrusted=row.untrusted,
+            skip_reason=skip_reason,
         )
-        print(f"{row.scope:<{scope_width}}  {row.path:<{path_width}}  {count}")
+        print(f"{scope:<{scope_width}}  {path:<{path_width}}  {count}")
 
     print(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
-    _print_handle_audit(sources, cwd=cwd, trust_project=trust_project)
-    if any(row.untrusted for row in rows):
-        print("Untrusted configs are not loaded. Allow one with 'vcspull trust DIR'.")
-
-
-def trust_command(
-    directory: str | None,
-    *,
-    untrust: bool = False,
-    show: bool = False,
-    state_file: pathlib.Path | None = None,
-) -> None:
-    """Record, remove, or print trusted project directories.
-
-    Parameters
-    ----------
-    directory : str | None
-        Directory to trust or untrust. Defaults to the current directory.
-    untrust : bool
-        Remove the directory instead of adding it.
-    show : bool
-        Print the trusted set and make no change.
-    state_file : pathlib.Path, optional
-        File holding the record. Defaults to
-        :func:`vcspull._internal.scopes.trust_state_file`.
-
-    Examples
-    --------
-    >>> state = tmp_path / "trusted"
-    >>> trust_command(None, show=True, state_file=state)
-    no trusted project directories
-    >>> api = tmp_path / "api"
-    >>> api.mkdir()
-    >>> trust_command(str(api), state_file=state)  # doctest: +ELLIPSIS
-    trusted ...api
-    >>> scopes.read_trusted(state) == frozenset({api})
-    True
-    >>> trust_command(str(api), untrust=True, state_file=state)  # doctest: +ELLIPSIS
-    untrusted ...api
-    >>> scopes.read_trusted(state)
-    frozenset()
-    """
-    state_file = state_file or scopes.trust_state_file()
-
-    if show:
-        trusted = sorted(scopes.read_trusted(state_file))
-        if not trusted:
-            print("no trusted project directories")
-        for entry in trusted:
-            print(PrivatePath(entry))
-        return
-
-    raw = pathlib.Path(directory).expanduser() if directory else pathlib.Path.cwd()
-    target = PrivatePath(os.path.realpath(raw))
-
-    if untrust:
-        scopes.untrust_directory(state_file, raw)
-        print(f"untrusted {target}")
-    else:
-        scopes.trust_directory(state_file, raw)
-        print(f"trusted {target}")
+    _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths)
+    if any(reason == "outside directory" for *_, reason in rows):
+        print(
+            "Skipped project configs target paths outside their directory; "
+            "pass '-f FILE' or link them in user config."
+        )
+    if any(reason == "hg command option" for *_, reason in rows):
+        print(
+            "Skipped project configs set hg.ssh or hg.remote_cmd; "
+            "pass '-f FILE' or link them in user config."
+        )

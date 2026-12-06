@@ -632,15 +632,6 @@ def _create_shared_parent() -> argparse.ArgumentParser:
         help="When to use colors (default: auto)",
     )
     parent.add_argument(
-        "--trust-project",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help=(
-            "load project configs that check repositories out beyond their "
-            "own directory (also VCSPULL_YES=1)"
-        ),
-    )
-    parent.add_argument(
         "--no-project",
         action="store_true",
         default=argparse.SUPPRESS,
@@ -772,7 +763,6 @@ def _run_import(
     prune_untracked: bool = False,
     import_source: str | None = None,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> int:
     """Run the import workflow for a single service.
 
@@ -839,8 +829,6 @@ def _run_import(
         and stale tagged entries are pruned when ``sync`` is True.
     include_project : bool
         Whether project configs count when checking for handle collisions.
-    trust_project : bool
-        Whether escaping project configs are trusted without prompting.
 
     Returns
     -------
@@ -1082,7 +1070,7 @@ def _run_import(
         known = known_entries_for_writer(
             cwd=cwd,
             include_project=include_project,
-            trust_project=trust_project,
+            report=is_human,
         )
         target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
             os.path.realpath(file)
@@ -1306,19 +1294,22 @@ def _run_import(
                 explicit=explicit_target,
             )
         ):
-            log.warning(
-                "%s Skipping %s: %s. Rename or remove that alias to import it.",
-                colors.warning("⊘"),
-                repo.name,
-                conflict,
-            )
+            if is_human:
+                log.warning(
+                    "%s Skipping %s: %s. Rename or remove that alias to import it.",
+                    colors.warning("⊘"),
+                    repo.name,
+                    conflict,
+                )
             skip_existing_count += 1
         elif action == ImportAction.ADD:
-            if project_warning := project_handle_warning(
-                known,
-                repo.name,
-                identity=repo_workspace_path / repo.name,
-                target=config_file_path,
+            if is_human and (
+                project_warning := project_handle_warning(
+                    known,
+                    repo.name,
+                    identity=repo_workspace_path / repo.name,
+                    target=config_file_path,
+                )
             ):
                 log.warning("Adding %s: %s", repo.name, project_warning)
             if not dry_run:

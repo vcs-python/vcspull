@@ -177,16 +177,10 @@ $ vcspull sync --file ~/projects/.vcspull.yaml --all
 ```
 
 Ignore ancestor project configs for one run with `--no-project`
-(`VCSPULL_NO_PROJECT=1`), or pre-authorize an escaping project config in CI
-with `--trust-project` (`VCSPULL_YES=1`; see {ref}`cli-trust` — this never
-authorizes `dirty: discard`):
+(`VCSPULL_NO_PROJECT=1`):
 
 ```console
 $ vcspull sync --no-project --all
-```
-
-```console
-$ vcspull sync --trust-project --all
 ```
 
 ## Workspace filtering

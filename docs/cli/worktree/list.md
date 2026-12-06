@@ -35,9 +35,8 @@ Each worktree is displayed with a status symbol:
 
 `vcspull worktree list` resolves {ref}`configuration scopes <config-scopes>`
 unless `--file` (`-f`) is given, and inspects local repository metadata without
-fetching from remotes. Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) or
-`--trust-project` (`VCSPULL_YES=1`) on `vcspull` or `vcspull worktree` to
-control project scope discovery.
+fetching from remotes. Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) on
+`vcspull` or `vcspull worktree` to omit ancestor project files.
 
 ## Filtering
 

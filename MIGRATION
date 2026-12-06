@@ -23,6 +23,42 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+### Structural project containment replaces `vcspull trust`
+
+Upward-walked `.vcspull.{yaml,yml,json}` project files are now governed by
+structural containment ({ref}`ADR 0002 <adr-structural-project-containment>`):
+project files whose destinations and merge identities stay inside their own
+directory (without `hg.ssh` or `hg.remote_cmd`) load automatically, while
+discovered project files outside those bounds are skipped with a one-line
+warning (or silently under `--json` / `--ndjson`). `vcspull trust`,
+`--trust-project`, `VCSPULL_YES`, `$XDG_STATE_HOME/vcspull/trusted`, and
+`vcspull.config.ensure_config_trusted` are removed;
+{func}`vcspull.config.project_config_contained` replaces `ensure_config_trusted`
+for configuration writers.
+
+Manifests that intentionally manage checkouts outside their own directory should
+be passed explicitly with `--file` or placed (or symlinked) under
+`~/.vcspull.yaml` or `~/.config/vcspull/`.
+
+Before:
+
+```console
+$ vcspull trust ~/work/meta && vcspull sync --trust-project --all
+```
+
+After:
+
+```console
+$ vcspull sync --file ~/work/meta/.vcspull.yaml --all
+```
+
+Or link the manifest into your user configuration directory so every command
+loads it automatically:
+
+```console
+$ ln -s ~/work/meta/.vcspull.yaml ~/.config/vcspull/meta.yaml && vcspull sync --all
+```
+
 ## vcspull 1.70.0 (2026-11-29)
 
 ### Exceptions renamed with an `Error` suffix
@@ -72,9 +108,9 @@ exits `1` when standard input is not a terminal.
 
 Non-interactive callers and CI jobs running inside directories that contain
 escaping project configurations can pre-authorize a project directory with
-{ref}`vcspull trust <cli-trust>`, pass `--trust-project` (or export
-`VCSPULL_YES=1`), pass `--no-project` (or export `VCSPULL_NO_PROJECT=1`) to
-skip project configurations, or pass `--file` to load a single explicit file:
+`vcspull trust`, pass `--trust-project` (or export `VCSPULL_YES=1`), pass
+`--no-project` (or export `VCSPULL_NO_PROJECT=1`) to skip project
+configurations, or pass `--file` to load a single explicit file:
 
 ```console
 $ vcspull --no-project sync --all

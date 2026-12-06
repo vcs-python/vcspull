@@ -28,16 +28,15 @@ from vcspull.config import (
     Holder,
     KnownEntry,
     ScopeLabel,
+    _check_project_write_target,
     active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
     effective_entries,
-    ensure_config_trusted,
     entry_directory,
     expand_dir,
     expand_single_entry,
-    file_scope,
     find_home_config_files,
     get_pin_reason,
     is_pinned_for_op,
@@ -45,6 +44,7 @@ from vcspull.config import (
     loader_order,
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
+    project_config_contained,
     project_handle_warning,
     render_config_items,
     resolve_clone_depth,
@@ -54,7 +54,6 @@ from vcspull.config import (
     save_config_yaml_with_items,
     scope_of_file,
     shorten_reason,
-    source_escapes,
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
@@ -567,9 +566,12 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
 
     home_configs = find_home_config_files(filetype=["yaml"])
     if not home_configs:
+        local_config = pathlib.Path.cwd() / ".vcspull.yaml"
         return ConfigFileResolution(
-            path=pathlib.Path.cwd() / ".vcspull.yaml",
-            creates_new_default=True,
+            path=local_config,
+            creates_new_default=(
+                not local_config.exists() and not local_config.is_symlink()
+            ),
             ambiguous=False,
         )
     if len(home_configs) > 1:
@@ -1035,7 +1037,6 @@ def _plan_alias_target(
     known: collections.abc.Sequence[KnownEntry],
     cwd: pathlib.Path,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> _AliasPlan:
     """Resolve which entry ``add PATH --alias X`` edits, or why it refuses.
 
@@ -1052,23 +1053,11 @@ def _plan_alias_target(
     """
     stack_scope: dict[str, ScopeLabel] = {}
     files: list[pathlib.Path] = []
-    known_real = {os.path.realpath(entry.file) for entry in known}
-    consent = trust_project or scopes.env_flag("VCSPULL_YES")
     for source_path, source_scope in active_scope_files(
         cwd=cwd, include_project=include_project
     ):
         real = os.path.realpath(source_path)
         if real in stack_scope:
-            continue
-        if (
-            source_scope == "project"
-            and real not in known_real
-            and not consent
-            and source_escapes(
-                scopes.ConfigSource("project", source_path, source_path.parent),
-                cwd=cwd,
-            )
-        ):
             continue
         stack_scope[real] = source_scope
         files.append(source_path)
@@ -1079,7 +1068,12 @@ def _plan_alias_target(
             files.append(entry.file)
     here = os.path.realpath(config_file_path)
     outside = here not in stack_scope
-    if outside:
+    if outside and (
+        explicit
+        or project_config_contained(
+            config_file_path, cwd=cwd, explicit=False, report=False
+        )
+    ):
         stack_scope[here] = scope_of_file(
             config_file_path, known, explicit=explicit, cwd=cwd
         )
@@ -1825,7 +1819,6 @@ def _preflight_alias(
     config_file_path: pathlib.Path,
     explicit: bool,
     include_project: bool,
-    trust_project: bool,
     cwd: pathlib.Path,
     report_unreadable: bool = True,
     flags: _AttachFlags | None = None,
@@ -1842,7 +1835,6 @@ def _preflight_alias(
         known = known_entries_for_writer(
             cwd=cwd,
             include_project=include_project,
-            trust_project=trust_project,
             report=report_unreadable,
             expanded=expanded,
         )
@@ -1854,7 +1846,6 @@ def _preflight_alias(
             known=known,
             cwd=cwd,
             include_project=include_project,
-            trust_project=trust_project,
         )
     if plan.refusal:
         return _Preflight(
@@ -1976,7 +1967,7 @@ class _ConfiguredForAttach(t.NamedTuple):
     expanded : dict[str, list[ConfigDict]]
         Cached expanded repository entries by real file path.
     problems : list[str]
-        Diagnostics for unreadable or untrusted scope files.
+        Diagnostics for unreadable or skipped scope files.
     """
 
     known: list[KnownEntry]
@@ -2006,13 +1997,11 @@ def _configured_for_attach(
     if resolution.ambiguous or resolution.path is None:
         return None
     include_project = not getattr(args, "no_project", False)
-    trust_project = getattr(args, "trust_project", False)
     expanded: dict[str, list[ConfigDict]] = {}
     problems: list[str] = []
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
         report=False,
         expanded=expanded,
         problems=problems,
@@ -2024,21 +2013,8 @@ def _configured_for_attach(
         known=known,
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
     )
     return _ConfiguredForAttach(known, plan, expanded, problems)
-
-
-def _trust_may_ask(
-    config_file_path: pathlib.Path,
-    *,
-    named: bool,
-    trust_project: bool,
-) -> bool:
-    """Return whether :func:`ensure_config_trusted` may have waited for input."""
-    if named or trust_project or scopes.env_flag("VCSPULL_YES"):
-        return False
-    return config_file_path.is_file() and file_scope(config_file_path) == "project"
 
 
 def handle_add_command(args: argparse.Namespace) -> None:
@@ -2091,6 +2067,9 @@ def handle_add_command(args: argparse.Namespace) -> None:
     # Discovery messages stay in add_repo, which owns the write, so resolving
     # here to read declared workspace roots does not duplicate them.
     config_file_path = resolution.path
+    explicit_arg = bool(getattr(args, "config", None))
+    if not (found and configured is not None and configured.plan.target is not None):
+        _check_project_write_target(config_file_path, cwd=cwd, explicit=explicit_arg)
 
     override_name = getattr(args, "override_name", None)
     pin_rev = getattr(args, "pin", None)
@@ -2163,6 +2142,22 @@ def handle_add_command(args: argparse.Namespace) -> None:
         # No parent directory to infer from, so offer the roots this config
         # already declares before falling back to the current directory.
         workspace_candidates = _declared_workspace_labels(config_file_path)
+        if (
+            not explicit_arg
+            and scopes.classify_scope(
+                config_file_path, cwd=cwd, home=pathlib.Path.home()
+            )
+            == "project"
+        ):
+            workspace_candidates = [
+                label
+                for label in workspace_candidates
+                if not scopes.escaping_destinations(
+                    [_resolve_workspace_path(label, None, cwd=cwd)],
+                    config_dir=config_file_path.parent,
+                    cwd=cwd,
+                )
+            ]
         if workspace_candidates:
             workspace_root_input = workspace_candidates[0]
         else:
@@ -2238,7 +2233,6 @@ def handle_add_command(args: argparse.Namespace) -> None:
             config_file_path=config_file_path,
             explicit=bool(getattr(args, "config", None)),
             include_project=not getattr(args, "no_project", False),
-            trust_project=getattr(args, "trust_project", False),
             cwd=cwd,
             flags=_AttachFlags(
                 pin=pin_rev,
@@ -2269,6 +2263,19 @@ def handle_add_command(args: argparse.Namespace) -> None:
         attach_target = preflight.located
 
     attaching = attach_target is not None
+    if not attaching:
+        prospective_checkout = (
+            _resolve_workspace_path(workspace_root_input, None, cwd=cwd) / repo_name
+            if url_mode
+            else pathlib.Path(os.path.normpath(repo_path))
+        )
+        _check_project_write_target(
+            config_file_path,
+            [prospective_checkout],
+            cwd=cwd,
+            explicit=explicit_arg,
+        )
+
     question = (
         f"Attach alias '{alias_arg}' to this repository?"
         if attaching
@@ -2457,7 +2464,6 @@ def handle_add_command(args: argparse.Namespace) -> None:
         workspace_root_path=workspace_root_input,
         dry_run=args.dry_run,
         merge_duplicates=args.merge_duplicates,
-        trust_project=getattr(args, "trust_project", False),
         rev=effective_rev,
         shallow=shallow,
         depth=depth,
@@ -2478,7 +2484,6 @@ def add_repo(
     dry_run: bool,
     *,
     merge_duplicates: bool = True,
-    trust_project: bool = False,
     rev: str | None = None,
     shallow: bool = False,
     depth: int | None = None,
@@ -2529,12 +2534,6 @@ def add_repo(
         )
         return
     config_file_path = resolution.path
-    if resolution.creates_new_default:
-        log.info(
-            "No config specified and no default found, will create at %s",
-            PrivatePath(config_file_path),
-        )
-
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
     workspace_path = _resolve_workspace_path(
@@ -2556,6 +2555,7 @@ def add_repo(
         url=url,
     )
 
+    redirected = False
     if alias is not None:
         if preflight is None:
             preflight = _preflight_alias(
@@ -2566,7 +2566,6 @@ def add_repo(
                 config_file_path=config_file_path,
                 explicit=named,
                 include_project=include_project,
-                trust_project=trust_project,
                 cwd=cwd,
                 report_unreadable=report_unreadable,
                 flags=attach_flags,
@@ -2579,43 +2578,32 @@ def add_repo(
                     PrivatePath(preflight.plan.target),
                 )
                 config_file_path = preflight.plan.target
-                config_file_path_str = str(preflight.plan.target)
+                redirected = True
         else:
-            config_file_path = preflight.plan.target or config_file_path
+            if preflight.plan.target is not None:
+                config_file_path = preflight.plan.target
+                redirected = True
         if preflight.refusal:
             log.error("%s", preflight.refusal)
             return
 
-    if not ensure_config_trusted(
+    attaching_existing = (
+        alias is not None and preflight is not None and preflight.located is not None
+    )
+    _check_project_write_target(
         config_file_path,
-        trust_project=trust_project,
-        explicit=bool(config_file_path_str),
-    ):
-        return
-
-    if alias is not None and _trust_may_ask(
-        config_file_path, named=named, trust_project=trust_project
-    ):
-        preflight = _preflight_alias(
-            name=name,
-            alias=alias,
-            workspace_path=workspace_path,
-            checkout=checkout,
-            config_file_path=config_file_path,
-            explicit=named,
-            include_project=include_project,
-            trust_project=trust_project,
-            cwd=cwd,
-            report_unreadable=False,
-            flags=attach_flags,
-            path_mode=path is not None,
+        () if attaching_existing else [checkout],
+        cwd=cwd,
+        explicit=named,
+    )
+    if resolution.creates_new_default and not redirected:
+        log.info(
+            "No config specified and no default found, will create at %s",
+            PrivatePath(config_file_path),
         )
-        if preflight.refusal:
-            log.error("%s", preflight.refusal)
-            return
-
     display_config_path = str(PrivatePath(config_file_path))
-    if alias is not None and preflight is not None and preflight.located is not None:
+
+    if attaching_existing and preflight is not None and preflight.located is not None:
         attach_file = preflight.plan.target or config_file_path
         _attach_alias(
             located=preflight.located,

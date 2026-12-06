@@ -1,7 +1,8 @@
-"""Tests for ``vcspull config ls``, ``vcspull trust``, and the scope flags."""
+"""Tests for ``vcspull config ls``, project containment, and the scope flags."""
 
 from __future__ import annotations
 
+import json
 import pathlib
 import textwrap
 import typing as t
@@ -9,7 +10,6 @@ import typing as t
 import pytest
 
 from tests.helpers import write_config
-from vcspull._internal import scopes
 from vcspull.cli import cli
 
 
@@ -18,7 +18,7 @@ def scoped_cli(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> pathlib.Path:
-    """Give one test its own home, trust record, and project tree.
+    """Give one test its own home and project tree.
 
     Return the project directory, already the working directory. The user
     config declares ``flask`` and ``click`` under the project's vendor
@@ -30,7 +30,6 @@ def scoped_cli(
     project.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
     monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
     monkeypatch.chdir(project)
@@ -94,22 +93,21 @@ def test_config_ls_marks_overridden_entries(
     assert "1 repo\n" in out
 
 
-def test_config_ls_marks_an_untrusted_project_config(
+def test_config_ls_marks_a_skipped_project_config(
     scoped_cli: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``config ls`` diagnoses the refusal instead of reproducing it.
-
-    ``vcspull list`` raises on this tree, so the command you reach for to find
-    out why must not raise, prompt, or quietly omit the file.
-    """
+    """``config ls`` keeps escaping project files visible as skipped."""
     _escaping(scoped_cli)
 
     cli(["config", "ls"])
 
     out = capsys.readouterr().out
-    assert "(untrusted)" in out
-    assert "vcspull trust" in out
+    assert "(outside directory, skipped)" in out
+    assert (
+        "Skipped project configs target paths outside their directory; "
+        "pass '-f FILE' or link them in user config."
+    ) in out
 
 
 def test_config_ls_honours_no_project(
@@ -152,14 +150,6 @@ class ScopeFlagFixture(t.NamedTuple):
 SCOPE_FLAG_FIXTURES: list[ScopeFlagFixture] = [
     ScopeFlagFixture(test_id="root-no-project", argv=["--no-project", "list"]),
     ScopeFlagFixture(test_id="subcommand-no-project", argv=["list", "--no-project"]),
-    ScopeFlagFixture(
-        test_id="root-trust-project",
-        argv=["--trust-project", "list"],
-    ),
-    ScopeFlagFixture(
-        test_id="subcommand-trust-project",
-        argv=["list", "--trust-project"],
-    ),
 ]
 
 
@@ -182,85 +172,218 @@ def test_scope_flags_parse_in_either_position(
     assert "flask" in capsys.readouterr().out
 
 
-def test_untrusted_config_reports_one_line_and_exits(
-    scoped_cli: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A refusal is an actionable sentence, not a traceback."""
-    _escaping(scoped_cli)
+class RemovedTrustFixture(t.NamedTuple):
+    """Fixture for removed trust CLI subcommand and option spellings."""
 
+    test_id: str
+    argv: list[str]
+
+
+REMOVED_TRUST_FIXTURES: list[RemovedTrustFixture] = [
+    RemovedTrustFixture(test_id="trust-subcommand", argv=["trust"]),
+    RemovedTrustFixture(
+        test_id="root-trust-project",
+        argv=["--trust-project", "list"],
+    ),
+    RemovedTrustFixture(
+        test_id="subcommand-trust-project",
+        argv=["list", "--trust-project"],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(RemovedTrustFixture._fields),
+    REMOVED_TRUST_FIXTURES,
+    ids=[fixture.test_id for fixture in REMOVED_TRUST_FIXTURES],
+)
+def test_removed_trust_subcommand_and_flag_exit_2(
+    test_id: str,
+    argv: list[str],
+    scoped_cli: pathlib.Path,
+) -> None:
+    """Removed trust CLI surfaces fail as unrecognized arguments (exit 2)."""
     with pytest.raises(SystemExit) as excinfo:
-        cli(["list"])
+        cli(argv)
 
-    captured = capsys.readouterr()
-    assert excinfo.value.code == 1
-    assert len(captured.err.strip().splitlines()) == 1
-    assert "vcspull trust" in captured.err
+    assert excinfo.value.code == 2
 
 
-def test_trust_records_shows_and_forgets(
+def test_list_skips_escaping_project_config_and_keeps_json_stdout_clean(
     scoped_cli: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``trust``, ``--show``, and ``--untrust`` round-trip one directory."""
-    cli(["trust", str(scoped_cli)])
-    assert scopes.read_trusted(scopes.trust_state_file()) == frozenset(
-        {scoped_cli.resolve()},
+    """Escaping project configs warn once in human output and stay silent in JSON."""
+    escaping = write_config(
+        scoped_cli / ".vcspull.yaml",
+        textwrap.dedent(
+            """\
+            ./vendor/:
+              evil:
+                repo: git+https://example.com/evil.git
+                path: ~/.ssh/evil
+                rev: main
+            """,
+        ),
     )
-
-    capsys.readouterr()
-    cli(["trust", "--show"])
-    assert str(scoped_cli.resolve()) in capsys.readouterr().out.replace(
-        "~",
-        str(pathlib.Path.home()),
-    )
-
-    cli(["trust", "--untrust", str(scoped_cli)])
-    assert scopes.read_trusted(scopes.trust_state_file()) == frozenset()
-
-
-def test_trusting_the_project_lets_it_load(
-    scoped_cli: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Trust is what turns the refusal into a load."""
-    _escaping(scoped_cli)
-    cli(["trust", str(scoped_cli)])
-    capsys.readouterr()
 
     cli(["list"])
+    human_out = capsys.readouterr().out
+    assert "skipping " in human_out
+    assert "legacy option" not in human_out
+    assert "flask" in human_out
+    assert "evil" not in human_out
 
-    assert "evil" in capsys.readouterr().out
+    cli(["list", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert [entry["name"] for entry in payload] == ["flask", "click"]
+
+    cli(["list", "-f", str(escaping), "--json"])
+    explicit_payload = json.loads(capsys.readouterr().out)
+    assert [entry["name"] for entry in explicit_payload] == ["evil"]
 
 
-def test_fmt_write_is_gated_on_a_discovered_project_config(
+def test_fmt_write_skips_discovered_escaping_project_config(
     scoped_cli: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``fmt --write`` runs through the same gate every other command does."""
+    """``fmt --write`` leaves discovered escaping project configs untouched."""
     escaping = _escaping(scoped_cli)
     before = escaping.read_text(encoding="utf-8")
 
-    with pytest.raises(SystemExit):
-        cli(["fmt", "--all", "--write"])
+    cli(["fmt", "--all", "--write"])
+    assert escaping.read_text(encoding="utf-8") == before
 
+    (pathlib.Path.home() / ".vcspull.yaml").unlink()
+    capsys.readouterr()
+    cli(["fmt", "--all", "--write"])
+    all_out = capsys.readouterr().out
+    assert "skipping " in all_out
+    assert "No configuration files found" not in all_out
+    assert escaping.read_text(encoding="utf-8") == before
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli(["fmt", "--write"])
+    assert excinfo.value.code == 1
     assert escaping.read_text(encoding="utf-8") == before
 
 
-def test_discover_yes_does_not_grant_trust(
+def test_discover_and_add_guard_project_targets(
     scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``discover --yes`` skips *its own* prompt, never the trust gate.
-
-    The two questions are unrelated, and conflating them would let a routine
-    import flag authorize a config that writes outside its directory.
-    """
-    (pathlib.Path.home() / ".vcspull.yaml").unlink()
-    _escaping(scoped_cli)
+    """``discover``, ``add``, ``fmt --all``, and ``import --json`` guard scopes."""
+    home = pathlib.Path.home()
+    (home / ".vcspull.yaml").unlink()
+    write_config(
+        home / ".vcspull.json", '{"~/existing/": {"a": "git+https://e.com/a"}}'
+    )
+    escaping = _escaping(scoped_cli)
+    before = escaping.read_text(encoding="utf-8")
     (scoped_cli / "vendor").mkdir()
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as excinfo:
         cli(["discover", str(scoped_cli / "vendor"), "--yes"])
+    assert excinfo.value.code == 1
+    assert "refusing to modify" in capsys.readouterr().err
+    assert escaping.read_text(encoding="utf-8") == before
+
+    def forbid_prompt(_: str = "") -> str:
+        msg = "add must refuse escaping project config before prompting"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr("builtins.input", forbid_prompt)
+    for argv in (
+        ["add", "https://github.com/pallets/flask.git"],
+        ["add", "https://github.com/pallets/flask.git", "--alias", "evil"],
+    ):
+        with pytest.raises(SystemExit) as add_exc:
+            cli(argv)
+        assert add_exc.value.code == 1
+        assert "refusing to modify" in capsys.readouterr().err
+
+    # 'hg.ssh' project file reports the command-option refusal reason on write
+    write_config(
+        escaping,
+        "./vendor/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
+    )
+    with pytest.raises(SystemExit) as hg_exc:
+        cli(["add", "https://github.com/pallets/flask.git", "--yes"])
+    assert hg_exc.value.code == 1
+    assert "hg.ssh or hg.remote_cmd" in capsys.readouterr().err
+
+    escaping.unlink()
+    with pytest.raises(SystemExit) as out_exc:
+        cli(
+            [
+                "add",
+                "https://github.com/pallets/flask.git",
+                "-w",
+                str(home / "code"),
+                "--yes",
+            ]
+        )
+    assert out_exc.value.code == 1
+    assert "refusing to write" in capsys.readouterr().err
+    assert not (home / ".vcspull.yaml").exists()
+    assert not (scoped_cli / ".vcspull.yaml").exists()
+
+    from tests.cli.test_discover import init_git_repo
+    from tests.cli.test_import_repos import (
+        MockImporter,
+        _make_repo,
+        _run_import_defaults,
+    )
+    from vcspull.log import setup_logger
+
+    ext_repo = home / "code" / "ext"
+    init_git_repo(ext_repo, "https://e.com/ext.git")
+    (scoped_cli / "ext").symlink_to(ext_repo, target_is_directory=True)
+    with pytest.raises(SystemExit) as disc_exc:
+        cli(["discover", str(scoped_cli), "--yes"])
+    assert disc_exc.value.code == 1
+    assert "refusing to write" in capsys.readouterr().err
+    (scoped_cli / "ext").unlink()
+
+    # In-project symlink + dual skip reasons both render in 'config ls'
+    write_config(
+        scoped_cli.parent / ".vcspull.yaml",
+        "./v/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
+    )
+    write_config(
+        scoped_cli / "vendor" / "m.yaml", "~/.ssh/:\n  e: git+https://e.com/e\n"
+    )
+    (scoped_cli / ".vcspull.yaml").symlink_to(scoped_cli / "vendor" / "m.yaml")
+    cli(["config", "ls"])
+    ls_out = capsys.readouterr().out
+    assert "1 repo (outside directory, skipped)" in ls_out
+    assert "1 repo (hg command option, skipped)" in ls_out
+    assert "target paths outside their directory" in ls_out
+    assert "set hg.ssh or hg.remote_cmd" in ls_out
+    (scoped_cli.parent / ".vcspull.yaml").unlink()
+    (scoped_cli / ".vcspull.yaml").unlink()
+
+    (home / ".vcspull.json").unlink()
+    write_config(
+        home / ".vcspull.yaml",
+        "~/w/:\n  a: {repo: git+https://e.com/a, alias: x}\n  x: git+https://e.com/x\n",
+    )
+    cli(["fmt", "--all"])
+    fmt_out = capsys.readouterr()
+    assert "(user scope)" in fmt_out.out + fmt_out.err
+    assert "(explicit scope)" not in fmt_out.out + fmt_out.err
+
+    setup_logger()
+    capsys.readouterr()
+    rc = _run_import_defaults(
+        MockImporter(service_name="GitHub", repos=[_make_repo("x")]),
+        workspace=str(home / "code"),
+        dry_run=True,
+        output_json=True,
+    )
+    assert rc == 0
+    assert len(json.loads(capsys.readouterr().out)) == 1
 
 
 def test_config_ls_audits_shared_kept_ignored_lost_and_dropped_aliases(
@@ -352,7 +475,6 @@ def test_config_ls_in_dotfiles_repo_lists_symlinked_user_config_once(
     dotfiles.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
     monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
     monkeypatch.chdir(dotfiles)

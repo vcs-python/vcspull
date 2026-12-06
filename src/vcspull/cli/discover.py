@@ -17,11 +17,11 @@ from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
+    _check_project_write_target,
     active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
-    ensure_config_trusted,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -312,7 +312,6 @@ def discover_repos(
     yes: bool,
     dry_run: bool,
     *,
-    trust_project: bool = False,
     merge_duplicates: bool = True,
     include_worktrees: bool = False,
     rev: str | None = None,
@@ -353,6 +352,13 @@ def discover_repos(
         return
 
     scan_dir = expand_dir(pathlib.Path(scan_dir_str))
+    cwd = pathlib.Path.cwd()
+    home = pathlib.Path.home()
+    target_workspace = (
+        _resolve_workspace_path(workspace_root_override, None, cwd=cwd)
+        if workspace_root_override
+        else scan_dir
+    )
 
     config_file_path: pathlib.Path
     if config_file_path_str:
@@ -362,7 +368,7 @@ def discover_repos(
     else:
         home_configs = find_home_config_files(filetype=["yaml"])
         if not home_configs:
-            config_file_path = pathlib.Path.cwd() / ".vcspull.yaml"
+            config_file_path = cwd / ".vcspull.yaml"
             log.info(
                 "%si%s No config specified and no default "
                 "home config, will use/create %s%s%s",
@@ -381,19 +387,16 @@ def discover_repos(
             config_file_path = home_configs[0]
 
     display_config_path = str(PrivatePath(config_file_path))
-
-    cwd = pathlib.Path.cwd()
-    home = pathlib.Path.home()
-    config_scope = classify_scope(config_file_path, cwd=cwd, home=home)
-    allow_relative_workspace = config_scope == "project"
-
-    if not ensure_config_trusted(
+    allow_relative_workspace = (
+        classify_scope(config_file_path, cwd=cwd, home=home) == "project"
+    )
+    explicit_target = bool(config_file_path_str)
+    _check_project_write_target(
         config_file_path,
+        [target_workspace],
         cwd=cwd,
-        trust_project=trust_project,
-        explicit=bool(config_file_path_str),
-    ):
-        return
+        explicit=explicit_target,
+    )
 
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
@@ -617,15 +620,20 @@ def discover_repos(
         )
         return
 
+    _check_project_write_target(
+        config_file_path,
+        [r.workspace_path / r.name for r in found_repos],
+        cwd=cwd,
+        explicit=explicit_target,
+    )
+
     repos_to_add: list[_FoundRepo] = []
     existing_repos: list[_FoundRepo] = []
 
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
     )
-    explicit_target = bool(config_file_path_str)
     target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
         os.path.realpath(file)
         for file, _ in active_scope_files(cwd=cwd, include_project=include_project)

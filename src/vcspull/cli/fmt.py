@@ -18,9 +18,9 @@ from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.config_style import apply_config_style
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    ScopeLabel,
     canonicalize_workspace_path,
     duplicate_alias_drops,
-    ensure_config_trusted,
     file_handle_notices,
     file_scope,
     find_home_config_files,
@@ -29,6 +29,7 @@ from vcspull.config import (
     migrate_repo_entry,
     normalize_config_file_path,
     normalize_workspace_roots,
+    project_config_contained,
     save_config,
 )
 from vcspull.types import ConfigStyle
@@ -394,8 +395,8 @@ def format_single_config(
     *,
     merge_roots: bool,
     style: ConfigStyle | None = None,
-    trust_project: bool = False,
     explicit: bool = True,
+    scope: ScopeLabel | None = None,
 ) -> bool:
     """Format a single vcspull configuration file.
 
@@ -407,10 +408,10 @@ def format_single_config(
         Whether to write changes back to file
     merge_roots : bool
         Merge duplicate workspace roots when True (default behavior)
-    trust_project : bool
-        Trust an escaping project config without prompting.
     explicit : bool
         The caller named this file with ``--file``.
+    scope : ScopeLabel, optional
+        Pre-resolved scope label from ``--all`` discovery.
 
     Returns
     -------
@@ -432,9 +433,8 @@ def format_single_config(
         )
         return False
 
-    if not ensure_config_trusted(
+    if scope is None and not project_config_contained(
         config_file_path,
-        trust_project=trust_project,
         explicit=explicit,
     ):
         return False
@@ -536,7 +536,7 @@ def format_single_config(
     shared = file_handle_notices(
         normalized_config,
         config_file_path,
-        scope=file_scope(config_file_path, explicit=explicit),
+        scope=scope or file_scope(config_file_path, explicit=explicit),
         cwd=cwd,
     )
 
@@ -712,7 +712,6 @@ def format_config_file(
     merge_roots: bool = True,
     style: ConfigStyle | None = None,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> int:
     """Format vcspull configuration file(s).
 
@@ -730,8 +729,6 @@ def format_config_file(
         Optional target output style for repository entries
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory.
-    trust_project : bool
-        Trust escaping project configs without prompting.
 
     Returns
     -------
@@ -741,15 +738,11 @@ def format_config_file(
     """
     if format_all:
         cwd = pathlib.Path.cwd()
-        config_files = [
-            source.path
-            for source in scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
-            )
-        ]
-
-        if not config_files:
+        sources = scopes.resolve_sources(
+            cwd=cwd,
+            include_project=include_project,
+        )
+        if not sources:
             log.error(
                 "%s✗%s No configuration files found.",
                 Fore.RED,
@@ -757,18 +750,27 @@ def format_config_file(
             )
             return 1
 
+        active_sources = [
+            source
+            for source in sources
+            if source.scope != "project"
+            or project_config_contained(source.path, cwd=cwd, explicit=False)
+        ]
+        if not active_sources:
+            return 0
+
         log.info(
             "%si%s Found %s%d%s configuration %s to format:",
             Fore.CYAN,
             Style.RESET_ALL,
             Fore.YELLOW,
-            len(config_files),
+            len(active_sources),
             Style.RESET_ALL,
-            "file" if len(config_files) == 1 else "files",
+            "file" if len(active_sources) == 1 else "files",
         )
 
-        for config_file in config_files:
-            display_config_file = str(PrivatePath(config_file))
+        for source in active_sources:
+            display_config_file = str(PrivatePath(source.path))
             log.info(
                 "  %s•%s %s%s%s",
                 Fore.BLUE,
@@ -781,24 +783,24 @@ def format_config_file(
         log.info("")  # Empty line for readability
 
         success_count = 0
-        for config_file in config_files:
+        for source in active_sources:
             if format_single_config(
-                config_file,
+                source.path,
                 write,
                 merge_roots=merge_roots,
                 style=style,
-                trust_project=trust_project,
                 explicit=False,
+                scope=t.cast("ScopeLabel", source.scope),
             ):
                 success_count += 1
 
         # Summary
-        if success_count == len(config_files):
+        if success_count == len(active_sources):
             log.info(
                 "\n%s✓%s All %d configuration files processed successfully.",
                 Fore.GREEN,
                 Style.RESET_ALL,
-                len(config_files),
+                len(active_sources),
             )
         else:
             log.info(
@@ -806,9 +808,9 @@ def format_config_file(
                 Fore.CYAN,
                 Style.RESET_ALL,
                 success_count,
-                len(config_files),
+                len(active_sources),
             )
-        return int(success_count != len(config_files))
+        return int(success_count != len(active_sources))
     else:
         # Format single config file
         if config_file_path_str:
@@ -845,7 +847,6 @@ def format_config_file(
                 write,
                 merge_roots=merge_roots,
                 style=style,
-                trust_project=trust_project,
                 explicit=bool(config_file_path_str),
             )
         )

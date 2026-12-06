@@ -139,7 +139,7 @@ it when consolidating checkouts or standardizing workspace labels:
 $ vcspull discover ~ --recursive --workspace ~/code/ --yes
 ```
 
-## Choosing configuration files and project trust
+## Choosing configuration files
 
 Specify a target configuration file with `--file` (`-f`):
 
@@ -150,15 +150,11 @@ $ vcspull discover ~/company \
 ```
 
 Without `--file`, `discover` writes to `~/.vcspull.yaml` when present, or falls
-back to `./.vcspull.yaml` (creating the file if it does not exist). When writing
-to an existing project-scoped `.vcspull.yaml` whose entries escape its own
-directory, vcspull runs the {ref}`project trust check <config-scopes>` first;
-pass `--trust-project` (or export `VCSPULL_YES=1`) to authorize it without
-prompting in automation:
-
-```console
-$ vcspull discover . --yes --trust-project
-```
+back to `./.vcspull.yaml` (creating the file if it does not exist). Project
+containment ({ref}`config-scopes`) applies to `./.vcspull.yaml`: scanning or
+writing destinations outside the current directory, or modifying an existing
+escaping `.vcspull.yaml`, requires `--file` (`-f`) such as
+`--file ~/.vcspull.yaml`.
 
 ## Repository detection
 
