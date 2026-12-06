@@ -178,15 +178,10 @@ $ vcspull list --file ~/projects/.vcspull.yaml
 ```
 
 Skip ancestor `.vcspull.*` project configs with `--no-project` (or export
-`VCSPULL_NO_PROJECT=1`), and authorize escaping project configs without
-prompting with `--trust-project` (or export `VCSPULL_YES=1`):
+`VCSPULL_NO_PROJECT=1`):
 
 ```console
 $ vcspull list --no-project
-```
-
-```console
-$ vcspull list --trust-project
 ```
 
 ## Workspace filtering

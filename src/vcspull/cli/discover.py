@@ -15,13 +15,12 @@ from colorama import Fore, Style
 
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
-from vcspull._internal.scopes import classify_scope
+from vcspull._internal.scopes import classify_scope, escaping_destinations
 from vcspull.config import (
     active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
-    ensure_config_trusted,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -31,6 +30,7 @@ from vcspull.config import (
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
     normalize_workspace_roots,
+    project_config_contained,
     project_handle_warning,
     resolve_clone_depth,
     save_config,
@@ -312,7 +312,6 @@ def discover_repos(
     yes: bool,
     dry_run: bool,
     *,
-    trust_project: bool = False,
     merge_duplicates: bool = True,
     include_worktrees: bool = False,
     rev: str | None = None,
@@ -353,6 +352,13 @@ def discover_repos(
         return
 
     scan_dir = expand_dir(pathlib.Path(scan_dir_str))
+    cwd = pathlib.Path.cwd()
+    home = pathlib.Path.home()
+    target_workspace = (
+        _resolve_workspace_path(workspace_root_override, None, cwd=cwd)
+        if workspace_root_override
+        else scan_dir
+    )
 
     config_file_path: pathlib.Path
     if config_file_path_str:
@@ -362,7 +368,18 @@ def discover_repos(
     else:
         home_configs = find_home_config_files(filetype=["yaml"])
         if not home_configs:
-            config_file_path = pathlib.Path.cwd() / ".vcspull.yaml"
+            local_config = cwd / ".vcspull.yaml"
+            if (
+                not local_config.exists()
+                and not local_config.is_symlink()
+                and classify_scope(local_config, cwd=cwd, home=home) == "project"
+                and escaping_destinations(
+                    [target_workspace], config_dir=local_config.parent, cwd=cwd
+                )
+            ):
+                config_file_path = home / ".vcspull.yaml"
+            else:
+                config_file_path = local_config
             log.info(
                 "%si%s No config specified and no default "
                 "home config, will use/create %s%s%s",
@@ -381,19 +398,37 @@ def discover_repos(
             config_file_path = home_configs[0]
 
     display_config_path = str(PrivatePath(config_file_path))
-
-    cwd = pathlib.Path.cwd()
-    home = pathlib.Path.home()
     config_scope = classify_scope(config_file_path, cwd=cwd, home=home)
     allow_relative_workspace = config_scope == "project"
 
-    if not ensure_config_trusted(
+    if not project_config_contained(
         config_file_path,
         cwd=cwd,
-        trust_project=trust_project,
         explicit=bool(config_file_path_str),
+        report=False,
     ):
-        return
+        root = PrivatePath(os.path.realpath(config_file_path.parent))
+        msg = (
+            f"refusing to modify {display_config_path}: project configs cannot "
+            f"target paths outside {root} (pass -f {display_config_path})"
+        )
+        raise VCSPullError(msg)
+
+    if (
+        not config_file_path_str
+        and config_scope == "project"
+        and escaping_destinations(
+            [target_workspace], config_dir=config_file_path.parent, cwd=cwd
+        )
+    ):
+        root = PrivatePath(os.path.realpath(config_file_path.parent))
+        msg = (
+            f"refusing to write {PrivatePath(target_workspace)} into "
+            f"{display_config_path}: project configs cannot target paths "
+            f"outside {root} (pass --file ~/.vcspull.yaml or -f "
+            f"{display_config_path})"
+        )
+        raise VCSPullError(msg)
 
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
@@ -623,7 +658,6 @@ def discover_repos(
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
-        trust_project=trust_project,
     )
     explicit_target = bool(config_file_path_str)
     target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {

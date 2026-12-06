@@ -1,8 +1,8 @@
-# Config and trust command internals
+# Config command internals
 
-{mod}`vcspull.cli.config` implements {ref}`vcspull config <cli-config>` and
-{ref}`vcspull trust <cli-trust>` — reporting active configuration scopes and
-managing the trusted project directory state file.
+{mod}`vcspull.cli.config` implements {ref}`vcspull config <cli-config>` —
+reporting active configuration scopes, overridden entries, skipped project
+files, and handle diagnostics.
 
 ```{eval-rst}
 .. automodule:: vcspull.cli.config

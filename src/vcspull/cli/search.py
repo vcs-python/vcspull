@@ -660,7 +660,6 @@ def search_repos(
     match_any: bool,
     emit_output: bool = True,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> list[dict[str, t.Any]]:
     """Search configured repositories.
 
@@ -696,8 +695,6 @@ def search_repos(
         Whether to emit human/JSON output
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
-    trust_project : bool
-        Trust project configs that check repositories out beyond their directory
 
     Returns
     -------
@@ -735,7 +732,7 @@ def search_repos(
     configs = load_scoped_configs(
         config_path,
         include_project=include_project,
-        trust_project=trust_project,
+        report=emit_output and not (output_json or output_ndjson),
         notices_out=notices,
     )
 
@@ -766,7 +763,8 @@ def search_repos(
     if not emit_output:
         return results
 
-    warn_handle_notices(notices, patterns)
+    if not (output_json or output_ndjson):
+        warn_handle_notices(notices, patterns)
 
     output_mode = get_output_mode(output_json, output_ndjson)
     formatter = OutputFormatter(output_mode)

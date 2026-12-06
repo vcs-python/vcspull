@@ -57,8 +57,8 @@ class VcspullOutputLexer(RegexLexer):
     (Token.Comment, '•')
     >>> tokens[2]
     (Token.Name.Function, 'flask')
-    >>> [tok for tok in lexer.get_tokens("vcspull trust") if tok[1].strip()]
-    [(Token.Name.Builtin, 'vcspull'), (Token.Name.Builtin, 'trust')]
+    >>> [tok for tok in lexer.get_tokens("vcspull config") if tok[1].strip()]
+    [(Token.Name.Builtin, 'vcspull'), (Token.Name.Builtin, 'config')]
     """
 
     name = "vcspull Output"
@@ -139,7 +139,7 @@ class VcspullOutputLexer(RegexLexer):
             (
                 (
                     r"\b(sync|list|add|status|search|discover|fmt|"
-                    r"migrate|import|worktree|config|trust)\b(?=\s|$)"
+                    r"migrate|import|worktree|config)\b(?=\s|$)"
                 ),
                 Name.Builtin,
             ),

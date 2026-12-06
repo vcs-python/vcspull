@@ -5,7 +5,7 @@
 vcspull rarely reads just one file. `vcspull config ls` answers the question
 that follows from that: standing here, which files are in effect, and which
 one wins? Reach for it when `vcspull sync` picks up a repository you did not
-expect, or refuses one you did.
+expect, or skips a project file you did.
 
 ## Command
 
@@ -32,27 +32,20 @@ Rows run weakest to strongest, the same order
 declares; "overridden" is how many of those a nearer file replaced. The final
 line is the total you will actually sync.
 
-## Diagnosing a refusal
+## Diagnosing a skipped project file
 
-A project config that would check a repository out beyond its own directory
-needs {ref}`trust <cli-trust>` before it loads. `config ls` shows it rather
-than dropping it, and never prompts — this is the command you run *because*
-something else refused:
+A discovered project config whose destinations resolve outside its own directory
+is skipped during {ref}`scope resolution <config-scopes>`. `config ls` keeps it
+visible in place rather than omitting it, so you can see why its entries are not
+in effect:
 
 ```vcspull-output
 user     ~/.vcspull.yaml                     2 repos
 project  ~/work/proj/.vcspull.yaml           1 repo
-project  ~/work/proj/escaping/.vcspull.yaml  1 repo (untrusted)
+project  ~/work/proj/escaping/.vcspull.yaml  1 repo (outside directory, skipped)
 
 3 repositories in effect.
-Untrusted configs are not loaded. Allow one with 'vcspull trust DIR'.
-```
-
-Pass `--trust-project` (or export `VCSPULL_YES=1`) to preview effective counts
-as if untrusted project configs were authorized:
-
-```console
-$ vcspull config ls --trust-project
+Skipped project configs target paths outside their directory; pass '-f FILE' or link them in user config.
 ```
 
 ## Ignoring the project scope

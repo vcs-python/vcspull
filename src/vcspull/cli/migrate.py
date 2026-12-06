@@ -18,10 +18,10 @@ from vcspull._internal.config_reader import (
 )
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
-    ensure_config_trusted,
     find_home_config_files,
     migrate_repo_entry,
     normalize_config_file_path,
+    project_config_contained,
     save_config,
     save_config_yaml_with_items,
 )
@@ -122,7 +122,6 @@ def migrate_single_config(
     config_file_path: pathlib.Path,
     write: bool,
     *,
-    trust_project: bool = False,
     explicit: bool = True,
 ) -> bool:
     """Migrate a single vcspull configuration file.
@@ -133,8 +132,6 @@ def migrate_single_config(
         Path to config file.
     write : bool
         Whether to write changes back to file.
-    trust_project : bool
-        Trust an escaping project config without prompting.
     explicit : bool
         The caller named this file with ``--file``.
 
@@ -156,9 +153,8 @@ def migrate_single_config(
         )
         return False
 
-    if not ensure_config_trusted(
+    if not project_config_contained(
         config_file_path,
-        trust_project=trust_project,
         explicit=explicit,
     ):
         return False
@@ -308,7 +304,6 @@ def migrate_config_file(
     migrate_all: bool = False,
     *,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> int:
     """Migrate configuration files and return zero when every file succeeds.
 
@@ -322,8 +317,6 @@ def migrate_config_file(
         If True, migrate all discovered config files.
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory.
-    trust_project : bool
-        Trust escaping project configs without prompting.
 
     Returns
     -------
@@ -332,21 +325,25 @@ def migrate_config_file(
     """
     if migrate_all:
         cwd = pathlib.Path.cwd()
-        config_files = [
-            source.path
-            for source in scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
-            )
-        ]
-
-        if not config_files:
+        sources = scopes.resolve_sources(
+            cwd=cwd,
+            include_project=include_project,
+        )
+        if not sources:
             log.error(
                 "%s✗%s No configuration files found.",
                 Fore.RED,
                 Style.RESET_ALL,
             )
             return 1
+
+        config_files = [
+            source.path
+            for source in sources
+            if project_config_contained(source.path, cwd=cwd, explicit=False)
+        ]
+        if not config_files:
+            return 0
 
         log.info(
             "%si%s Found %s%d%s configuration %s to check:",
@@ -373,8 +370,7 @@ def migrate_config_file(
             if migrate_single_config(
                 config_file,
                 write,
-                trust_project=trust_project,
-                explicit=False,
+                explicit=True,
             ):
                 success_count += 1
 
@@ -424,7 +420,6 @@ def migrate_config_file(
         not migrate_single_config(
             config_file_path,
             write,
-            trust_project=trust_project,
             explicit=bool(config_file_path_str),
         )
     )

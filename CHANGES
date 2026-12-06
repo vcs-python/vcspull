@@ -38,6 +38,37 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Breaking changes
+
+#### Structural project containment replaces `vcspull trust` (#619)
+
+{ref}`Configuration scope resolution <config-scopes>` now enforces structural
+project containment ({ref}`ADR 0002 <adr-structural-project-containment>`)
+instead of interactive or stateful directory trust. Upward-walked
+`.vcspull.{yaml,yml,json}` project files whose repository and worktree
+destinations stay at or beneath their own directory load automatically;
+discovered project files with destinations outside their own directory are
+skipped with a one-line warning naming `-f FILE` and user configuration (or
+silently when `--json` / `--ndjson` writes to `stdout`), and appear in
+{ref}`cli-config` (`vcspull config ls`) as `(outside directory, skipped)`.
+
+`vcspull trust`, `--trust-project`, `VCSPULL_YES`,
+`$XDG_STATE_HOME/vcspull/trusted`, and `vcspull.config.ensure_config_trusted`
+are removed, and {func}`~vcspull.config.project_config_contained` replaces
+`ensure_config_trusted` for configuration writers. Pass cross-directory
+manifests explicitly with `--file` or link them into `~/.config/vcspull/` (see
+{ref}`migration`):
+
+```console
+$ vcspull trust ~/work/meta && vcspull sync --trust-project --all
+```
+
+becomes:
+
+```console
+$ vcspull sync --file ~/work/meta/.vcspull.yaml --all
+```
+
 ### Fixes
 
 #### Symlinked user configuration deduplication (#600)
@@ -155,8 +186,8 @@ remaining entries (#598).
 
 vcspull v1.70.0 resolves configuration across system, user, and ancestor
 project scopes ({ref}`config-scopes`) with consent-gated project checkouts,
-adding {ref}`cli-config` (`vcspull config ls`) and {ref}`cli-trust` (`vcspull
-trust`). {ref}`cli-sync` updates matched repositories concurrently by default
+adding {ref}`cli-config` (`vcspull config ls`) and `vcspull trust`.
+{ref}`cli-sync` updates matched repositories concurrently by default
 with `--jobs` (`-j`) and a multi-row terminal progress footer, while
 {ref}`cli-fmt` adds `--style {concise,standard,verbose}` to convert entries
 across URL strings, standard mappings, and verbose remote definitions. Public
@@ -239,16 +270,16 @@ Project configurations whose checkout destinations stay inside their own
 directory load without prompting. Escaping project configurations require
 consent, persisted per project directory in `$XDG_STATE_HOME/vcspull/trusted`
 (`~/.local/state/vcspull/trusted` by default). {ref}`cli-config` (`vcspull
-config ls`) inspects active files and overrides, {ref}`cli-trust` (`vcspull
-trust`) manages trusted project directories, `--no-project`
-(`VCSPULL_NO_PROJECT=1`) skips ancestor project files, and `--trust-project`
-(`VCSPULL_YES=1`) authorizes escaping project files without prompting.
+config ls`) inspects active files and overrides, `vcspull trust` manages trusted
+project directories, `--no-project` (`VCSPULL_NO_PROJECT=1`) skips ancestor
+project files, and `--trust-project` (`VCSPULL_YES=1`) authorizes escaping
+project files without prompting.
 
 In Python, {mod}`vcspull.config` exposes
 {func}`~vcspull.config.load_scoped_configs`,
 {func}`~vcspull.config.repo_destinations`,
-{func}`~vcspull.config.source_escapes`, and
-{func}`~vcspull.config.ensure_config_trusted`. CLI commands report actionable
+{func}`~vcspull.config.source_escapes`, and `vcspull.config.ensure_config_trusted`.
+CLI commands report actionable
 {exc}`~vcspull.exc.VCSPullError` failures on stderr as `vcspull: <message>`
 instead of a traceback unless `--log-level debug` is set.
 

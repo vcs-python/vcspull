@@ -2843,7 +2843,6 @@ def test_handle_gitlab_normalizes_trailing_slash_and_case_mismatched_subgroup_pa
         prune=False,
         prune_untracked=False,
         no_project=False,
-        trust_project=False,
     )
 
     assert handle_gitlab(args) == 0

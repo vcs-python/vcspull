@@ -1425,7 +1425,6 @@ def sync(
     jobs: int | None = None,
     yes: bool = False,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> None:
     """Entry point for ``vcspull sync``."""
     # Prevent git from blocking on credential prompts during batch sync
@@ -1483,7 +1482,6 @@ def sync(
             jobs=resolved_jobs,
             yes=yes,
             include_project=include_project,
-            trust_project=trust_project,
         )
     except KeyboardInterrupt as err:
         # Catch Ctrl-C from ANY phase of the sync -- the repo loop (where
@@ -1541,7 +1539,6 @@ def _sync_impl(
     jobs: int = 1,
     yes: bool = False,
     include_project: bool = True,
-    trust_project: bool = False,
 ) -> None:
     """Run the core body of :func:`sync`.
 
@@ -1585,8 +1582,8 @@ def _sync_impl(
     configs = load_scoped_configs(
         config,
         include_project=include_project,
-        trust_project=trust_project,
         warn_legacy_options=True,
+        report=not (output_json or output_ndjson),
         terms=name_terms,
     )
     found_repos: list[ConfigDict] = []

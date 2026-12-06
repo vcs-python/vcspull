@@ -85,9 +85,9 @@ files:
 $ vcspull migrate --all --write
 ```
 
-Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) to skip ancestor project files, or
-`--trust-project` (`VCSPULL_YES=1`) to authorize discovered project files whose
-destinations escape their directory without prompting:
+Pass `--no-project` (`VCSPULL_NO_PROJECT=1`) to skip ancestor project files
+(project files targeting paths outside their directory are skipped automatically
+unless named with `--file`):
 
 ```console
 $ vcspull migrate --all --no-project --write
