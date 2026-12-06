@@ -7,11 +7,13 @@ import importlib.util
 import json
 import os
 import pathlib
+import selectors
 import shlex
 import signal
 import socket
 import subprocess
 import sys
+import time
 import typing as t
 
 import pytest
@@ -20,6 +22,43 @@ if t.TYPE_CHECKING:
     from libvcs.sync.git import GitSync
 
     from vcspull.types import RepoEntryDict
+
+
+_HOOK_CONNECT_TIMEOUT_SECONDS = 20.0
+_HOOK_CHANNEL_TIMEOUT_SECONDS = 5.0
+_CLI_EXIT_TIMEOUT_SECONDS = 15.0
+
+
+def _accept_hook_connection(
+    server: socket.socket,
+    process: subprocess.Popen[bytes],
+    *,
+    timeout: float = _HOOK_CONNECT_TIMEOUT_SECONDS,
+) -> socket.socket:
+    """Accept the hook connection, failing immediately if the CLI exits early."""
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as selector:
+        selector.register(server, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                msg = f"timed out after {timeout:.1f}s waiting for post-checkout hook"
+                raise TimeoutError(msg)
+            if selector.select(min(remaining, 0.05)):
+                connection, _ = server.accept()
+                connection.settimeout(_HOOK_CHANNEL_TIMEOUT_SECONDS)
+                return connection
+            if process.poll() is not None:
+                if selector.select(0):
+                    connection, _ = server.accept()
+                    connection.settimeout(_HOOK_CHANNEL_TIMEOUT_SECONDS)
+                    return connection
+                output, error = process.communicate(timeout=1)
+                pytest.fail(
+                    "CLI exited before post-checkout hook connected "
+                    f"(returncode={process.returncode}, "
+                    f"stdout={output!r}, stderr={error!r})"
+                )
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
@@ -67,7 +106,7 @@ def test_sync_interrupt_stops_worker(
         if mode == "included":
             arguments.append("--include-worktrees")
         else:
-            arguments = ["worktree", "sync"]
+            arguments = ["worktree", "sync", "--timeout", "30"]
     (checkout.path / "local.txt").write_text("retain this\n")
     address = str(tmp_path / "s")
     helper = tmp_path / "hook.py"
@@ -80,7 +119,7 @@ def test_sync_interrupt_stops_worker(
     )
     hook = git_repo.path / ".git" / "hooks" / "post-checkout"
     hook.write_text(
-        f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(helper))}\n"
+        f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -S {shlex.quote(str(helper))}\n"
     )
     hook.chmod(0o700)
     config = tmp_path / "repos.json"
@@ -92,7 +131,6 @@ def test_sync_interrupt_stops_worker(
     with socket.socket(socket.AF_UNIX) as server:
         server.bind(address)
         server.listen()
-        server.settimeout(3)
         process = subprocess.Popen(
             [
                 sys.executable,
@@ -112,18 +150,28 @@ def test_sync_interrupt_stops_worker(
             start_new_session=True,
         )
         try:
-            connection, _ = server.accept()
+            connection = _accept_hook_connection(server, process)
             with connection, connection.makefile("rb") as stream:
                 group = json.loads(stream.readline())["group"]
                 assert group != process.pid
                 process.send_signal(signal.SIGINT)
-                output, error = process.communicate(timeout=3)
+                output, error = process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
                 assert process.returncode == -signal.SIGINT, (output, error)
                 if mode == "worktree":
                     assert b"Interrupted by user." in error
                 assert connection.recv(1) == b""
             events = [json.loads(line) for line in output.splitlines()]
-            event = next(item for item in events if item.get("status") == "interrupted")
+            target_reason = "sync" if mode in {"main", "parallel_main"} else "worktree"
+            event = next(
+                item
+                for item in events
+                if item.get("reason") == target_reason
+                and (
+                    target_reason == "worktree"
+                    or item.get("name") == git_repo.path.name
+                )
+            )
+            assert event["status"] == "interrupted"
             assert event["update_state"] == "unknown"
             if mode not in {"main", "parallel_main"}:
                 assert event["exists"] is None

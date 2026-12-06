@@ -25,6 +25,8 @@ from libvcs.sync.hg import HgRemote
 
 from vcspull._internal.sync import sync_result_data
 
+_INSPECTION_TIMEOUT_SECONDS = 5.0
+
 
 @dataclasses.dataclass(slots=True)
 class SyncOutcome:
@@ -417,7 +419,7 @@ def run_sync_process(
             )
         inspection = _exchange(
             {"repo": dict(repo), "operation": "inspect"},
-            timeout=1.0,
+            timeout=_INSPECTION_TIMEOUT_SECONDS,
             progress_callback=lambda *args: None,
             is_human=False,
         )
@@ -495,10 +497,6 @@ def _main() -> None:
         request = json.load(sys.stdin)
         sync_failure_type: type[SyncFailedError] | None = None
         try:
-            from vcspull.cli.sync import SyncFailedError, guess_vcs, update_repo
-
-            sync_failure_type = SyncFailedError
-
             if request["operation"] == "worktree":
                 from vcspull._internal.worktree_sync import (
                     WorktreeAction,
@@ -536,11 +534,13 @@ def _main() -> None:
                 return
             if request["operation"] == "inspect":
                 from vcspull._internal.sync import create_sync_project
+                from vcspull.validator import match_vcs_url
 
                 repo = request["repo"]
-                vcs = repo.get("vcs") or guess_vcs(
-                    repo.get("url", repo.get("pip_url", ""))
-                )
+                vcs = repo.get("vcs")
+                if vcs is None:
+                    matches = match_vcs_url(repo.get("url", repo.get("pip_url", "")))
+                    vcs = matches[0] if len(matches) == 1 else None
                 if vcs is None:
                     recoveries: tuple[SyncResult, ...] = ()
                 else:
@@ -553,6 +553,10 @@ def _main() -> None:
                     }
                 )
                 return
+
+            from vcspull.cli.sync import SyncFailedError, update_repo
+
+            sync_failure_type = SyncFailedError
             execution = update_repo(
                 request["repo"],
                 progress_callback=lambda output, timestamp: send(

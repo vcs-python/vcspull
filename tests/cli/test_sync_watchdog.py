@@ -515,7 +515,7 @@ def test_recovery_inspection_finds_svn_after_source_loss(svn_repo: SvnSync) -> N
             "operation": "inspect",
             "repo": {"vcs": "svn", "path": str(svn_repo.path), "url": svn_repo.url},
         },
-        timeout=1,
+        timeout=5,
         progress_callback=_noop_progress,
         is_human=False,
     )
@@ -524,6 +524,62 @@ def test_recovery_inspection_finds_svn_after_source_loss(svn_repo: SvnSync) -> N
     assert exchange.terminal is not None
     assert exchange.terminal["recoveries"][0]["recovery"]["id"] == result.recovery.id
     assert not svn_repo.path.exists()
+
+
+def test_watchdog_inspection_tolerates_slow_worker_startup(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Post-failure recovery inspection survives >1s interpreter startup under load."""
+    from libvcs import RecoveryToken, SyncResult
+
+    expected = SyncResult(recovery=RecoveryToken("retained", "git", "/retained/token"))
+    data = sync_process._result_data(expected)
+    clock = time.monotonic
+    offset = 0.0
+    launches = 0
+    frame = json.dumps({"event": "result", "ok": True, "recoveries": [data]})
+    inspect_source = (
+        "import json, os, sys\n"
+        "fd = int(sys.argv[1])\n"
+        "os.set_inheritable(fd, False)\n"
+        "json.load(sys.stdin)\n"
+        "with os.fdopen(fd, 'w') as protocol:\n"
+        f"    protocol.write({frame!r} + '\\n')\n"
+        "    protocol.flush()\n"
+    )
+
+    def launch_worker(control_fd: int) -> list[str]:
+        nonlocal launches, offset
+        launches += 1
+        if launches == 1:
+            return [sys.executable, "-S", "-c", "import os; os._exit(7)"]
+        # _exchange snapshots its deadline before calling _worker_command.
+        offset += 1.5
+        return [sys.executable, "-S", "-u", "-c", inspect_source, str(control_fd)]
+
+    monkeypatch.setattr(
+        sync_process,
+        "time",
+        types.SimpleNamespace(monotonic=lambda: clock() + offset),
+    )
+    monkeypatch.setattr(sync_process, "_worker_command", launch_worker)
+
+    repo: ConfigDict = {
+        "name": "slow-inspect",
+        "vcs": "git",
+        "path": tmp_path,
+        "url": "git+https://example.com/repo.git",
+        "workspace_root": str(tmp_path),
+    }
+    outcome = _sync_repo_with_watchdog(
+        repo,
+        progress_callback=_noop_progress,
+        timeout=5,
+        is_human=False,
+    )
+    assert outcome.status == "failed"
+    assert outcome.retained_recoveries == (expected,)
 
 
 def test_rerun_recipe_emits_one_line_per_workspace(

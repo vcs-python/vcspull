@@ -899,7 +899,7 @@ def test_hg_configured_remote_reaches_native_sync(
     entry = load_configs([config])[0]
     if worker:
         outcome = run_sync_process(
-            entry, progress_callback=lambda *args: None, timeout=5, is_human=False
+            entry, progress_callback=lambda *args: None, timeout=15, is_human=False
         )
         assert outcome.status == "synced", outcome.error
     else:

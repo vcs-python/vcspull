@@ -89,7 +89,7 @@ status `130`) so shell chains (`vcspull sync --all && next-cmd`) halt cleanly.
 
 A stopped update can leave partially changed files; its `update_state` remains
 `unknown` unless the worker returned a complete native result. Retained
-preservation material is inspected with a one-second deadline and stays
+preservation material is inspected with a five-second deadline and stays
 available until released through libvcs.
 
 ### Debug logs and verbosity
