@@ -37,11 +37,11 @@ Using that mechanism across real workspaces exposed three structural mismatches
   Mercurial transport command options (`hg.ssh`, `hg.remote_cmd`), its
   upward-walk hazard is a project file targeting paths or merge identities
   outside its own directory.
-- **Unbounded prompts and non-TTY failures.** Listing every escaping destination
-  before prompting flooded terminals on large multi-workspace manifests (`#600`),
-  and aborting non-interactive runs with exit `1` broke cron jobs, scripts, and
-  CI pipelines whenever a working directory happened to sit beneath an escaping
-  `.vcspull.yaml`.
+- **Unbounded prompts and non-TTY failures.** Listing every escaping
+  destination before prompting flooded terminals on large multi-workspace
+  manifests (`#600`), and aborting non-interactive runs with exit `1` broke
+  cron jobs, scripts, and CI pipelines whenever a working directory happened to
+  sit beneath an escaping `.vcspull.yaml`.
 - **Hidden mutable state.** Recording trust in `$XDG_STATE_HOME/vcspull/trusted`
   made command behaviour depend on machine-local state outside the configuration
   files themselves, and granting directory trust gave future commits in that
@@ -126,9 +126,9 @@ callers, and behaviour is a pure function of the files on disk and command-line
 flags.
 
 The trade-off is that an upward-walked `.vcspull.yaml` inside `~/work/meta`
-cannot sync `~/other/repo` unless invoked with `--file ~/work/meta/.vcspull.yaml`
-or linked into `~/.config/vcspull/`: cross-directory workspace manifests
-describe user layout rather than a single self-contained project checkout.
+cannot sync `~/other/repo` unless invoked with `--file` or linked into
+`~/.config/vcspull/`: cross-directory workspace manifests describe user layout
+rather than a single self-contained project checkout.
 
 ### Interactive trust prompt and state file with bounded previews
 

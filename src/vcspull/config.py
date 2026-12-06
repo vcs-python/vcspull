@@ -1599,6 +1599,9 @@ def _entries_diverge(displaced: ConfigDict, winner: ConfigDict) -> bool:
     )
 
 
+_SkipReason: t.TypeAlias = t.Literal["outside directory", "hg command option"]
+
+
 def _project_symlink_escapes(source: scopes.ConfigSource) -> bool:
     """Return whether a project config file is a symlink outside *source.root*."""
     return (
@@ -1608,17 +1611,8 @@ def _project_symlink_escapes(source: scopes.ConfigSource) -> bool:
     )
 
 
-def _has_project_command_options(repos: Iterable[Mapping[str, t.Any]]) -> bool:
-    """Return whether any expanded entry sets Mercurial command options."""
-    return any(
-        isinstance(hg := repo.get("hg"), Mapping)
-        and bool(hg.get("ssh") or hg.get("remote_cmd"))
-        for repo in repos
-    )
-
-
-def _raw_has_command_options(value: object) -> bool:
-    """Return whether an unexpanded entry mapping sets Mercurial command options."""
+def _has_command_options(value: object) -> bool:
+    """Return whether an entry mapping sets Mercurial command options."""
     if not isinstance(value, Mapping):
         return False
     return any(
@@ -1628,10 +1622,30 @@ def _raw_has_command_options(value: object) -> bool:
     )
 
 
+def _repos_skip_reason(
+    source: scopes.ConfigSource,
+    repos: Iterable[ConfigDict],
+    *,
+    cwd: pathlib.Path,
+) -> _SkipReason | None:
+    """Return why expanded *repos* from *source* must be skipped, or ``None``."""
+    if source.scope != "project":
+        return None
+    repo_list = list(repos)
+    if scopes.escaping_destinations(
+        repo_destinations(repo_list, cwd=cwd),
+        config_dir=source.root,
+        cwd=cwd,
+    ):
+        return "outside directory"
+    if any(_has_command_options(repo) for repo in repo_list):
+        return "hg command option"
+    return None
+
+
 def _warn_escaping_project_source(
     source: scopes.ConfigSource,
-    *,
-    command_options: bool = False,
+    reason: _SkipReason = "outside directory",
 ) -> None:
     """Emit a one-line warning when a discovered project config is skipped.
 
@@ -1641,15 +1655,15 @@ def _warn_escaping_project_source(
     >>> _warn_escaping_project_source(src)
     """
     cfg = PrivatePath(source.path)
-    reason = (
+    detail = (
         "set hg.ssh or hg.remote_cmd"
-        if command_options
+        if reason == "hg command option"
         else f"target paths outside {PrivatePath(os.path.realpath(source.root))}"
     )
     log.warning(
         "skipping %s: project configs cannot %s (pass -f %s or link it in user config)",
         cfg,
-        reason,
+        detail,
         cfg,
     )
 
@@ -1714,21 +1728,11 @@ def load_scoped_configs(
 
     def gate(path: pathlib.Path, repos: Sequence[ConfigDict]) -> bool:
         source = by_path[path]
-        if source.scope != "project":
-            return True
-        escaping = scopes.escaping_destinations(
-            repo_destinations(repos, cwd=cwd),
-            config_dir=source.root,
-            cwd=cwd,
-        )
-        command_opts = _has_project_command_options(repos)
-        if not escaping and not command_opts:
+        reason = _repos_skip_reason(source, repos, cwd=cwd)
+        if reason is None:
             return True
         if report:
-            _warn_escaping_project_source(
-                source,
-                command_options=bool(command_opts and not escaping),
-            )
+            _warn_escaping_project_source(source, reason)
         return False
 
     return load_configs(
@@ -1842,7 +1846,7 @@ def active_scope_files(
     return [
         (source.path, t.cast("ScopeLabel", source.scope))
         for source in scopes.resolve_sources(cwd=cwd, include_project=include_project)
-        if project_skip_reason(source, cwd=cwd) is None
+        if _project_skip_reason(source, cwd=cwd) is None
     ]
 
 
@@ -1859,17 +1863,20 @@ def _load_known_entries(
     sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
     valid_sources: list[scopes.ConfigSource] = []
     cached = expanded if expanded is not None else {}
+
+    def record_problem(line: str) -> None:
+        if problems is not None:
+            problems.append(line)
+        if report:
+            log.warning("%s", line)
+
     for source in sources:
         if _project_symlink_escapes(source):
-            line = (
+            record_problem(
                 f"{PrivatePath(source.path)} targets paths outside "
                 f"{PrivatePath(os.path.realpath(source.root))} and was skipped; "
                 "handles in it were not checked"
             )
-            if problems is not None:
-                problems.append(line)
-            if report:
-                log.warning("%s", line)
             continue
         try:
             repos = _load_file_repos(
@@ -1890,40 +1897,23 @@ def _load_known_entries(
                 reason = shorten_reason(
                     " ".join(str(e).split()).removeprefix(f"{source.path}: ")
                 )
-            line = (
+            record_problem(
                 f"{PrivatePath(source.path)} could not be read ({reason}); "
                 "handles in it were not checked"
             )
-            if problems is not None:
-                problems.append(line)
-            if report:
-                log.warning("%s", line)
             continue
         cached[os.path.realpath(source.path)] = repos
-        escaping = (
-            scopes.escaping_destinations(
-                repo_destinations(repos, cwd=cwd),
-                config_dir=source.root,
-                cwd=cwd,
-            )
-            if source.scope == "project"
-            else ()
-        )
-        command_opts = source.scope == "project" and _has_project_command_options(repos)
-        if escaping or command_opts:
+        if skip := _repos_skip_reason(source, repos, cwd=cwd):
+            root_display = PrivatePath(os.path.realpath(source.root))
             why = (
-                f"targets paths outside {PrivatePath(os.path.realpath(source.root))}"
-                if escaping
-                else "sets hg.ssh or hg.remote_cmd"
+                "sets hg.ssh or hg.remote_cmd"
+                if skip == "hg command option"
+                else f"targets paths outside {root_display}"
             )
-            line = (
+            record_problem(
                 f"{PrivatePath(source.path)} {why} and was skipped; "
                 "handles in it were not checked"
             )
-            if problems is not None:
-                problems.append(line)
-            if report:
-                log.warning("%s", line)
             continue
         valid_sources.append(source)
 
@@ -2225,6 +2215,32 @@ def known_entries_for_writer(
     )
 
 
+def _worktree_destinations(
+    worktrees: object,
+    workspace_path: pathlib.Path,
+) -> list[pathlib.Path]:
+    """Resolve raw or validated worktree ``dir`` entries against *workspace_path*."""
+    if not isinstance(worktrees, Sequence) or isinstance(worktrees, (str, bytes)):
+        return []
+    out: list[pathlib.Path] = []
+    for wt in worktrees:
+        if not isinstance(wt, Mapping) or not isinstance(
+            wt_dir := wt.get("dir"), (str, pathlib.Path)
+        ):
+            continue
+        raw_dir = pathlib.Path(wt_dir)
+        try:
+            expanded_dir = raw_dir.expanduser()
+        except RuntimeError:
+            expanded_dir = raw_dir
+        out.append(
+            expanded_dir
+            if expanded_dir.is_absolute()
+            else workspace_path / expanded_dir
+        )
+    return out
+
+
 def repo_destinations(
     repos: Iterable[ConfigDict],
     *,
@@ -2232,8 +2248,8 @@ def repo_destinations(
 ) -> list[pathlib.Path]:
     """Return every checkout and worktree destination declared by *repos*.
 
-    Includes ``path:`` overrides and linked ``worktrees`` directories resolved
-    against each entry's expanded ``workspace_root``.
+    Includes ``path:`` overrides, distinct merge identities, and linked
+    ``worktrees`` directories resolved against each entry's ``workspace_root``.
 
     Examples
     --------
@@ -2254,24 +2270,12 @@ def repo_destinations(
         identity = _identity(repo)
         if identity != repo_path:
             destinations.append(identity)
-        worktrees = repo.get("worktrees")
-        if not worktrees:
-            continue
-        workspace_path = expand_dir(
-            pathlib.Path(str(repo.get("workspace_root", "."))),
-            cwd=resolved_cwd,
-        )
-        for wt in worktrees:
-            raw_dir = pathlib.Path(str(wt["dir"]))
-            try:
-                expanded_dir = raw_dir.expanduser()
-            except RuntimeError:
-                expanded_dir = raw_dir
-            destinations.append(
-                expanded_dir
-                if expanded_dir.is_absolute()
-                else workspace_path / expanded_dir
+        if worktrees := repo.get("worktrees"):
+            workspace_path = expand_dir(
+                pathlib.Path(str(repo.get("workspace_root", "."))),
+                cwd=resolved_cwd,
             )
+            destinations.extend(_worktree_destinations(worktrees, workspace_path))
     return destinations
 
 
@@ -2315,19 +2319,21 @@ def _inspect_project_source(
                 )
                 if repo is not None:
                     repos.append(repo)
-                else:
-                    raw_paths.append(pathlib.Path(label))
-                    if isinstance(value, Mapping) and isinstance(
-                        raw_p := value.get("path"), (str, pathlib.Path)
-                    ):
+                    continue
+                raw_paths.append(pathlib.Path(label))
+                if isinstance(value, Mapping):
+                    if isinstance(raw_p := value.get("path"), (str, pathlib.Path)):
                         raw_paths.append(pathlib.Path(raw_p))
-                    raw_cmd = raw_cmd or _raw_has_command_options(value)
+                    if wts := value.get("worktrees"):
+                        ws_path = expand_dir(pathlib.Path(label), cwd=cwd)
+                        raw_paths.extend(_worktree_destinations(wts, ws_path))
+                raw_cmd = raw_cmd or _has_command_options(value)
         escapes = scopes.escaping_destinations(
             [*repo_destinations(repos, cwd=cwd), *raw_paths],
             config_dir=source.root,
             cwd=cwd,
         )
-        return escapes, raw_cmd or _has_project_command_options(repos)
+        return escapes, raw_cmd or any(_has_command_options(r) for r in repos)
     except (
         OSError,
         RuntimeError,
@@ -2340,22 +2346,12 @@ def _inspect_project_source(
         return (), False
 
 
-def project_skip_reason(
+def _project_skip_reason(
     source: scopes.ConfigSource,
     *,
     cwd: pathlib.Path,
-) -> str | None:
-    """Return why a discovered project *source* is skipped, or ``None``.
-
-    Examples
-    --------
-    >>> proj = tmp_path / "proj"
-    >>> proj.mkdir()
-    >>> project_skip_reason(
-    ...     scopes.ConfigSource("project", proj / ".vcspull.yaml", proj), cwd=proj
-    ... ) is None
-    True
-    """
+) -> _SkipReason | None:
+    """Return why a discovered project *source* is skipped, or ``None``."""
     escapes, command_opts = _inspect_project_source(source, cwd=cwd)
     if escapes:
         return "outside directory"
@@ -2369,7 +2365,7 @@ def source_escapes(
     *,
     cwd: pathlib.Path,
 ) -> tuple[pathlib.Path, ...]:
-    """Return the destinations *source* declares outside its project directory.
+    r"""Return the destinations *source* declares outside its project directory.
 
     Never raises, so a reporting command can inspect the same structural
     containment boundary the loader enforces.
@@ -2380,6 +2376,15 @@ def source_escapes(
         Resolved configuration file.
     cwd : pathlib.Path
         Working directory, used to resolve relative destinations.
+
+    Examples
+    --------
+    >>> proj = tmp_path / "proj"
+    >>> proj.mkdir()
+    >>> cfg = proj / ".vcspull.yaml"
+    >>> _ = cfg.write_text("./v/:\n  ok: git+https://e.com/ok\n", encoding="utf-8")
+    >>> source_escapes(scopes.ConfigSource("project", cfg, proj), cwd=proj)
+    ()
     """
     return _inspect_project_source(source, cwd=cwd)[0]
 
@@ -2429,25 +2434,25 @@ def project_config_contained(
     >>> project_config_contained(proj / ".vcspull.yaml", cwd=proj, report=False)
     False
     """
-    cwd = cwd or pathlib.Path.cwd()
-    anchor = normalize_config_file_path(config_path, cwd=cwd)
     if explicit:
         return True
-    if scopes.classify_scope(anchor, cwd=cwd, home=pathlib.Path.home()) != "project":
+    resolved_cwd = cwd or pathlib.Path.cwd()
+    anchor = normalize_config_file_path(config_path, cwd=resolved_cwd)
+    if (
+        scopes.classify_scope(anchor, cwd=resolved_cwd, home=pathlib.Path.home())
+        != "project"
+    ):
         return True
     source = scopes.ConfigSource("project", anchor, anchor.parent)
-    escapes, command_opts = _inspect_project_source(source, cwd=cwd)
-    if not escapes and not command_opts:
+    reason = _project_skip_reason(source, cwd=resolved_cwd)
+    if reason is None:
         return True
     if report:
-        _warn_escaping_project_source(
-            source,
-            command_options=bool(command_opts and not escapes),
-        )
+        _warn_escaping_project_source(source, reason)
     return False
 
 
-def check_project_write_target(
+def _check_project_write_target(
     config_path: pathlib.Path,
     destinations: Iterable[pathlib.Path] = (),
     *,
@@ -2460,31 +2465,34 @@ def check_project_write_target(
     --------
     >>> proj = tmp_path / "proj"
     >>> proj.mkdir()
-    >>> check_project_write_target(proj / ".vcspull.yaml", [proj / "v"], cwd=proj)
+    >>> _check_project_write_target(proj / ".vcspull.yaml", [proj / "v"], cwd=proj)
     """
+    if explicit:
+        return
     resolved_cwd = cwd or pathlib.Path.cwd()
     anchor = normalize_config_file_path(config_path, cwd=resolved_cwd)
-    display = PrivatePath(anchor)
-    if not project_config_contained(
-        anchor, cwd=resolved_cwd, explicit=explicit, report=False
+    if (
+        scopes.classify_scope(anchor, cwd=resolved_cwd, home=pathlib.Path.home())
+        != "project"
     ):
-        root = PrivatePath(os.path.realpath(anchor.parent))
+        return
+    display = PrivatePath(anchor)
+    root = PrivatePath(os.path.realpath(anchor.parent))
+    source = scopes.ConfigSource("project", anchor, anchor.parent)
+    if reason := _project_skip_reason(source, cwd=resolved_cwd):
+        detail = (
+            "set hg.ssh or hg.remote_cmd"
+            if reason == "hg command option"
+            else f"target paths outside {root}"
+        )
         msg = (
-            f"refusing to modify {display}: project configs cannot "
-            f"target paths outside {root} (pass -f {display})"
+            f"refusing to modify {display}: project configs cannot {detail} "
+            f"(pass -f {display})"
         )
         raise exc.VCSPullError(msg)
-    if (
-        not explicit
-        and scopes.classify_scope(anchor, cwd=resolved_cwd, home=pathlib.Path.home())
-        == "project"
-        and (
-            escaping := scopes.escaping_destinations(
-                destinations, config_dir=anchor.parent, cwd=resolved_cwd
-            )
-        )
+    if escaping := scopes.escaping_destinations(
+        destinations, config_dir=anchor.parent, cwd=resolved_cwd
     ):
-        root = PrivatePath(os.path.realpath(anchor.parent))
         msg = (
             f"refusing to write {PrivatePath(escaping[0])} into {display}: "
             f"project configs cannot target paths outside {root} "

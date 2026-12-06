@@ -289,7 +289,6 @@ def test_discover_and_add_guard_project_targets(
     assert "refusing to modify" in capsys.readouterr().err
     assert escaping.read_text(encoding="utf-8") == before
 
-    # 'add' and 'add --alias' refuse before prompting or reading escaping config
     def forbid_prompt(_: str = "") -> str:
         msg = "add must refuse escaping project config before prompting"
         raise AssertionError(msg)
@@ -304,7 +303,16 @@ def test_discover_and_add_guard_project_targets(
         assert add_exc.value.code == 1
         assert "refusing to modify" in capsys.readouterr().err
 
-    # Out-of-dir write without -f refuses instead of creating ~/.vcspull.yaml
+    # 'hg.ssh' project file reports the command-option refusal reason on write
+    write_config(
+        escaping,
+        "./vendor/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
+    )
+    with pytest.raises(SystemExit) as hg_exc:
+        cli(["add", "https://github.com/pallets/flask.git", "--yes"])
+    assert hg_exc.value.code == 1
+    assert "hg.ssh or hg.remote_cmd" in capsys.readouterr().err
+
     escaping.unlink()
     with pytest.raises(SystemExit) as out_exc:
         cli(
@@ -321,8 +329,13 @@ def test_discover_and_add_guard_project_targets(
     assert not (home / ".vcspull.yaml").exists()
     assert not (scoped_cli / ".vcspull.yaml").exists()
 
-    # 'discover .' catches a symlinked checkout pointing outside the project dir
     from tests.cli.test_discover import init_git_repo
+    from tests.cli.test_import_repos import (
+        MockImporter,
+        _make_repo,
+        _run_import_defaults,
+    )
+    from vcspull.log import setup_logger
 
     ext_repo = home / "code" / "ext"
     init_git_repo(ext_repo, "https://e.com/ext.git")
@@ -333,7 +346,24 @@ def test_discover_and_add_guard_project_targets(
     assert "refusing to write" in capsys.readouterr().err
     (scoped_cli / "ext").unlink()
 
-    # 'fmt --all' preserves real scope labels (not 'explicit scope') in handle notes
+    # In-project symlink + dual skip reasons both render in 'config ls'
+    write_config(
+        scoped_cli.parent / ".vcspull.yaml",
+        "./v/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
+    )
+    write_config(
+        scoped_cli / "vendor" / "m.yaml", "~/.ssh/:\n  e: git+https://e.com/e\n"
+    )
+    (scoped_cli / ".vcspull.yaml").symlink_to(scoped_cli / "vendor" / "m.yaml")
+    cli(["config", "ls"])
+    ls_out = capsys.readouterr().out
+    assert "1 repo (outside directory, skipped)" in ls_out
+    assert "1 repo (hg command option, skipped)" in ls_out
+    assert "target paths outside their directory" in ls_out
+    assert "set hg.ssh or hg.remote_cmd" in ls_out
+    (scoped_cli.parent / ".vcspull.yaml").unlink()
+    (scoped_cli / ".vcspull.yaml").unlink()
+
     (home / ".vcspull.json").unlink()
     write_config(
         home / ".vcspull.yaml",
@@ -344,55 +374,15 @@ def test_discover_and_add_guard_project_targets(
     assert "(user scope)" in fmt_out.out + fmt_out.err
     assert "(explicit scope)" not in fmt_out.out + fmt_out.err
 
-    # 'import --json' suppresses alias-collision warnings on stdout
-    from vcspull._internal.remotes.base import RemoteRepo
-    from vcspull.cli.import_cmd._common import _run_import
-    from vcspull.log import setup_logger
-
-    class _StubImporter:
-        service_name = "GitHub"
-
-        def fetch_repos(self, options: object) -> t.Iterator[RemoteRepo]:
-            del options
-            yield RemoteRepo(
-                name="x",
-                clone_url="https://e.com/x.git",
-                ssh_url="git@e.com:o/x.git",
-                html_url="https://e.com/o/x",
-                description=None,
-                language=None,
-                topics=(),
-                stars=0,
-                is_fork=False,
-                is_archived=False,
-                default_branch="main",
-                owner="o",
-            )
-
     setup_logger()
     capsys.readouterr()
-    assert (
-        _run_import(
-            _StubImporter(),
-            service_name="github",
-            target="o",
-            workspace=str(home / "code"),
-            mode="user",
-            language=None,
-            topics=None,
-            min_stars=0,
-            include_archived=False,
-            include_forks=False,
-            limit=10,
-            config_path_str=None,
-            dry_run=True,
-            yes=True,
-            output_json=True,
-            output_ndjson=False,
-            color="never",
-        )
-        == 0
+    rc = _run_import_defaults(
+        MockImporter(service_name="GitHub", repos=[_make_repo("x")]),
+        workspace=str(home / "code"),
+        dry_run=True,
+        output_json=True,
     )
+    assert rc == 0
     assert len(json.loads(capsys.readouterr().out)) == 1
 
 

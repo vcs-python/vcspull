@@ -17,11 +17,11 @@ from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
+    _check_project_write_target,
     active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
-    check_project_write_target,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -391,7 +391,7 @@ def discover_repos(
         classify_scope(config_file_path, cwd=cwd, home=home) == "project"
     )
     explicit_target = bool(config_file_path_str)
-    check_project_write_target(
+    _check_project_write_target(
         config_file_path,
         [target_workspace],
         cwd=cwd,
@@ -620,7 +620,7 @@ def discover_repos(
         )
         return
 
-    check_project_write_target(
+    _check_project_write_target(
         config_file_path,
         [r.workspace_path / r.name for r in found_repos],
         cwd=cwd,

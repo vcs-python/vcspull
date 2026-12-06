@@ -123,7 +123,6 @@ def migrate_single_config(
     write: bool,
     *,
     explicit: bool = True,
-    check_containment: bool = True,
 ) -> bool:
     """Migrate a single vcspull configuration file.
 
@@ -154,7 +153,7 @@ def migrate_single_config(
         )
         return False
 
-    if check_containment and not project_config_contained(
+    if not project_config_contained(
         config_file_path,
         explicit=explicit,
     ):
@@ -341,7 +340,8 @@ def migrate_config_file(
         config_files = [
             source.path
             for source in sources
-            if project_config_contained(source.path, cwd=cwd, explicit=False)
+            if source.scope != "project"
+            or project_config_contained(source.path, cwd=cwd, explicit=False)
         ]
         if not config_files:
             return 0
@@ -368,12 +368,7 @@ def migrate_config_file(
 
         success_count = 0
         for config_file in config_files:
-            if migrate_single_config(
-                config_file,
-                write,
-                explicit=False,
-                check_containment=False,
-            ):
+            if migrate_single_config(config_file, write):
                 success_count += 1
 
         if success_count == len(config_files):

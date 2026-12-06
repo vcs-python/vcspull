@@ -18,6 +18,7 @@ import yaml
 from colorama import Fore, Style
 from libvcs.url.git import GitURL
 
+from vcspull._internal import scopes
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
@@ -27,11 +28,11 @@ from vcspull.config import (
     Holder,
     KnownEntry,
     ScopeLabel,
+    _check_project_write_target,
     active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
-    check_project_write_target,
     effective_entries,
     entry_directory,
     expand_dir,
@@ -2068,7 +2069,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
     config_file_path = resolution.path
     explicit_arg = bool(getattr(args, "config", None))
     if not (found and configured is not None and configured.plan.target is not None):
-        check_project_write_target(config_file_path, cwd=cwd, explicit=explicit_arg)
+        _check_project_write_target(config_file_path, cwd=cwd, explicit=explicit_arg)
 
     override_name = getattr(args, "override_name", None)
     pin_rev = getattr(args, "pin", None)
@@ -2141,6 +2142,22 @@ def handle_add_command(args: argparse.Namespace) -> None:
         # No parent directory to infer from, so offer the roots this config
         # already declares before falling back to the current directory.
         workspace_candidates = _declared_workspace_labels(config_file_path)
+        if (
+            not explicit_arg
+            and scopes.classify_scope(
+                config_file_path, cwd=cwd, home=pathlib.Path.home()
+            )
+            == "project"
+        ):
+            workspace_candidates = [
+                label
+                for label in workspace_candidates
+                if not scopes.escaping_destinations(
+                    [_resolve_workspace_path(label, None, cwd=cwd)],
+                    config_dir=config_file_path.parent,
+                    cwd=cwd,
+                )
+            ]
         if workspace_candidates:
             workspace_root_input = workspace_candidates[0]
         else:
@@ -2252,7 +2269,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
             if url_mode
             else pathlib.Path(os.path.normpath(repo_path))
         )
-        check_project_write_target(
+        _check_project_write_target(
             config_file_path,
             [prospective_checkout],
             cwd=cwd,
@@ -2573,7 +2590,7 @@ def add_repo(
     attaching_existing = (
         alias is not None and preflight is not None and preflight.located is not None
     )
-    check_project_write_target(
+    _check_project_write_target(
         config_file_path,
         () if attaching_existing else [checkout],
         cwd=cwd,

@@ -47,7 +47,8 @@ You may recognize this from [pip](https://pip.pypa.io/en/stable/)'s
 
 ## Config locations
 
-vcspull resolves configuration from four locations across three scopes (`system`, `user`, and `project`, weakest to strongest):
+vcspull resolves configuration from four locations across three scopes
+(`system`, `user`, and `project`, weakest to strongest):
 
 1. **System directory**: `/etc/vcspull/*.{yaml,yml,json}`
 2. **User directory**: `$VCSPULL_CONFIGDIR` if set, else the [XDG] directory

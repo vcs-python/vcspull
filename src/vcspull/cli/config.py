@@ -14,11 +14,12 @@ from vcspull._internal import scopes
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    _project_skip_reason,
+    _project_symlink_escapes,
     extract_repos,
     handle_notices,
     holder_lines,
     merge_duplicate_workspace_roots,
-    project_skip_reason,
 )
 from vcspull.validator import is_valid_config
 
@@ -111,15 +112,6 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
         return []
 
 
-class _ScopeRow(t.NamedTuple):
-    """One line of ``vcspull config ls``."""
-
-    scope: str
-    path: str
-    declared: list[pathlib.Path]
-    skip_reason: str | None
-
-
 _AUDIT_SECTIONS = (
     ("shared", "shared handles (a term selects every entry listed):"),
     ("kept", "aliases kept because a project file redefines the entry:"),
@@ -190,21 +182,19 @@ def config_ls(
         print("no configuration files found")
         return
 
-    rows: list[_ScopeRow] = []
+    rows: list[tuple[str, str, int, str | None]] = []
     winner: dict[pathlib.Path, int] = {}
     skipped_paths: set[pathlib.Path] = set()
 
     for index, source in enumerate(sources):
-        skip_reason = project_skip_reason(source, cwd=cwd)
+        skip_reason = _project_skip_reason(source, cwd=cwd)
         declared = (
             []
-            if skip_reason == "outside directory" and source.path.is_symlink()
+            if _project_symlink_escapes(source)
             else _declared_repos(source.path, cwd)
         )
         rows.append(
-            _ScopeRow(
-                source.scope, str(PrivatePath(source.path)), declared, skip_reason
-            ),
+            (source.scope, str(PrivatePath(source.path)), len(declared), skip_reason),
         )
         if skip_reason is not None:
             skipped_paths.add(source.path)
@@ -212,26 +202,26 @@ def config_ls(
         for key in declared:
             winner[key] = index
 
-    scope_width = max(len(row.scope) for row in rows)
-    path_width = max(len(row.path) for row in rows)
+    scope_width = max(len(scope) for scope, *_ in rows)
+    path_width = max(len(path) for _, path, *_ in rows)
 
-    for index, row in enumerate(rows):
+    for index, (scope, path, declared_count, skip_reason) in enumerate(rows):
         effective = sum(1 for owner in winner.values() if owner == index)
-        count = _plural(len(row.declared), "repo") + _note(
-            len(row.declared),
+        count = _plural(declared_count, "repo") + _note(
+            declared_count,
             effective,
-            skip_reason=row.skip_reason,
+            skip_reason=skip_reason,
         )
-        print(f"{row.scope:<{scope_width}}  {row.path:<{path_width}}  {count}")
+        print(f"{scope:<{scope_width}}  {path:<{path_width}}  {count}")
 
     print(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
     _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths)
-    if any(row.skip_reason == "outside directory" for row in rows):
+    if any(reason == "outside directory" for *_, reason in rows):
         print(
             "Skipped project configs target paths outside their directory; "
             "pass '-f FILE' or link them in user config."
         )
-    elif any(row.skip_reason == "hg command option" for row in rows):
+    if any(reason == "hg command option" for *_, reason in rows):
         print(
             "Skipped project configs set hg.ssh or hg.remote_cmd; "
             "pass '-f FILE' or link them in user config."
