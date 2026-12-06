@@ -78,6 +78,7 @@ dev = [
   # Testing
   "gp-libs>=0.0.19",
   "pytest",
+  "libvt[pytest,syrupy]>=0.0.1a7,<0.1; python_version >= '3.12'",
   "syrupy",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -113,6 +114,7 @@ docs = [
 testing = [
   "gp-libs>=0.0.19",
   "pytest",
+  "libvt[pytest,syrupy]>=0.0.1a7,<0.1; python_version >= '3.12'",
   "syrupy",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -155,6 +157,7 @@ gp-libs = false
 gp-furo-theme = false
 gp-sphinx = false
 libvcs = false
+libvt = false
 ty = false
 sphinx-autodoc-api-style = false
 sphinx-autodoc-argparse = false
@@ -174,6 +177,10 @@ sphinx-ux-badges = false
 [tool.ty.environment]
 python-version = "3.11"
 extra-paths = ["docs/_ext"]
+
+[tool.ty.analysis]
+# libvt is a Python 3.12+ test dependency, absent in Python 3.11 environments
+allowed-unresolved-imports = ["libvt", "libvt.**"]
 
 [tool.ty.rules]
 dynamic-function-decorator-return = "error"
