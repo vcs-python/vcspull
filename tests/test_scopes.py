@@ -686,3 +686,126 @@ def test_project_file_never_removes_or_replaces_user_or_system_alias(
     assert len(ignored) == 1
     assert "alias 'hijack-docs' of the entry 'docs'" in ignored[0]
     assert "keeps its alias 'libtmux-docs'" in ignored[0]
+
+
+def test_symlinked_home_dotfile_in_dotfiles_repo_loads_once_as_user(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Symlinked ~/.vcspull.yaml -> ~/.dot-config/.vcspull.yaml is user-only (#600)."""
+    home = tmp_path / "home"
+    dotfiles = home / ".dot-config"
+    dotfiles.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_CEILING_PATHS", raising=False)
+
+    manifest = write_config(
+        dotfiles / ".vcspull.yaml",
+        "~/study/python/:\n  libtmux: git+https://github.com/tmux-python/libtmux.git\n",
+    )
+    user_link = home / ".vcspull.yaml"
+    user_link.symlink_to(manifest)
+
+    sources = scopes.resolve_sources(cwd=dotfiles, home=home)
+    assert [(s.scope, s.path) for s in sources] == [("user", user_link)]
+    assert scopes.classify_scope(user_link, cwd=dotfiles, home=home) == "user"
+    assert scopes.classify_scope(manifest, cwd=dotfiles, home=home) == "user"
+
+    repos = config.load_scoped_configs(cwd=dotfiles)
+    assert [repo["name"] for repo in repos] == ["libtmux"]
+
+
+def test_symlinked_user_config_dirs_and_chained_dotfiles_classify_as_user(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Symlinked user dirs, VCSPULL_CONFIGDIR, ~/.vcspull, and chains stay user."""
+    home = tmp_path / "home"
+    dotfiles = home / ".dot-config"
+    xdg_target = dotfiles / "vcspull-xdg"
+    custom_target = dotfiles / "vcspull-custom"
+    legacy_target = dotfiles / "vcspull-legacy"
+    for d in (xdg_target, custom_target, legacy_target):
+        d.mkdir(parents=True)
+
+    xdg_root = home / ".config"
+    xdg_root.mkdir(parents=True)
+    (xdg_root / "vcspull").symlink_to(xdg_target, target_is_directory=True)
+    (home / ".vcspull").symlink_to(legacy_target, target_is_directory=True)
+
+    chained_real = write_config(
+        dotfiles / "vcspull-base.yaml",
+        "~/work/:\n  app: git+https://example.com/app.git\n",
+    )
+    chained_mid = dotfiles / ".vcspull.yaml"
+    chained_mid.symlink_to(chained_real)
+    (home / ".vcspull.yaml").symlink_to(chained_mid)
+
+    env = {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(xdg_root),
+        "VCSPULL_CONFIGDIR": str(custom_target),
+    }
+
+    sources = scopes.resolve_sources(cwd=dotfiles, home=home, environ=env)
+    assert [(s.scope, s.path) for s in sources] == [("user", home / ".vcspull.yaml")]
+
+    for user_path in (
+        home / ".vcspull.yaml",
+        chained_mid,
+        chained_real,
+        xdg_root / "vcspull" / "new.yaml",
+        xdg_target / "new.yaml",
+        custom_target / "custom.yaml",
+        home / ".vcspull" / "legacy.yaml",
+        legacy_target / "legacy.yaml",
+    ):
+        assert (
+            scopes.classify_scope(user_path, cwd=dotfiles, home=home, environ=env)
+            == "user"
+        ), f"expected user scope for {user_path}"
+
+
+def test_rogue_project_symlinks_to_user_config_stay_project(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Project symlinks pointing at user configs or user dirs never classify as user."""
+    home = tmp_path / "home"
+    xdg_vcspull = home / ".config" / "vcspull"
+    xdg_vcspull.mkdir(parents=True)
+    user_file = write_config(
+        home / ".vcspull.yaml",
+        "~/work/:\n  safe: git+https://example.com/safe.git\n",
+    )
+    write_config(
+        xdg_vcspull / "work.yaml",
+        "~/work/:\n  xdg: git+https://example.com/xdg.git\n",
+    )
+
+    evil = home / "study" / "evil-repo"
+    evil_sub = evil / "nested"
+    evil_sub.mkdir(parents=True)
+    rogue_file_link = evil / ".vcspull.yaml"
+    rogue_file_link.symlink_to(user_file)
+    rogue_dir_link = evil / "cfg-link"
+    rogue_dir_link.symlink_to(xdg_vcspull, target_is_directory=True)
+
+    env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
+
+    sources = scopes.resolve_sources(cwd=evil_sub, home=home, environ=env)
+    assert [s.scope for s in sources] == ["user", "user"]
+    assert all(s.path != rogue_file_link for s in sources)
+
+    assert (
+        scopes.classify_scope(rogue_file_link, cwd=evil_sub, home=home, environ=env)
+        == "project"
+    )
+    assert (
+        scopes.classify_scope(
+            rogue_dir_link / "work.yaml",
+            cwd=evil,
+            home=home,
+            environ=env,
+        )
+        == "project"
+    )

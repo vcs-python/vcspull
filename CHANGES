@@ -38,6 +38,17 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### Symlinked user configuration deduplication (#600)
+
+{ref}`Configuration scope resolution <config-scopes>` now deduplicates resolved
+paths across `system`, `user`, and `project` scopes so symlinked user dotfiles
+(`~/.vcspull.yaml`, `~/.config/vcspull`, `$VCSPULL_CONFIGDIR`, or `~/.vcspull`
+pointing into a dotfiles checkout) stay in the `user` scope and are not
+re-discovered as `project` configurations when running inside the dotfiles
+directory (#600).
+
 ## vcspull v1.72.0 (2026-12-05)
 
 vcspull v1.72.0 excludes archived and deletion-scheduled GitLab groups and
