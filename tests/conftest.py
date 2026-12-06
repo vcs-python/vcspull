@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import os
+import typing as t
 
 import pytest
 from syrupy.extensions.json import JSONSnapshotExtension
 from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 
-if TYPE_CHECKING:
+if t.TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
 
 
@@ -34,5 +35,7 @@ def snapshot_yaml(snapshot: SnapshotAssertion) -> SnapshotAssertion:
 
 @pytest.fixture(autouse=True)
 def _default_serial_sync_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default ``VCSPULL_JOBS=1`` so sequential CLI tests stay deterministic."""
+    """Default ``VCSPULL_JOBS=1`` and a 30s sync budget for contended test hosts."""
     monkeypatch.setenv("VCSPULL_JOBS", "1")
+    if "VCSPULL_SYNC_TIMEOUT_SECONDS" not in os.environ:
+        monkeypatch.setenv("VCSPULL_SYNC_TIMEOUT_SECONDS", "30")
