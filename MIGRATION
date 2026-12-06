@@ -26,14 +26,15 @@ well.
 ### Structural project containment replaces `vcspull trust`
 
 Upward-walked `.vcspull.{yaml,yml,json}` project files are now governed by
-structural path containment ({ref}`ADR 0002 <adr-structural-project-containment>`):
-project files whose destinations stay inside their own directory load
-automatically, while discovered project files targeting paths outside their
-directory are skipped with a one-line warning (or silently under `--json` /
-`--ndjson`). `vcspull trust`, `--trust-project`, `VCSPULL_YES`,
-`$XDG_STATE_HOME/vcspull/trusted`, and `vcspull.config.ensure_config_trusted`
-are removed; {func}`vcspull.config.project_config_contained` replaces
-`ensure_config_trusted` for configuration writers.
+structural containment ({ref}`ADR 0002 <adr-structural-project-containment>`):
+project files whose destinations and merge identities stay inside their own
+directory (without `hg.ssh` or `hg.remote_cmd`) load automatically, while
+discovered project files outside those bounds are skipped with a one-line
+warning (or silently under `--json` / `--ndjson`). `vcspull trust`,
+`--trust-project`, `VCSPULL_YES`, `$XDG_STATE_HOME/vcspull/trusted`, and
+`vcspull.config.ensure_config_trusted` are removed;
+{func}`vcspull.config.project_config_contained` replaces `ensure_config_trusted`
+for configuration writers.
 
 Manifests that intentionally manage checkouts outside their own directory should
 be passed explicitly with `--file` or placed (or symlinked) under

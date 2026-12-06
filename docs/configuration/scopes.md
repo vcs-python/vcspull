@@ -110,13 +110,16 @@ have `vcspull sync` clone into it. The project scope is the only scope that can
 arrive inside an untrusted checkout, so vcspull confines it structurally to its
 own directory ({ref}`ADR 0002 <adr-structural-project-containment>`).
 
-A project config is *contained* when every repository it declares would be
-checked out at or beneath the directory holding that config. The check runs over
+A project config is *contained* when the file is not a symlink outside its
+directory, sets no Mercurial command options (`hg.ssh`, `hg.remote_cmd`), and
+every repository checkout, merge identity, and linked worktree it declares
+resolves at or beneath the directory holding that config. The check runs over
 destinations, not over the workspace roots you wrote — a repository entry can
 override its destination with `path:` and never consult its workspace root at
-all — and it expands `~`, environment variables, and symlinks on both sides
-first. A config targeting `./vendor/` or a subdirectory is contained, and loads
-automatically with no prompt and no state file.
+all — and it checks literal paths as well as expanding `~`, environment
+variables, and symlinks on both sides. A config targeting `./vendor/` or a
+subdirectory is contained, and loads automatically with no prompt and no state
+file.
 
 A discovered project config whose destinations resolve outside its directory is
 skipped with a one-line warning, while your `system`, `user`, and contained

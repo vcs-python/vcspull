@@ -33,8 +33,10 @@ Using that mechanism across real workspaces exposed three structural mismatches
   Declarative tools such as `uv`, by contrast, validate project files by schema
   and confine project configuration to the project workspace without a `trust`
   subcommand, interactive prompt, or external state file. `vcspull` has no shell
-  hook and executes no code or templates from YAML or JSON; its only upward-walk
-  hazard is a project file targeting paths outside its own directory.
+  hook and executes no templates or scripts from YAML or JSON; apart from
+  Mercurial transport command options (`hg.ssh`, `hg.remote_cmd`), its
+  upward-walk hazard is a project file targeting paths or merge identities
+  outside its own directory.
 - **Unbounded prompts and non-TTY failures.** Listing every escaping destination
   before prompting flooded terminals on large multi-workspace manifests (`#600`),
   and aborting non-interactive runs with exit `1` broke cron jobs, scripts, and
@@ -57,11 +59,12 @@ containment rather than interactive or stateful trust.
    dotfiles), and explicit `-f` / `--file` manifests may target any destination
    path on disk.
 2. A discovered `project` `.vcspull.{yaml,yml,json}` file is *contained* when
-   every repository and worktree destination it declares resolves at or beneath
-   the directory holding that file. Destination checks inspect merged workspace
-   sections, entry-level `path:` overrides (both literal and with `~` and
-   environment variables expanded), linked `worktrees` `dir` paths, and symlink
-   targets on both sides.
+   the file itself is not a symlink escaping its directory, no entry sets
+   `hg.ssh` or `hg.remote_cmd`, and every repository checkout, merge identity,
+   and worktree destination resolves at or beneath the directory holding that
+   file. Destination checks inspect all raw workspace sections, entry-level
+   `path:` overrides (both literal and with `~` and environment variables
+   expanded), linked `worktrees` `dir` paths, and symlink targets on both sides.
 3. Contained `project` files join the scope stack automatically with no prompt
    and no state file.
 
@@ -151,7 +154,7 @@ Rejected:
 
 ## Consequences
 
-- Contained project `.vcspull.*` files work identically to v1.70.0–v1.72.0:
+- Contained project `.vcspull.*` files work identically to v1.70.0–v1.73.0:
   zero prompts, zero flags, and automatic upward discovery.
 - Escaping project `.vcspull.*` files no longer prompt or abort non-TTY runs;
   they are skipped with a one-line warning (or shown as skipped in

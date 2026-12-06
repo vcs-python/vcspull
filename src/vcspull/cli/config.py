@@ -18,9 +18,8 @@ from vcspull.config import (
     handle_notices,
     holder_lines,
     merge_duplicate_workspace_roots,
-    source_escapes,
+    project_skip_reason,
 )
-from vcspull.types import ConfigDict
 from vcspull.validator import is_valid_config
 
 if t.TYPE_CHECKING:
@@ -66,20 +65,20 @@ def _plural(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {singular if count == 1 else plural or singular + 's'}"
 
 
-def _note(declared: int, effective: int, *, skipped: bool) -> str:
+def _note(declared: int, effective: int, *, skip_reason: str | None = None) -> str:
     """Return the parenthetical explaining why a file's count is not its whole.
 
     Examples
     --------
-    >>> _note(2, 2, skipped=False)
+    >>> _note(2, 2)
     ''
-    >>> _note(2, 1, skipped=False)
+    >>> _note(2, 1)
     ' (1 overridden)'
-    >>> _note(2, 0, skipped=True)
+    >>> _note(2, 0, skip_reason="outside directory")
     ' (outside directory, skipped)'
     """
-    if skipped:
-        return " (outside directory, skipped)"
+    if skip_reason:
+        return f" ({skip_reason}, skipped)"
     overridden = declared - effective
     return f" ({overridden} overridden)" if overridden else ""
 
@@ -113,25 +112,12 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
 
 
 class _ScopeRow(t.NamedTuple):
-    """One line of ``vcspull config ls``.
-
-    Attributes
-    ----------
-    scope : str
-        Scope tier label (``system``, ``user``, or ``project``).
-    path : str
-        Display path of the configuration file.
-    declared : list[pathlib.Path]
-        Merge identities declared in the configuration file.
-    skipped : bool
-        Whether the file is a project config skipped for targeting paths outside
-        its directory.
-    """
+    """One line of ``vcspull config ls``."""
 
     scope: str
     path: str
     declared: list[pathlib.Path]
-    skipped: bool
+    skip_reason: str | None
 
 
 _AUDIT_SECTIONS = (
@@ -153,18 +139,14 @@ def _print_handle_audit(
     sources: collections.abc.Sequence[scopes.ConfigSource],
     *,
     cwd: pathlib.Path,
+    skipped_paths: set[pathlib.Path],
 ) -> None:
     """Print every handle notice of the merge, grouped by kind."""
-    by_path = {source.path: source for source in sources}
-
-    def gate(path: pathlib.Path, _repos: collections.abc.Sequence[ConfigDict]) -> bool:
-        return not source_escapes(by_path[path], cwd=cwd)
-
     try:
         notices = handle_notices(
             [source.path for source in sources],
             cwd=cwd,
-            gate=gate,
+            gate=lambda path, _repos: path not in skipped_paths,
             scope_labels={source.path: source.scope for source in sources},
         )
     except (OSError, TypeError, ValueError, yaml.YAMLError, exc.VCSPullError) as error:
@@ -210,14 +192,22 @@ def config_ls(
 
     rows: list[_ScopeRow] = []
     winner: dict[pathlib.Path, int] = {}
+    skipped_paths: set[pathlib.Path] = set()
 
     for index, source in enumerate(sources):
-        declared = _declared_repos(source.path, cwd)
-        skipped = bool(source_escapes(source, cwd=cwd))
-        rows.append(
-            _ScopeRow(source.scope, str(PrivatePath(source.path)), declared, skipped),
+        skip_reason = project_skip_reason(source, cwd=cwd)
+        declared = (
+            []
+            if skip_reason == "outside directory" and source.path.is_symlink()
+            else _declared_repos(source.path, cwd)
         )
-        if skipped:
+        rows.append(
+            _ScopeRow(
+                source.scope, str(PrivatePath(source.path)), declared, skip_reason
+            ),
+        )
+        if skip_reason is not None:
+            skipped_paths.add(source.path)
             continue
         for key in declared:
             winner[key] = index
@@ -230,14 +220,19 @@ def config_ls(
         count = _plural(len(row.declared), "repo") + _note(
             len(row.declared),
             effective,
-            skipped=row.skipped,
+            skip_reason=row.skip_reason,
         )
         print(f"{row.scope:<{scope_width}}  {row.path:<{path_width}}  {count}")
 
     print(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
-    _print_handle_audit(sources, cwd=cwd)
-    if any(row.skipped for row in rows):
+    _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths)
+    if any(row.skip_reason == "outside directory" for row in rows):
         print(
             "Skipped project configs target paths outside their directory; "
+            "pass '-f FILE' or link them in user config."
+        )
+    elif any(row.skip_reason == "hg command option" for row in rows):
+        print(
+            "Skipped project configs set hg.ssh or hg.remote_cmd; "
             "pass '-f FILE' or link them in user config."
         )
