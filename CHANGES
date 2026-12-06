@@ -32,11 +32,24 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.74.x (unreleased)
+## vcspull v1.75.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## vcspull v1.74.0 (2026-12-06)
+
+vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`
+with structural project containment ({ref}`config-scopes`,
+{ref}`ADR 0002 <adr-structural-project-containment>`). Upward-walked
+`.vcspull.{yaml,yml,json}` project configuration files whose workspace roots,
+repository entries, and worktrees stay inside their own directory (without
+`hg.ssh` or `hg.remote_cmd`) load automatically, while project files outside
+those bounds are skipped with a one-line warning naming `--file` and user
+configuration. `--json` and `--ndjson` commands suppress configuration and alias
+warnings on `stdout`, and {ref}`cli-fmt` `--all` preserves real scope labels in
+shared-handle notices.
 
 ### Breaking changes
 

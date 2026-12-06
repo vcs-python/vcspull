@@ -23,6 +23,8 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+## vcspull 1.74.0 (2026-12-06)
+
 ### Structural project containment replaces `vcspull trust`
 
 Upward-walked `.vcspull.{yaml,yml,json}` project files are now governed by
