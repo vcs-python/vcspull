@@ -32,11 +32,20 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.73.x (unreleased)
+## vcspull v1.74.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## vcspull v1.73.0 (2026-12-06)
+
+vcspull v1.73.0 fixes {ref}`configuration scope resolution <config-scopes>` when
+`~/.vcspull.yaml` or the active user configuration directory symlinks into a
+dotfiles checkout. Running `vcspull` inside that checkout loads the linked
+manifest once in the `user` scope without re-prompting on it as a `project`
+configuration, and rogue project symlinks pointing outside their directory stay
+in the `project` scope.
 
 ### Fixes
 
