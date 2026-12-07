@@ -68,7 +68,7 @@ dev = [
   # Testing
   "gp-libs>=0.0.19",
   "pytest",
-  "libvt[pytest,syrupy]>=0.0.1a7,<0.1; python_version >= '3.12'",
+  "libvt[pytest,syrupy]>=0.0.1a8,<0.1; python_version >= '3.12'",
   "syrupy",
   "pytest-asyncio",
   "pytest-rerunfailures",
@@ -104,7 +104,7 @@ docs = [
 testing = [
   "gp-libs>=0.0.19",
   "pytest",
-  "libvt[pytest,syrupy]>=0.0.1a7,<0.1; python_version >= '3.12'",
+  "libvt[pytest,syrupy]>=0.0.1a8,<0.1; python_version >= '3.12'",
   "syrupy",
   "pytest-asyncio",
   "pytest-rerunfailures",
