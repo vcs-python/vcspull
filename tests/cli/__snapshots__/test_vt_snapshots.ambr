@@ -1134,17 +1134,17 @@
 # ---
 # name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_delta]
   header: size=96x22 cursor=(3,44,vis=False) alt=False modes=[] -> size=96x22 cursor=(15,0,vis=True) alt=False modes=[]
-  row 1 cols 0..81: "Cloning into 'hung-analytics-warehouse'...                                       " -> '- Timed out hung-analytics-warehouse after 1.0s → ~/code/hung-analytics-warehouse'
+  row 1 cols 0..81: "Cloning into 'hung-analytics-warehouse'...                                       " -> '- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse'
   row 2 cols 0..29: 'Receiving objects: 12% (6/50)' -> '                             '
   row 3 cols 0..49: '⠋ Syncing hung-analytics-warehouse ...  0.1s     ' -> 'Summary: 2 repos, 1 synced, 1 failed, 1 timed out'
-  row 5 cols 0..36: '                                    ' -> 'Timed out: 1 repository exceeded 1s.'
+  row 5 cols 0..36: '                                    ' -> 'Timed out: 1 repository exceeded 5s.'
   styles: r3[0..1]: fg=cyan, r3[10..34]: fg=cyan -> r1[0..1]: fg=yellow, r1[12..36]: fg=cyan, r1[43..47]: fg=yellow (+18 more)
   - size=96x22 cursor=(3,44,vis=False) alt=False modes=[]
   + size=96x22 cursor=(15,0,vis=True) alt=False modes=[]
     ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
     │✓ Synced fast-sdk → ~/code/fast-sdk                                                             │
   - │Cloning into 'hung-analytics-warehouse'...                                                      │
-  + │- Timed out hung-analytics-warehouse after 1.0s → ~/code/hung-analytics-warehouse               │
+  + │- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse               │
     │^^^^^^^ ^^ ^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^ ^^^^ ^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               │
   - │Receiving objects: 12% (6/50)                                                                   │
   + │                                                                                                │
@@ -1154,10 +1154,10 @@
     │^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^ ^^^                                               │
     │                                                                                                │
   - │                                                                                                │
-  + │Timed out: 1 repository exceeded 1s.                                                            │
+  + │Timed out: 1 repository exceeded 5s.                                                            │
     │^^^^^ ^^^^ ^ ^^^^^^^^^^ ^^^^^^^^ ^^^                                                            │
   - │                                                                                                │
-  + │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (1.0s elapsed)          │
+  + │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)          │
     │  ^ ^^^^^^^^^^^^^^^^^^^^^^^^         ^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^ ^^^^^^^^          │
     │                                                                                                │
   - │                                                                                                │
@@ -1214,12 +1214,12 @@
   size=96x22 cursor=(15,0,vis=True) alt=False modes=[]
   ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
   │✓ Synced fast-sdk → ~/code/fast-sdk                                                             │
-  │- Timed out hung-analytics-warehouse after 1.0s → ~/code/hung-analytics-warehouse               │
+  │- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse               │
   │                                                                                                │
   │Summary: 2 repos, 1 synced, 1 failed, 1 timed out                                               │
   │                                                                                                │
-  │Timed out: 1 repository exceeded 1s.                                                            │
-  │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (1.0s elapsed)          │
+  │Timed out: 1 repository exceeded 5s.                                                            │
+  │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)          │
   │                                                                                                │
   │→ Rerun just the affected repositories with a larger timeout:                                   │
   │    vcspull sync --workspace '~/code' --timeout 120 hung-analytics-warehouse                    │
