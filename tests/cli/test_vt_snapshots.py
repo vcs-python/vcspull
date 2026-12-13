@@ -1484,7 +1484,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
-    """``--timeout 1`` PTY snapshots mid-hang spinner, 32-col rerun recipe, and log."""
+    """Snapshot the slow clone timeout, rerun recipe, and log hint."""
     from libvt.testing import vt_screen
 
     real_git = shutil.which("git")
@@ -1495,6 +1495,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
     ws_dir.mkdir(parents=True)
     bin_dir = tmp_path / "bin"
     log_file = fake_home / ".vcspull" / "logs" / "timeout.log"
+    timeout_seconds = 5
 
     remote_fast, _ = _init_local_bare_remote(tmp_path, "fast-sdk")
     remote_hung, _ = _init_local_bare_remote(tmp_path, "hung-analytics-warehouse")
@@ -1543,7 +1544,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
         "--jobs",
         "1",
         "--timeout",
-        "1",
+        str(timeout_seconds),
         "--log-file",
         str(log_file),
         "--file",
@@ -1553,8 +1554,8 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
     env = _pty_cli_env(fake_home, prepend_bin=bin_dir)
     scrubbers = [
         (fake_home, "~"),
-        (r"after \d+\.\ds", "after 1.0s"),
-        (r"\(\d+\.\ds elapsed\)", "(1.0s elapsed)"),
+        (r"after \d+\.\ds", f"after {timeout_seconds}.0s"),
+        (r"\(\d+\.\ds elapsed\)", f"({timeout_seconds}.0s elapsed)"),
         *_SYNC_SCRUBBERS,
     ]
 
@@ -1583,7 +1584,10 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
             assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
-            assert "Timed out: 1 repository exceeded 1s." in done_snap.text
+            assert (
+                f"Timed out: 1 repository exceeded {timeout_seconds}s."
+                in done_snap.text
+            )
             assert "Rerun just the affected repositories" in done_snap.text
             assert "Probe each repository manually" in done_snap.text
             assert vt_screen(done_snap, scrubbers=scrubbers) == vt_snapshot(

@@ -1081,7 +1081,7 @@ def test_cli_sync_pty_sigint_restores_cursor_and_clears_panel(
             pty.send(b"\x03")
             final_snap = await pty.wait_for(lambda _: pty.eof, timeout=8.0)
             rc = await pty.process.wait()
-            assert rc == -signal.SIGINT
+            assert rc == -signal.SIGINT, f"rc={rc}\n{final_snap.text}"
             assert final_snap.cursor is not None
             assert final_snap.cursor.visible is True
             assert pty.terminal.frame.cursor is not None
