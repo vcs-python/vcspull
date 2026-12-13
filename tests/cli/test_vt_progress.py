@@ -30,8 +30,9 @@ from vcspull.cli.sync import PlanProgressPrinter
 from vcspull.config import save_config_yaml
 
 if t.TYPE_CHECKING:
-    from libvt.pytest_plugin import PtyFactory, TerminalFactory
-    from libvt.terminal import FlightRecorder, Terminal
+    from libvt.contrib.pytest import PtyFactory, TerminalFactory
+    from libvt.recorder import FlightRecorder
+    from libvt.terminal import Terminal
 
 _HAS_VT = importlib.util.find_spec("libvt") is not None
 
@@ -185,7 +186,7 @@ def _install_gated_git_shim(
 
 def _feed_sync_frames(term: Terminal, data: bytes) -> int:
     """Step ``data`` through ``term`` stopping on each ``?2026`` end boundary."""
-    from libvt.terminal import StopOn
+    from libvt.terminal import Boundary
 
     offset = 0
     sync_frames = 0
@@ -193,13 +194,13 @@ def _feed_sync_frames(term: Terminal, data: bytes) -> int:
         step = term.feed_until(
             data,
             offset=offset,
-            stop=StopOn.SYNC_END | StopOn.EOF,
+            stop=Boundary.SYNC_END,
         )
         assert step.offset > offset
         offset = step.offset
-        if step.stopped_on & StopOn.SYNC_END:
+        if step.matched & Boundary.SYNC_END:
             sync_frames += 1
-            assert term.synchronized is False
+            assert term.sync_hold is None
     return sync_frames
 
 
@@ -213,7 +214,7 @@ class SyncHoldCase(t.NamedTuple):
     mode : t.Literal["seq_redraw", "seq_collapse", "par_redraw", "par_finish"]
         Indicator state transition to capture and bisect mid-frame.
     expected_after_substr : str
-        Substring that must appear in ``term.committed.text`` once ``?2026l`` lands.
+        Substring that must appear in ``term.frame.text`` once ``?2026l`` lands.
     """
 
     test_id: str
@@ -257,8 +258,8 @@ def test_sync_indicator_mode_2026_hold_atomicity(
     mode: t.Literal["seq_redraw", "seq_collapse", "par_redraw", "par_finish"],
     expected_after_substr: str,
 ) -> None:
-    """Partial ``?2026`` frames hold ``term.committed`` steady until ``?2026l``."""
-    from libvt.terminal import StopOn
+    """Partial ``?2026`` frames hold ``term.frame`` steady until ``?2026l``."""
+    from libvt.terminal import Boundary
 
     stream = _TtyStringIO()
     colors = Colors(ColorMode.ALWAYS)
@@ -328,15 +329,15 @@ def test_sync_indicator_mode_2026_hold_atomicity(
         second_bytes = stream.getvalue()[before_pos:].encode("utf-8")
         ind.close()
 
-    prior_committed = term.committed
-    assert any(line.strip() for line in prior_committed.lines)
+    prior_frame = term.frame
+    assert any(line.strip() for line in prior_frame.lines)
     assert _SYNC_START.encode("utf-8") in second_bytes
     assert _SYNC_END.encode("utf-8") in second_bytes
 
     # Step to ?2026h, then feed only the erase prefix so the working grid is wiped.
-    start_step = term.feed_until(second_bytes, stop=StopOn.SYNC_START)
-    assert start_step.stopped_on == StopOn.SYNC_START
-    assert term.synchronized is True
+    start_step = term.feed_until(second_bytes, stop=Boundary.SYNC_START)
+    assert start_step.matched == Boundary.SYNC_START
+    assert term.sync_hold is not None
 
     erase_cutoff = second_bytes.find(b"\x1b[2K", start_step.offset)
     assert erase_cutoff != -1
@@ -344,27 +345,27 @@ def test_sync_indicator_mode_2026_hold_atomicity(
     assert mid_offset < len(second_bytes) - len(_SYNC_END)
     term.feed(second_bytes[start_step.offset : mid_offset])
 
-    assert term.synchronized is True
-    assert term.snapshot().lines != prior_committed.lines
-    assert term.committed.lines == prior_committed.lines
-    assert term.committed.cursor == prior_committed.cursor
+    assert term.sync_hold is not None
+    assert term.working_frame().lines != prior_frame.lines
+    assert term.frame.lines == prior_frame.lines
+    assert term.frame.cursor == prior_frame.cursor
 
-    # Feed byte-by-byte up to SYNC_END; committed must stay pinned until ?2026l.
+    # Feed byte-by-byte up to SYNC_END; frame must stay pinned until ?2026l.
     end_marker_start = second_bytes.rfind(_SYNC_END.encode("utf-8"))
     for idx in range(mid_offset, end_marker_start):
         term.feed(second_bytes[idx : idx + 1])
-        assert term.synchronized is True
-        assert term.committed.lines == prior_committed.lines
+        assert term.sync_hold is not None
+        assert term.frame.lines == prior_frame.lines
 
     end_step = term.feed_until(
         second_bytes,
         offset=end_marker_start,
-        stop=StopOn.SYNC_END,
+        stop=Boundary.SYNC_END,
     )
-    assert end_step.stopped_on == StopOn.SYNC_END
-    assert term.synchronized is False
-    assert term.committed.lines == term.snapshot().lines
-    assert expected_after_substr in term.committed.text
+    assert end_step.matched == Boundary.SYNC_END
+    assert term.sync_hold is None
+    assert term.frame.lines == term.working_frame().lines
+    assert expected_after_substr in term.frame.text
 
 
 def test_sync_indicator_sequential_panel_dl_collapse_zero_gaps(
@@ -372,7 +373,7 @@ def test_sync_indicator_sequential_panel_dl_collapse_zero_gaps(
     vt_recorder: FlightRecorder,
 ) -> None:
     """Sequential ``--jobs 1`` 3-row panel ``DL`` collapse leaves zero blank gaps."""
-    from libvt.testing import assert_screen_box
+    from libvt.testing import assert_box
 
     stream = _TtyStringIO()
     colors = Colors(ColorMode.ALWAYS)
@@ -415,9 +416,10 @@ def test_sync_indicator_sequential_panel_dl_collapse_zero_gaps(
     sync_count = _feed_sync_frames(term, raw)
     assert sync_count == len(repos) * 4
 
-    snap = term.committed
+    snap = term.frame
     assert len(snap.history) == 0
     assert list(snap.history) == []
+    assert snap.cursor is not None
     assert snap.cursor.visible is True
     for transient in (
         "Receiving objects",
@@ -427,7 +429,7 @@ def test_sync_indicator_sequential_panel_dl_collapse_zero_gaps(
     ):
         assert transient not in snap.text
 
-    assert_screen_box(
+    assert_box(
         term,
         f"""
         ┌{"─" * 80}┐
@@ -489,7 +491,7 @@ def test_sync_indicator_parallel_viewport_cap_and_compaction(
     ind._render_multirow_tty("⠋")
     _flush_to_term()
 
-    mid_snap = term.committed
+    mid_snap = term.frame
     assert len(mid_snap.history) == 0
     assert not any(mid_snap[r].wrapped for r in range(mid_snap.rows))
     assert "Syncing [0/6]" in mid_snap[0].text
@@ -502,12 +504,12 @@ def test_sync_indicator_parallel_viewport_cap_and_compaction(
     # Finish 2 slots -> 4 active slots fit inside 5 rows without overflow row.
     assert ind.finish_slot(0, final_line="✓ Synced repo-0 → ~/code/repo-0") is True
     _flush_to_term()
-    assert "  … +2 more syncing" in term.committed.text
+    assert "  … +2 more syncing" in term.frame.text
 
     assert ind.finish_slot(1, final_line="✓ Synced repo-1 → ~/code/repo-1") is True
     _flush_to_term()
-    assert "more syncing" not in term.committed.text
-    assert "Syncing [2/6]" in term.committed.text
+    assert "more syncing" not in term.frame.text
+    assert "Syncing [2/6]" in term.frame.text
 
     for idx in range(2, 6):
         assert (
@@ -519,7 +521,8 @@ def test_sync_indicator_parallel_viewport_cap_and_compaction(
     ind.close()
     _flush_to_term()
 
-    final_snap = term.committed
+    final_snap = term.frame
+    assert final_snap.cursor is not None
     assert final_snap.cursor.visible is True
     assert not any(final_snap[r].wrapped for r in range(final_snap.rows))
     combined_rows = [r.text for r in final_snap.history] + list(final_snap.lines)
@@ -606,7 +609,7 @@ def test_sync_indicator_cjk_truncation_and_split_chunks_no_soft_wrap(
         ind._render_multirow_tty("⠙")
 
         _feed_sync_frames(term, stream.getvalue().encode("utf-8"))
-        live_snap = term.committed
+        live_snap = term.frame
         assert not any(live_snap[r].wrapped for r in range(live_snap.rows))
         assert "100% (200/200)" in live_snap.text
         assert "未完フラグ" not in live_snap.text
@@ -635,7 +638,7 @@ def test_sync_indicator_cjk_truncation_and_split_chunks_no_soft_wrap(
         )
         ind._render_tty("⠋", cjk_repo, 1.2)
         _feed_sync_frames(term, stream.getvalue().encode("utf-8"))
-        live_snap = term.committed
+        live_snap = term.frame
         assert not any(live_snap[r].wrapped for r in range(live_snap.rows))
         assert len(live_snap.history) == 0
 
@@ -644,7 +647,8 @@ def test_sync_indicator_cjk_truncation_and_split_chunks_no_soft_wrap(
         ind.close()
         _feed_sync_frames(term, stream.getvalue()[pos:].encode("utf-8"))
 
-    done_snap = term.committed
+    done_snap = term.frame
+    assert done_snap.cursor is not None
     assert done_snap.cursor.visible is True
     assert len(done_snap.history) == 0
     assert not any(done_snap[r].wrapped for r in range(done_snap.rows))
@@ -693,19 +697,19 @@ def test_sync_indicator_mid_run_resize_reflow_no_zombie_rows(
     ind._render_multirow_tty("⠹")
     _flush()
     assert all(w > 58 for w in ind._prev_row_widths[1:])
-    assert not any(term.committed[r].wrapped for r in range(term.committed.rows))
+    assert not any(term.frame[r].wrapped for r in range(term.frame.rows))
 
     # Narrow the terminal before slot 0 finishes; libvt reflows the 4 wide rows
     # into soft-wrapped physical rows, and finish_slot must pre-erase all of them.
     term.resize(rows=20, cols=58)
     dims[:] = [58, 20]
-    assert any(term.committed[r].wrapped for r in range(term.committed.rows))
+    assert any(term.frame[r].wrapped for r in range(term.frame.rows))
 
     assert ind.finish_slot(0, final_line="✓ Synced service-repository-0") is True
     _flush()
     ind._render_multirow_tty("⠸")
     _flush()
-    assert not any(term.committed[r].wrapped for r in range(term.committed.rows))
+    assert not any(term.frame[r].wrapped for r in range(term.frame.rows))
 
     assert ind.finish_slot(1, final_line="✓ Synced service-repository-1") is True
     _flush()
@@ -714,7 +718,8 @@ def test_sync_indicator_mid_run_resize_reflow_no_zombie_rows(
     ind.close()
     _flush()
 
-    snap = term.committed
+    snap = term.frame
+    assert snap.cursor is not None
     assert snap.cursor.visible is True
     assert len(snap.history) == 0
     assert not any(snap[r].wrapped for r in range(snap.rows))
@@ -770,7 +775,7 @@ def test_progress_printers_carriage_return_overwrite_padding(
     color_mode: ColorMode,
 ) -> None:
     r"""``PlanProgressPrinter`` and ``StatusProgressPrinter`` pad shrinking ``\r``."""
-    from libvt.testing import assert_screen_box
+    from libvt.testing import assert_box
 
     stream = _TtyStringIO()
     # Both printers bind sys.stdout in __init__; redirect before instantiation.
@@ -801,11 +806,11 @@ def test_progress_printers_carriage_return_overwrite_padding(
     term = vt_factory(rows=3, cols=80, recorder=vt_recorder)
     term.feed(b"\x1b[20h" + stream.getvalue().encode("utf-8"))
 
-    snap = term.committed
+    snap = term.frame
     assert len(snap.lines[0]) == wide_len
     assert snap.lines[0].rstrip() == expected_row
     assert snap.lines[1:] == ("", "")
-    assert_screen_box(
+    assert_box(
         term,
         f"""
         ┌{"─" * 80}┐
@@ -823,8 +828,8 @@ def test_sync_indicator_cursor_visibility_warm_grace_and_lifecycle(
     vt_recorder: FlightRecorder,
 ) -> None:
     """Warm ``<80ms`` runs keep ``?25h`` throughout; active runs hide then restore."""
-    from libvt.modes import Mode
-    from libvt.terminal import StopOn
+    from libvt.modes import DecMode
+    from libvt.terminal import Boundary
 
     # Warm parallel batch finishing inside _MULTIROW_GRACE_SECONDS must never emit ?25l.
     warm_stream = _TtyStringIO()
@@ -850,13 +855,14 @@ def test_sync_indicator_cursor_visibility_warm_grace_and_lifecycle(
         step = warm_term.feed_until(
             warm_bytes,
             offset=offset,
-            stop=StopOn.GROUND | StopOn.EOF,
+            stop=Boundary.GROUND,
         )
         offset = step.offset
-        assert warm_term.committed.cursor.visible is True
-        assert Mode.DECTCEM in warm_term.committed.modes
+        assert warm_term.frame.cursor is not None
+        assert warm_term.frame.cursor.visible is True
+        assert DecMode.SHOW_CURSOR in warm_term.frame.modes
 
-    assert warm_term.committed.lines[:2] == ("✓ Synced fast-a", "✓ Synced fast-b")
+    assert warm_term.frame.lines[:2] == ("✓ Synced fast-a", "✓ Synced fast-b")
 
     # Active post-grace multi-row run hides cursor on first draw and restores on close.
     active_stream = _TtyStringIO()
@@ -880,14 +886,16 @@ def test_sync_indicator_cursor_visibility_warm_grace_and_lifecycle(
 
     active_term = vt_factory(rows=6, cols=80)
     active_term.feed(b"\x1b[20h" + active_stream.getvalue().encode("utf-8"))
-    assert active_term.committed.cursor.visible is False
+    assert active_term.frame.cursor is not None
+    assert active_term.frame.cursor.visible is False
 
     pos = len(active_stream.getvalue())
     assert active_ind.finish_slot(0, final_line="✓ Synced slow-a") is True
     active_ind.close()
     active_term.feed(active_stream.getvalue()[pos:].encode("utf-8"))
-    assert active_term.committed.cursor.visible is True
-    assert active_term.synchronized is False
+    assert active_term.frame.cursor is not None
+    assert active_term.frame.cursor.visible is True
+    assert active_term.sync_hold is None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
@@ -939,10 +947,12 @@ def test_cli_sync_pty_live_resize_and_cleanup(
                 lambda snap: (
                     "Syncing [0/2]" in snap.text
                     and "service-alpha-repo" in snap.text
+                    and snap.cursor is not None
                     and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
 
             pty.resize(rows=20, cols=58)
@@ -959,6 +969,7 @@ def test_cli_sync_pty_live_resize_and_cleanup(
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=10.0)
             rc = await pty.process.wait()
             assert rc == 0
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "✓ Synced service-alpha-repo" in done_snap.text
@@ -1058,18 +1069,23 @@ def test_cli_sync_pty_sigint_restores_cursor_and_clears_panel(
         async with vt_pty(argv, rows=12, cols=76, env=env, tty_mode="cooked") as pty:
             mid_snap = await pty.wait_for(
                 lambda snap: (
-                    expected_mid_substr in snap.text and not snap.cursor.visible
+                    expected_mid_substr in snap.text
+                    and snap.cursor is not None
+                    and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
 
             pty.send(b"\x03")
             final_snap = await pty.wait_for(lambda _: pty.eof, timeout=8.0)
             rc = await pty.process.wait()
             assert rc == -signal.SIGINT
+            assert final_snap.cursor is not None
             assert final_snap.cursor.visible is True
-            assert pty.terminal.committed.cursor.visible is True
+            assert pty.terminal.frame.cursor is not None
+            assert pty.terminal.frame.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "Interrupted by user." in final_snap.text
             for row_text in [r.text for r in final_snap.history] + list(

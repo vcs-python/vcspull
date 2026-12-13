@@ -39,7 +39,7 @@ from vcspull.log import SimpleLogFormatter, get_cli_logger_names, setup_logger
 from vcspull.types import ConfigDict
 
 if t.TYPE_CHECKING:
-    from libvt.pytest_plugin import PtyFactory, TerminalFactory
+    from libvt.contrib.pytest import PtyFactory, TerminalFactory
     from syrupy.assertion import SnapshotAssertion
 
     from vcspull.cli._formatter import _HelpTheme
@@ -471,7 +471,8 @@ def test_sync_indicator_sequential_vt_snapshots(
 
     term_mid = vt_factory(rows=7, cols=68)
     term_mid.feed(b"\x1b[20h" + mid_bytes)
-    assert term_mid.committed.cursor.visible is False
+    assert term_mid.frame.cursor is not None
+    assert term_mid.frame.cursor.visible is False
     assert vt_screen(term_mid, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
         name="seq_mid_sync"
     )
@@ -494,7 +495,8 @@ def test_sync_indicator_sequential_vt_snapshots(
 
     term_done = vt_factory(rows=7, cols=68)
     term_done.feed(b"\x1b[20h" + stream.getvalue().encode("utf-8"))
-    assert term_done.committed.cursor.visible is True
+    assert term_done.frame.cursor is not None
+    assert term_done.frame.cursor.visible is True
     assert vt_screen(term_done, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
         name="seq_after_stop"
     )
@@ -545,7 +547,8 @@ def test_sync_indicator_parallel_vt_snapshots(
 
     term_mid = vt_factory(rows=7, cols=72)
     term_mid.feed(b"\x1b[20h" + mid_bytes)
-    assert term_mid.committed.cursor.visible is False
+    assert term_mid.frame.cursor is not None
+    assert term_mid.frame.cursor.visible is False
     assert vt_screen(term_mid, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
         name="par_mid_overflow"
     )
@@ -579,7 +582,8 @@ def test_sync_indicator_parallel_vt_snapshots(
 
     term_done = vt_factory(rows=7, cols=72)
     term_done.feed(b"\x1b[20h" + stream.getvalue().encode("utf-8"))
-    assert term_done.committed.cursor.visible is True
+    assert term_done.frame.cursor is not None
+    assert term_done.frame.cursor.visible is True
     assert vt_screen(term_done, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
         name="par_done"
     )
@@ -791,7 +795,7 @@ def test_cli_status_concurrent_tty_progress_vt_snapshot(
 
     term = vt_factory(rows=8, cols=74)
     term.feed(b"\x1b[20h" + raw)
-    assert "Progress: 1/1" in term.committed[0].text
+    assert "Progress: 1/1" in term.frame[0].text
     assert term == vt_snapshot
 
 
@@ -1228,10 +1232,12 @@ def test_cli_sync_pty_end_to_end_vt_snapshots(
                     and "Cloning into 'opentelemetry-service'..." in snap.text
                     and "Receiving objects: 64% (32/50)" in snap.text
                     and "Syncing opentelemetry-service" in snap.text
+                    and snap.cursor is not None
                     and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
             assert vt_screen(mid_snap, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
                 name=f"sync_pty_mid_{width_label}"
@@ -1245,6 +1251,7 @@ def test_cli_sync_pty_end_to_end_vt_snapshots(
             assert "Receiving objects" not in done_snap.text
             assert "✓ Synced opentelemetry-service" in done_snap.text
             assert "Summary: 2 repos, 2 synced, 0 failed" in done_snap.text
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert vt_screen(done_snap, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
@@ -1428,10 +1435,12 @@ def test_cli_sync_parallel_mixed_pty_vt_snapshots(
                     and "Syncing [1/3]" in snap.text
                     and "Receiving objects: 71% (50/70)" in snap.text
                     and "Cloning into 'broken-auth'..." in snap.text
+                    and snap.cursor is not None
                     and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
             assert vt_screen(mid_snap, scrubbers=scrubbers) == vt_snapshot(
                 name="par_mixed_pty_mid"
@@ -1445,6 +1454,7 @@ def test_cli_sync_parallel_mixed_pty_vt_snapshots(
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=10.0)
             rc = await pty.process.wait()
             assert rc == 0
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "Syncing [" not in done_snap.text
@@ -1556,10 +1566,12 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
                     and "Cloning into 'hung-analytics-warehouse'..." in snap.text
                     and "Receiving objects: 12% (6/50)" in snap.text
                     and "Syncing hung-analytics-warehouse" in snap.text
+                    and snap.cursor is not None
                     and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
             assert vt_screen(mid_snap, scrubbers=scrubbers) == vt_snapshot(
                 name="timeout_pty_mid"
@@ -1568,6 +1580,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=10.0)
             rc = await pty.process.wait()
             assert rc == 0
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "Timed out: 1 repository exceeded 1s." in done_snap.text
@@ -1586,7 +1599,7 @@ def test_cli_sync_watchdog_timeout_pty_vt_snapshots(
             # and remain reachable via snap.viewport(offset=...).
             compact_term = vt_factory(rows=10, cols=96)
             compact_term.feed("\r\n".join(done_snap.lines).encode("utf-8"))
-            compact_snap = compact_term.committed
+            compact_snap = compact_term.frame
             assert len(compact_snap.history) > 0
             assert "✓ Synced fast-sdk" in compact_snap.history[0].text
             top_view = compact_snap.viewport(offset=len(compact_snap.history))
@@ -1724,11 +1737,10 @@ def test_sync_indicator_target_drift_and_recovery_vt_snapshots(
 
         term_mid = vt_factory(rows=10, cols=78)
         term_mid.feed(b"\x1b[20h" + mid_bytes)
-        assert term_mid.committed.cursor.visible is False
-        assert "branch drifted from origin/main" in term_mid.committed[0].text
-        assert (
-            "From https://github.com/vcs-python/vcspull" in term_mid.committed[1].text
-        )
+        assert term_mid.frame.cursor is not None
+        assert term_mid.frame.cursor.visible is False
+        assert "branch drifted from origin/main" in term_mid.frame[0].text
+        assert "From https://github.com/vcs-python/vcspull" in term_mid.frame[1].text
         assert vt_screen(term_mid, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
             name="seq_mid_after_target_drift_warning"
         )
@@ -1779,7 +1791,8 @@ def test_sync_indicator_target_drift_and_recovery_vt_snapshots(
 
     term_done = vt_factory(rows=10, cols=78)
     term_done.feed(b"\x1b[20h" + stream.getvalue().encode("utf-8"))
-    assert term_done.committed.cursor.visible is True
+    assert term_done.frame.cursor is not None
+    assert term_done.frame.cursor.visible is True
     assert vt_screen(term_done, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
         name="seq_done_with_recovery_token"
     )
@@ -1981,6 +1994,7 @@ def test_cli_sync_exit_on_error_pty_vt_snapshot(
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=10.0)
             rc = await pty.process.wait()
             assert rc == 1
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "✗ Failed syncing bad-repo" in done_snap.text
@@ -2084,10 +2098,12 @@ def test_cli_sync_sigint_pty_vt_snapshots(
                     and "Cloning into 'beta'..." in snap.text
                     and "Receiving objects: 64% (32/50)" in snap.text
                     and "Syncing beta" in snap.text
+                    and snap.cursor is not None
                     and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
             assert vt_screen(mid_snap, scrubbers=scrubbers) == vt_snapshot(
                 name="sigint_pty_mid"
@@ -2097,6 +2113,7 @@ def test_cli_sync_sigint_pty_vt_snapshots(
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=8.0)
             rc = await pty.process.wait()
             assert rc == -signal.SIGINT
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "Interrupted by user." in done_snap.text
@@ -2163,11 +2180,13 @@ def test_cli_sync_untrusted_project_drilldown_pty_vt_snapshots(
             tty_mode="cooked",
         ) as pty:
             lvl1_snap = await pty.wait_for("[y/N/always/?] ", timeout=8.0)
+            assert lvl1_snap.cursor is not None
             assert lvl1_snap.cursor.visible is True
             assert lvl1_snap == vt_snapshot(name="trust_prompt_pty_level1")
 
             pty.send("?\r")
             lvl0_snap = await pty.wait_for("[y/N/always] ", timeout=8.0)
+            assert lvl0_snap.cursor is not None
             assert lvl0_snap.cursor.visible is True
             assert lvl0_snap == vt_snapshot(name="trust_prompt_pty_level0")
 
@@ -2272,10 +2291,12 @@ def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
                     and "Cloning into 'shared-sdk'..." in snap.text
                     and "Receiving objects: 88% (44/50)" in snap.text
                     and "Syncing shared-sdk" in snap.text
+                    and snap.cursor is not None
                     and not snap.cursor.visible
                 ),
                 timeout=8.0,
             )
+            assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
             assert vt_screen(mid_snap, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
                 name="trust_prompt_pty_accept_mid"
@@ -2285,6 +2306,7 @@ def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=10.0)
             rc = await pty.process.wait()
             assert rc == 0
+            assert done_snap.cursor is not None
             assert done_snap.cursor.visible is True
             assert pty.terminal.synchronized is False
             assert "✓ Synced shared-sdk" in done_snap.text

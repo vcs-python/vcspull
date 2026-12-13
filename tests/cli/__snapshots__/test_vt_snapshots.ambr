@@ -678,6 +678,9 @@
   row 2 cols 0..86: "⠋ Syncing broken-auth  0.1s · Cloning into 'broken-auth'...                           " -> '✗ Failed syncing broken-auth: obtain: Command failed with code 128: git clone --progre'
   row 3 cols 0..64: '⠋ Syncing payments-api  0.1s · Receiving objects: 71% (50/70)   ' -> 'ss -- https://example.invalid/broken-auth.git ~/code/broken-auth'
   row 4 cols 0..29: '                             ' -> "Cloning into 'broken-auth'..."
+  row 5 cols 0..34: '                                  ' -> 'fatal: remote repository not found'
+  row 7 cols 0..36: '                                    ' -> 'Summary: 3 repos, 2 synced, 1 failed'
+  row 8 cols 0..42: '                                          ' -> '→ Full debug log: ~/.vcspull/logs/sync.log'
   styles: r1[0..1]: fg=cyan, r1[10..15]: fg=blue, r1[16..17]: fg=blue (+8 more) -> r1[0..1]: fg=green, r1[9..21]: fg=cyan, r1[22..23]: fg=blue (+12 more)
   - size=86x16 cursor=(3,61,vis=False) alt=False modes=[]
   + size=86x16 cursor=(9,0,vis=True) alt=False modes=[]
@@ -707,26 +710,25 @@
     │^ ^^^^ ^^^^^ ^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^                                            │
     │                                                                                      │
     │                                                                                      │
-    ...
       r0[9..19]: fg=cyan
       r0[20..21]: fg=blue
   -   r1[0..1]: fg=cyan
-  +   r1[0..1]: fg=green
   -   r1[10..15]: fg=blue
   -   r1[16..17]: fg=blue
   -   r2[0..1]: fg=cyan
   -   r2[10..21]: fg=cyan
-  +   r1[9..21]: fg=cyan
   -   r2[28..29]: fg=blue
-  +   r1[22..23]: fg=blue
   -   r2[30..59]: fg=blue
-  +   r2[0..1]: fg=red
   -   r3[0..1]: fg=cyan
   -   r3[10..22]: fg=cyan
-  +   r2[17..28]: fg=cyan
   -   r3[29..30]: fg=blue
-  +   r2[30..86]: fg=red
   -   r3[31..61]: fg=blue
+  +   r1[0..1]: fg=green
+  +   r1[9..21]: fg=cyan
+  +   r1[22..23]: fg=blue
+  +   r2[0..1]: fg=red
+  +   r2[17..28]: fg=cyan
+  +   r2[30..86]: fg=red
   +   r3[0..64]: fg=red
   +   r4[0..29]: fg=red
   +   r5[0..34]: fg=red
@@ -905,6 +907,7 @@
   row 2 cols 0..30: 'Receiving objects: 64% (32/50)' -> 'Interrupted by user.          '
   row 3 cols 0..24: '⠋ Syncing beta ...  0.1s' -> '                        '
   row 4 cols 0..36: '                                    ' -> 'Summary: 2 repos, 1 synced, 0 failed'
+  row 5 cols 0..44: '                                            ' -> '→ Full debug log: ~/.vcspull/logs/sigint.log'
   styles: r3[0..1]: fg=cyan, r3[10..14]: fg=cyan -> r2[0..20]: fg=yellow, r4[0..8]: fg=cyan, r4[9..10]: fg=cyan (+4 more)
   - size=78x12 cursor=(3,24,vis=False) alt=False modes=[]
   + size=78x12 cursor=(6,0,vis=True) alt=False modes=[]
@@ -927,13 +930,12 @@
     │^ ^^^^ ^^^^^ ^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^                                  │
     │                                                                              │
     │                                                                              │
-    ...
       r0[9..14]: fg=cyan
       r0[15..16]: fg=blue
-  +   r2[0..20]: fg=yellow
   -   r3[0..1]: fg=cyan
-  +   r4[0..8]: fg=cyan
   -   r3[10..14]: fg=cyan
+  +   r2[0..20]: fg=yellow
+  +   r4[0..8]: fg=cyan
   +   r4[9..10]: fg=cyan
   +   r4[18..19]: fg=green
   +   r4[28..29]: fg=red
@@ -1047,7 +1049,7 @@
     r8[10..20]: fg=cyan
 # ---
 # name: test_cli_sync_untrusted_project_drilldown_pty_vt_snapshots[trust_prompt_pty_declined_done]
-  size=80x23 cursor=(21,0,vis=True) alt=False modes=[]
+  libvt-frame 2 23x80
   ┌────────────────────────────────────────────────────────────────────────────────┐
   │! ~/work/demo-proj/.vcspull.yaml                                                │
   │  would check 12 repositories out outside its directory:                        │
@@ -1073,11 +1075,32 @@
   │                                                                                │
   │                                                                                │
   └────────────────────────────────────────────────────────────────────────────────┘
-  styles:
-    r20[0..37]: fg=yellow
+  row 0 used=32 written=32
+  row 1 used=56 written=56
+  row 2 used=22 written=22
+  row 3 used=34 written=34
+  row 4 used=36 written=36
+  row 5 used=37 written=37
+  row 6 used=22 written=22
+  row 7 used=21 written=21
+  row 8 used=21 written=21
+  row 9 used=21 written=21
+  row 10 used=21 written=21
+  row 11 used=21 written=21
+  row 12 used=21 written=21
+  row 13 used=21 written=21
+  row 14 used=21 written=21
+  row 15 used=21 written=21
+  row 16 used=21 written=21
+  row 17 used=21 written=21
+  row 18 used=35 written=35
+  row 19 used=56 written=56
+  row 20 used=37 written=37
+  style 20,0:37 fg=ansi:yellow bg=default
+  cursor 21,0 block visible
 # ---
 # name: test_cli_sync_untrusted_project_drilldown_pty_vt_snapshots[trust_prompt_pty_level0]
-  size=80x23 cursor=(18,34,vis=True) alt=False modes=[]
+  libvt-frame 2 23x80
   ┌────────────────────────────────────────────────────────────────────────────────┐
   │! ~/work/demo-proj/.vcspull.yaml                                                │
   │  would check 12 repositories out outside its directory:                        │
@@ -1103,9 +1126,29 @@
   │                                                                                │
   │                                                                                │
   └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=32 written=32
+  row 1 used=56 written=56
+  row 2 used=22 written=22
+  row 3 used=34 written=34
+  row 4 used=36 written=36
+  row 5 used=37 written=37
+  row 6 used=22 written=22
+  row 7 used=21 written=21
+  row 8 used=21 written=21
+  row 9 used=21 written=21
+  row 10 used=21 written=21
+  row 11 used=21 written=21
+  row 12 used=21 written=21
+  row 13 used=21 written=21
+  row 14 used=21 written=21
+  row 15 used=21 written=21
+  row 16 used=21 written=21
+  row 17 used=21 written=21
+  row 18 used=34 written=34
+  cursor 18,34 block visible
 # ---
 # name: test_cli_sync_untrusted_project_drilldown_pty_vt_snapshots[trust_prompt_pty_level1]
-  size=80x23 cursor=(5,36,vis=True) alt=False modes=[]
+  libvt-frame 2 23x80
   ┌────────────────────────────────────────────────────────────────────────────────┐
   │! ~/work/demo-proj/.vcspull.yaml                                                │
   │  would check 12 repositories out outside its directory:                        │
@@ -1131,6 +1174,13 @@
   │                                                                                │
   │                                                                                │
   └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=32 written=32
+  row 1 used=56 written=56
+  row 2 used=22 written=22
+  row 3 used=34 written=34
+  row 4 used=36 written=36
+  row 5 used=36 written=36
+  cursor 5,36 block visible
 # ---
 # name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_delta]
   header: size=96x22 cursor=(3,44,vis=False) alt=False modes=[] -> size=96x22 cursor=(15,0,vis=True) alt=False modes=[]
@@ -1138,6 +1188,14 @@
   row 2 cols 0..29: 'Receiving objects: 12% (6/50)' -> '                             '
   row 3 cols 0..49: '⠋ Syncing hung-analytics-warehouse ...  0.1s     ' -> 'Summary: 2 repos, 1 synced, 1 failed, 1 timed out'
   row 5 cols 0..36: '                                    ' -> 'Timed out: 1 repository exceeded 1s.'
+  row 6 cols 2..86: '                                                                                    ' -> '- hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (1.0s elapsed)'
+  row 8 cols 0..61: '                                                             ' -> '→ Rerun just the affected repositories with a larger timeout:'
+  row 9 cols 4..76: '                                                                        ' -> "vcspull sync --workspace '~/code' --timeout 120 hung-analytics-warehouse"
+  row 10 cols 0..47: '                                               ' -> '→ Or with verbose logging to diagnose the hang:'
+  row 11 cols 4..80: '                                                                            ' -> "vcspull sync --workspace '~/code' --timeout 120 -vv hung-analytics-warehouse"
+  row 12 cols 0..68: '                                                                    ' -> '→ Probe each repository manually (these should return in under 10s):'
+  row 13 cols 4..93: '                                                                                         ' -> "GIT_TERMINAL_PROMPT=0 timeout 10 git -C '~/code/hung-analytics-warehouse' fetch --dry-run"
+  row 14 cols 0..45: '                                             ' -> '→ Full debug log: ~/.vcspull/logs/timeout.log'
   styles: r3[0..1]: fg=cyan, r3[10..34]: fg=cyan -> r1[0..1]: fg=yellow, r1[12..36]: fg=cyan, r1[43..47]: fg=yellow (+18 more)
   - size=96x22 cursor=(3,44,vis=False) alt=False modes=[]
   + size=96x22 cursor=(15,0,vis=True) alt=False modes=[]
@@ -1183,12 +1241,11 @@
     │^ ^^^^ ^^^^^ ^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^                                                   │
     │                                                                                                │
     │                                                                                                │
-    ...
       r0[9..17]: fg=cyan
       r0[18..19]: fg=blue
   -   r3[0..1]: fg=cyan
-  +   r1[0..1]: fg=yellow
   -   r3[10..34]: fg=cyan
+  +   r1[0..1]: fg=yellow
   +   r1[12..36]: fg=cyan
   +   r1[43..47]: fg=yellow
   +   r1[48..49]: fg=blue
@@ -1383,6 +1440,7 @@
   row 1 cols 0..55: '⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)' -> '✓ Synced vcspull → ~/code/vcspull                      '
   row 2 cols 10..54: 'vcspull  0.1s · Resolving deltas: 50% (7/14)' -> '[2/5] · 0.1s                                '
   row 3 cols 0..39: '  … +2 more syncing                    ' -> '⠋ Syncing tmuxp  0.1s · Fetching origin'
+  row 4 cols 0..46: '                                              ' -> '⠋ Syncing libtmux  0.1s · Counting objects: 12'
   styles: r0[0..1]: fg=cyan, r0[10..15]: fg=blue, r1[0..1]: fg=cyan (+7 more) -> r0[0..1]: fg=green, r0[9..15]: fg=cyan, r1[0..1]: fg=green (+12 more)
   - size=72x7 cursor=(3,19,vis=False) alt=False modes=[LNM]
   + size=72x7 cursor=(4,46,vis=False) alt=False modes=[LNM]
@@ -1407,17 +1465,17 @@
     └────────────────────────────────────────────────────────────────────────┘
     styles:
   -   r0[0..1]: fg=cyan
-  +   r0[0..1]: fg=green
   -   r0[10..15]: fg=blue
+  +   r0[0..1]: fg=green
   +   r0[9..15]: fg=cyan
       r0[16..17]: fg=blue
   -   r1[0..1]: fg=cyan
-  +   r1[0..1]: fg=green
   -   r1[10..16]: fg=cyan
-  +   r1[9..16]: fg=cyan
   -   r1[23..24]: fg=blue
-  +   r1[17..18]: fg=blue
   -   r1[25..55]: fg=blue
+  +   r1[0..1]: fg=green
+  +   r1[9..16]: fg=cyan
+  +   r1[17..18]: fg=blue
       r2[0..1]: fg=cyan
   -   r2[10..17]: fg=cyan
   -   r2[24..25]: fg=blue
@@ -1527,12 +1585,11 @@
     │^ ^^^^^^^ ^^^^^^ ^^^  ^^^^                                          │
     │                                                                    │
     │                                                                    │
-    ...
     └────────────────────────────────────────────────────────────────────┘
     styles:
   -   r3[0..1]: fg=cyan
-  +   r0[0..1]: fg=green
   -   r3[10..16]: fg=cyan
+  +   r0[0..1]: fg=green
   +   r0[9..15]: fg=cyan
   +   r0[16..17]: fg=blue
   +   r1[0..1]: fg=green
