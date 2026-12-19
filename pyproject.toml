@@ -159,6 +159,8 @@ sphinx-gp-sitemap = false
 sphinx-gp-theme = false
 sphinx-ux-autodoc-layout = false
 sphinx-ux-badges = false
+# Adopt ruff releases immediately, bypassing the global cooldown.
+ruff = false
 
 [tool.ty.environment]
 python-version = "3.11"
