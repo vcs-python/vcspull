@@ -167,7 +167,7 @@ jobs:
 
 
           probe_code = """
-          import json, os, sys
+          import dataclasses, json, os, sys
           import libvt
           from libvt.contrib import accelerator
 
@@ -184,9 +184,9 @@ jobs:
               "reason": st.reason,
               "library_path": st.library,
               "library": os.path.basename(st.library) if st.library else None,
-              "counters": c,
-              "native_calls": c.get("native_calls", 0),
-              "bytes_applied": c.get("bytes_applied", 0),
+              "counters": dataclasses.asdict(c),
+              "native_calls": c.native_calls,
+              "bytes_applied": c.bytes_applied,
           }
           with open(out_path, "w", encoding="utf-8") as fh:
               json.dump(data, fh)
@@ -252,7 +252,7 @@ jobs:
               "ascii_scroll_ms": ascii_scroll_ms,
               "full_redraw_ms": full_redraw_ms,
               "styled_redraw_ms": styled_redraw_ms,
-              "native_calls": accelerator.counters().get("native_calls", 0),
+              "native_calls": accelerator.counters().native_calls,
           }
           with open(out_path, "w", encoding="utf-8") as fh:
               json.dump(data, fh)
@@ -274,7 +274,7 @@ jobs:
               }
 
           suite_code = """
-          import json, sys, time
+          import dataclasses, json, sys, time
           import pytest
           from libvt.contrib import accelerator
 
@@ -293,10 +293,10 @@ jobs:
               "py_cpu_s": py_cpu_s,
               "active": st.active,
               "library_path": st.library,
-              "native_calls": c.get("native_calls", 0),
-              "bytes_applied": c.get("bytes_applied", 0),
-              "refusals": c.get("refusals", {}),
-              "counters": c,
+              "native_calls": c.native_calls,
+              "bytes_applied": c.bytes_applied,
+              "refusals": c.refusals,
+              "counters": dataclasses.asdict(c),
           }
           with open(out_path, "w", encoding="utf-8") as fh:
               json.dump(data, fh)
