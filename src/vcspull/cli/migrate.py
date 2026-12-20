@@ -11,7 +11,7 @@ import typing as t
 
 from colorama import Fore, Style
 
-from vcspull._internal import scopes
+from vcspull._internal import preview, scopes
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
@@ -26,6 +26,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
 )
+from vcspull.exc import MultipleConfigError
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def create_migrate_subparser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-_MIGRATE_ENTRY_PREVIEW_LIMIT = 10
+_MIGRATE_ENTRY_PREVIEW_LIMIT = preview.LIST_PREVIEW_LIMIT
 
 
 def migrate_config(
@@ -210,7 +211,11 @@ def migrate_single_config(
         )
         return False
 
-    for workspace_label, repo_name, backend in dropped_shallow:
+    shown_dropped, remaining_dropped = preview.slice_preview(
+        dropped_shallow,
+        preview.LIST_PREVIEW_LIMIT,
+    )
+    for workspace_label, repo_name, backend in shown_dropped:
         log.warning(
             "%s!%s %s: workspace %r, repository %r: dropped unsupported legacy "
             "'shallow' option for %s repository",
@@ -220,6 +225,16 @@ def migrate_single_config(
             workspace_label,
             repo_name,
             backend,
+        )
+    if remaining_dropped > 0:
+        log.warning(
+            "  %s…%s and %s%d%s more %s",
+            Fore.YELLOW,
+            Style.RESET_ALL,
+            Fore.YELLOW,
+            remaining_dropped,
+            Style.RESET_ALL,
+            "entry" if remaining_dropped == 1 else "entries",
         )
 
     if change_count == 0:
@@ -328,10 +343,21 @@ def migrate_config_file(
     """
     if migrate_all:
         cwd = pathlib.Path.cwd()
-        sources = scopes.resolve_sources(
-            cwd=cwd,
-            include_project=include_project,
-        )
+        ambiguous_all = False
+        sources: tuple[scopes.ConfigSource, ...] = ()
+        try:
+            sources = scopes.resolve_sources(
+                cwd=cwd,
+                include_project=include_project,
+            )
+        except MultipleConfigError:
+            ambiguous_all = True
+        if ambiguous_all:
+            log.error(
+                "Multiple home config files found, please specify one with -f/--file",
+            )
+            return 1
+
         if not sources:
             log.error(
                 "%s✗%s No configuration files found.",

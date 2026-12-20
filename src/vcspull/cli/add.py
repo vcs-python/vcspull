@@ -18,7 +18,7 @@ import yaml
 from colorama import Fore, Style
 from libvcs.url.git import GitURL
 
-from vcspull._internal import scopes
+from vcspull._internal import preview, scopes
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
@@ -2182,8 +2182,14 @@ def handle_add_command(args: argparse.Namespace) -> None:
     # Offering the choice inline keeps URL mode to a single prompt: confirming
     # accepts the default root, a number picks a different declared one.
     offer_choice = len(workspace_candidates) > 1
-    answers = "[y/N]" if not offer_choice else f"[y/N/1-{len(workspace_candidates)}]"
     interactive = not args.dry_run and not getattr(args, "assume_yes", False)
+    has_more_workspaces = len(workspace_candidates) > preview.LIST_PREVIEW_LIMIT
+    if not (offer_choice and interactive):
+        answers = "[y/N]"
+    elif has_more_workspaces:
+        answers = f"[y/N/1-{len(workspace_candidates)}/?]"
+    else:
+        answers = f"[y/N/1-{len(workspace_candidates)}]"
     # Only an answered choice can move the workspace, so anything else is
     # already settled and previews in place.
     workspace_settled = not (offer_choice and interactive)
@@ -2375,7 +2381,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
             Style.RESET_ALL,
         )
 
-    if offer_choice:
+    if offer_choice and interactive:
         log.info(
             "  %s•%s workspace roots in %s%s%s:",
             Fore.BLUE,
@@ -2384,7 +2390,11 @@ def handle_add_command(args: argparse.Namespace) -> None:
             PrivatePath(config_file_path),
             Style.RESET_ALL,
         )
-        for index, candidate in enumerate(workspace_candidates, start=1):
+        shown_workspaces, remaining_workspaces = preview.slice_preview(
+            workspace_candidates,
+            preview.LIST_PREVIEW_LIMIT,
+        )
+        for index, candidate in enumerate(shown_workspaces, start=1):
             log.info(
                 "      %s%d)%s %s%s%s%s",
                 Fore.YELLOW,
@@ -2395,8 +2405,17 @@ def handle_add_command(args: argparse.Namespace) -> None:
                 Style.RESET_ALL,
                 " (default)" if index == 1 else "",
             )
+        if remaining_workspaces > 0:
+            log.info(
+                "      %s…%s and %s%d%s more %s (enter '?' to list all)",
+                Fore.BLUE,
+                Style.RESET_ALL,
+                Fore.YELLOW,
+                remaining_workspaces,
+                Style.RESET_ALL,
+                "workspace root" if remaining_workspaces == 1 else "workspace roots",
+            )
 
-    prompt_text = f"{Fore.CYAN}?{Style.RESET_ALL} {question} {answers}: "
     prompted = False
 
     if args.dry_run:
@@ -2421,11 +2440,32 @@ def handle_add_command(args: argparse.Namespace) -> None:
         )
     else:
         prompted = True
-        try:
-            response = ask(prompt_text)
-        except EOFError:
-            response = ""
-        answer = response.strip().lower()
+        expanded_workspaces = not has_more_workspaces
+        while True:
+            prompt_text = f"{Fore.CYAN}?{Style.RESET_ALL} {question} {answers}: "
+            try:
+                response = ask(prompt_text)
+            except EOFError:
+                response = ""
+            answer = response.strip().lower()
+            if offer_choice and answer == "?" and not expanded_workspaces:
+                for index, candidate in enumerate(
+                    workspace_candidates[preview.LIST_PREVIEW_LIMIT :],
+                    start=preview.LIST_PREVIEW_LIMIT + 1,
+                ):
+                    log.info(
+                        "      %s%d)%s %s%s%s",
+                        Fore.YELLOW,
+                        index,
+                        Style.RESET_ALL,
+                        Fore.MAGENTA,
+                        candidate,
+                        Style.RESET_ALL,
+                    )
+                expanded_workspaces = True
+                answers = f"[y/N/1-{len(workspace_candidates)}]"
+                continue
+            break
 
         chosen: str | None = None
         if answer in {"y", "yes"}:

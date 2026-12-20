@@ -11,6 +11,7 @@ import typing as t
 import pytest
 import yaml
 
+from tests.helpers import write_config
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import ConfigScope, classify_scope
@@ -1472,3 +1473,39 @@ def test_discover_shared_handle_refusal_project_warning_and_aliased_checkout(
         "Adding 'proj-handle': name 'proj-handle' equals the alias" in msg
         for msg in warning_messages
     )
+
+
+def test_discover_caps_large_preview(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Discover caps >10 preview and import logs."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    scan_dir = tmp_path / "many"
+    scan_dir.mkdir()
+    for idx in range(13):
+        init_git_repo(
+            scan_dir / f"repo-{idx:02d}",
+            f"git+https://example.com/repo-{idx:02d}.git",
+        )
+
+    write_config(tmp_path / ".vcspull.yaml", "{}\n")
+    # discover writes all 13 and caps logs at 10
+    discover_repos(
+        scan_dir_str=str(scan_dir),
+        config_file_path_str=None,
+        recursive=False,
+        workspace_root_override=None,
+        yes=True,
+        dry_run=False,
+    )
+    plain = re.sub(
+        r"\x1b\[[0-9;]*m",
+        "",
+        "\n".join(record.getMessage() for record in caplog.records),
+    )
+    assert plain.count("and 3 more repositories") == 2
