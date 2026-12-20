@@ -955,7 +955,7 @@ def test_cli_sync_pty_live_resize_and_cleanup(
             assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
 
-            pty.resize(rows=20, cols=58)
+            await pty.resize(rows=20, cols=58)
             resized_snap = await pty.wait_for(
                 lambda snap: (
                     snap.cols == 58 and snap.rows == 20 and "Syncing [0/2]" in snap.text
@@ -1078,7 +1078,7 @@ def test_cli_sync_pty_sigint_restores_cursor_and_clears_panel(
             assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
 
-            pty.send(b"\x03")
+            await pty.send(b"\x03")
             final_snap = await pty.wait_for(lambda _: pty.eof, timeout=8.0)
             rc = await pty.process.wait()
             assert rc == -signal.SIGINT, f"rc={rc}\n{final_snap.text}"

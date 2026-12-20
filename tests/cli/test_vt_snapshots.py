@@ -631,7 +631,7 @@ def test_cli_sync_dry_run_color_modes_vt_snapshots(
     term = vt_factory(rows=11, cols=78)
     term.feed(b"\x1b[20h" + raw)
     rendered = serialize_vt_snapshot(term)
-    assert ("\nstyles:\n" in rendered) is expect_styles
+    assert ("\nstyle " in rendered) is expect_styles
     assert term == vt_snapshot
 
 
@@ -764,7 +764,7 @@ def test_cli_status_detailed_vt_snapshots(
     term = vt_factory(rows=14, cols=74)
     term.feed(b"\x1b[20h" + raw)
     rendered = serialize_vt_snapshot(term)
-    assert ("\nstyles:\n" in rendered) is expect_styles
+    assert ("\nstyle " in rendered) is expect_styles
     assert term == vt_snapshot
 
 
@@ -859,7 +859,7 @@ def test_cli_list_tree_worktrees_vt_snapshots(
     term = vt_factory(rows=11, cols=74)
     term.feed(b"\x1b[20h" + raw)
     rendered = serialize_vt_snapshot(term)
-    assert ("\nstyles:\n" in rendered) is expect_styles
+    assert ("\nstyle " in rendered) is expect_styles
     assert term == vt_snapshot
 
 
@@ -917,11 +917,11 @@ def test_cli_search_mid_token_highlight_vt_snapshots(
     term = vt_factory(rows=4, cols=74)
     term.feed(b"\x1b[20h" + raw)
     rendered = serialize_vt_snapshot(term)
-    assert ("\nstyles:\n" in rendered) is expect_styles
+    assert ("\nstyle " in rendered) is expect_styles
     if expect_styles:
-        assert "r0[2..9]: fg=cyan" in rendered
-        assert "r0[9..13]: fg=magenta" in rendered
-        assert "r0[13..23]: fg=cyan" in rendered
+        assert "style 0,2:9 fg=ansi:cyan" in rendered
+        assert "style 0,9:13 fg=ansi:magenta" in rendered
+        assert "style 0,13:23 fg=ansi:cyan" in rendered
     assert term == vt_snapshot
 
 
@@ -977,7 +977,7 @@ def test_simple_log_formatter_vt_snapshots(
     term = vt_factory(rows=4, cols=68)
     term.feed(b"\x1b[20h" + stream.getvalue().encode("utf-8"))
     rendered = serialize_vt_snapshot(term)
-    assert ("\nstyles:\n" in rendered) is expect_styles
+    assert ("\nstyle " in rendered) is expect_styles
     assert term == vt_snapshot
 
 
@@ -1061,7 +1061,7 @@ def test_vcspull_help_formatter_vt_snapshots(
     term = vt_factory(rows=14, cols=76)
     term.feed(b"\x1b[20h" + desc_text.encode("utf-8"))
     rendered = serialize_vt_snapshot(term)
-    assert ("\nstyles:\n" in rendered) is themed
+    assert ("\nstyle " in rendered) is themed
     assert term == vt_snapshot
 
 
@@ -2113,7 +2113,7 @@ def test_cli_sync_sigint_pty_vt_snapshots(
                 name="sigint_pty_mid"
             )
 
-            pty.send(b"\x03")
+            await pty.send(b"\x03")
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=8.0)
             rc = await pty.process.wait()
             assert rc == -signal.SIGINT
@@ -2136,12 +2136,12 @@ def test_cli_sync_sigint_pty_vt_snapshots(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
-def test_cli_sync_untrusted_project_drilldown_pty_vt_snapshots(
+def test_cli_sync_escaping_project_skipped_pty_vt_snapshots(
     tmp_path: pathlib.Path,
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
-    """Escaping project config snapshots ``[y/N/always/?]`` drill-down and decline."""
+    """Escaping project config is skipped with a one-line warning, no prompt."""
     fake_home = tmp_path / "home"
     proj_dir = fake_home / "work" / "demo-proj"
     proj_dir.mkdir(parents=True)
@@ -2183,35 +2183,23 @@ def test_cli_sync_untrusted_project_drilldown_pty_vt_snapshots(
             cwd=proj_dir,
             tty_mode="cooked",
         ) as pty:
-            lvl1_snap = await pty.wait_for("[y/N/always/?] ", timeout=8.0)
-            assert lvl1_snap.cursor is not None
-            assert lvl1_snap.cursor.visible is True
-            assert lvl1_snap == vt_snapshot(name="trust_prompt_pty_level1")
-
-            pty.send("?\r")
-            lvl0_snap = await pty.wait_for("[y/N/always] ", timeout=8.0)
-            assert lvl0_snap.cursor is not None
-            assert lvl0_snap.cursor.visible is True
-            assert lvl0_snap == vt_snapshot(name="trust_prompt_pty_level0")
-
-            pty.send("n\r")
             done_snap = await pty.wait_for(lambda _: pty.eof, timeout=8.0)
             rc = await pty.process.wait()
             assert rc == 0
-            assert "skipping untrusted config" in done_snap.text
+            assert "skipping " in done_snap.text
             assert "No repositories matched the criteria." in done_snap.text
-            assert done_snap == vt_snapshot(name="trust_prompt_pty_declined_done")
+            assert done_snap == vt_snapshot(name="escaping_project_pty_skipped_done")
 
     asyncio.run(_exercise())
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
-def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
+def test_cli_sync_explicit_escaping_project_live_pty_vt_snapshots(
     tmp_path: pathlib.Path,
     vt_pty: PtyFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
-    """Accepting escaping trust prompt transitions into live ``sync`` spinner."""
+    """An explicit ``--file`` escaping project config runs the live ``sync`` spinner."""
     from libvt.testing import vt_screen
 
     real_git = shutil.which("git")
@@ -2268,6 +2256,8 @@ def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
         "-c",
         "from vcspull.cli import cli; cli()",
         "sync",
+        "--file",
+        str(proj_dir / ".vcspull.yaml"),
         "--color",
         "always",
         "--jobs",
@@ -2286,9 +2276,6 @@ def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
             cwd=proj_dir,
             tty_mode="cooked",
         ) as pty:
-            await pty.wait_for("[y/N/always] ", timeout=8.0)
-            pty.send("y\r")
-
             mid_snap = await pty.wait_for(
                 lambda snap: (
                     "✓ Synced key-sync" in snap.text
@@ -2303,7 +2290,7 @@ def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
             assert mid_snap.cursor is not None
             assert mid_snap.cursor.visible is False
             assert vt_screen(mid_snap, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
-                name="trust_prompt_pty_accept_mid"
+                name="explicit_file_pty_mid"
             )
 
             gate_file.write_text("go", encoding="utf-8")
@@ -2316,7 +2303,7 @@ def test_cli_sync_untrusted_project_accept_live_pty_vt_snapshots(
             assert "✓ Synced shared-sdk" in done_snap.text
             assert "Summary: 2 repos, 2 synced, 0 failed" in done_snap.text
             assert vt_screen(done_snap, scrubbers=_SYNC_SCRUBBERS) == vt_snapshot(
-                name="trust_prompt_pty_accept_done"
+                name="explicit_file_pty_done"
             )
 
     asyncio.run(_exercise())
