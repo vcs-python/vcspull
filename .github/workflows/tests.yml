@@ -135,7 +135,7 @@ jobs:
           run_suite = os.environ.get("RUN_SUITE", "false").lower() == "true"
           require_suite_native = os.environ.get("REQUIRE_SUITE_NATIVE_CALLS", "true").lower() == "true"
           vt_tests = shlex.split(os.environ["VT_TESTS"])
-          expected_version = "0.0.1a9"
+          expected_version = "0.0.1a15"
 
 
           def run_child(
