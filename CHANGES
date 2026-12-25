@@ -101,6 +101,13 @@ did not join with those of {ref}`cli-list` on `workspace_root`. Both now print
 the workspace root as the configuration file spells it, in `--json` and
 `--ndjson` output.
 
+#### `--workspace` alone says what is missing (#634)
+
+`vcspull sync --workspace ~/code/` printed the full help text and exited 0, so a
+script could not tell that nothing was synced. {ref}`cli-sync` now asks for
+`--all` or a repository pattern, {ref}`cli-search` asks for a query, and both
+exit 2. Without any selector they still print help and exit 0.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

@@ -196,6 +196,9 @@ $ vcspull sync --workspace ~/code/ --all
 $ vcspull sync --workspace-root ~/code/ --all
 ```
 
+The filter narrows a selection, so it needs `--all` or a pattern. Without
+either, `sync` names what is missing and exits 2.
+
 ## Including worktrees
 
 Synchronize configured Git worktrees alongside each repository's main checkout

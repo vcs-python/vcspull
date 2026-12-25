@@ -908,3 +908,52 @@ def test_search_prints_workspace_root_as_list_does(
     roots = workspace_roots("search", "pallets")
     assert roots == workspace_roots("list")
     assert roots["flask"] == "~/code/"
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        (
+            "sync --workspace ~/code/",
+            "vcspull sync: error: --workspace needs --all or a repository pattern",
+        ),
+        (
+            "sync --dry-run --json -w ~/code/",
+            "vcspull sync: error: --workspace needs --all or a repository pattern",
+        ),
+        (
+            "search --workspace-root ~/code/",
+            "vcspull search: error: --workspace needs a query to search for",
+        ),
+    ],
+)
+def test_workspace_alone_says_what_to_add(
+    command: str,
+    message: str,
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A filter without a selection is a usage error, not a request for help."""
+    status: object = 0
+    try:
+        cli(command.split())
+    except SystemExit as error:
+        status = error.code
+
+    captured = capsys.readouterr()
+    assert (status, captured.out) == (2, "")
+    assert captured.err.splitlines()[-1] == message
+
+
+@pytest.mark.parametrize("command", ["sync", "search"])
+def test_no_selection_prints_help(
+    command: str,
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Without any selector the command still prints its help and succeeds."""
+    cli([command])
+
+    captured = capsys.readouterr()
+    assert captured.out.startswith(f"usage: vcspull {command}")
+    assert captured.err == ""
