@@ -210,7 +210,7 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help=(
             "Workspace root directory in config (e.g., '~/projects/'). "
-            "If not specified, uses the scan directory. "
+            "If not specified, uses the directory that holds each repo. "
             "Applies the workspace root to all discovered repos."
         ),
     )
@@ -586,7 +586,7 @@ def discover_repos(
                     )
                     continue
 
-                workspace_path = override_workspace_path or scan_dir
+                workspace_path = override_workspace_path or repo_path.parent
                 repo_shallow, repo_depth = resolve_clone_depth(
                     repo_path,
                     explicit_shallow=shallow,
@@ -681,7 +681,6 @@ def discover_repos(
                 preserve_cwd_label=preserve_cwd_label,
             )
             workspace_map[workspace_path] = workspace_label
-            raw_config.setdefault(workspace_label, {})
 
         checkout_dir = pathlib.Path(os.path.normpath(workspace_path / name))
         target_section = raw_config.get(workspace_label, {})

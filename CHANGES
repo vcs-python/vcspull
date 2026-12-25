@@ -67,6 +67,14 @@ file, the line, and the reason.
 last of several sections that share a workspace root, which deleted the
 repositories in the others. Both now write every section back.
 
+#### `vcspull discover --recursive` records where a checkout is (#631)
+
+{ref}`cli-discover` `--recursive` added every repository under the scanned
+directory, so `~/code/python/flask` was recorded as `~/code/flask`, even when it
+was already configured. Each repository now goes under the directory that holds
+it, and one that is already configured there is skipped. Pass `--workspace` to
+put them all under one workspace root.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

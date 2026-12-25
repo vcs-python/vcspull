@@ -90,7 +90,11 @@ DISCOVER_FIXTURES: list[DiscoverFixture] = [
         config_relpath=".vcspull.yaml",
         preexisting_config=None,
         user_input=None,
-        expected_workspace_labels={"~/code/"},
+        expected_workspace_labels={
+            "~/code/",
+            "~/code/subdir/",
+            "~/code/subdir/nested/",
+        },
         merge_duplicates=True,
         preexisting_yaml=None,
     ),
@@ -572,6 +576,81 @@ def test_discover_no_merge_keeps_every_repeated_section(
             },
         ),
     ]
+
+
+class DiscoverNestedFixture(t.NamedTuple):
+    """Fixture for recursive scans of ``~/code``, which holds ``python/flask``."""
+
+    test_id: str
+    config: str
+    extra_args: list[str]
+    expected: dict[str, dict[str, object]]
+
+
+_FLASK = "git+https://github.com/pallets/flask.git"
+
+DISCOVER_NESTED_FIXTURES: list[DiscoverNestedFixture] = [
+    DiscoverNestedFixture(
+        test_id="recorded-under-its-own-directory",
+        config="",
+        extra_args=[],
+        expected={"~/code/python/": {"flask": {"repo": _FLASK}}},
+    ),
+    DiscoverNestedFixture(
+        test_id="already-configured",
+        config=f"~/code/python/:\n  flask: {_FLASK}\n",
+        extra_args=[],
+        expected={"~/code/python/": {"flask": _FLASK}},
+    ),
+    DiscoverNestedFixture(
+        test_id="already-configured-through-path",
+        config=(
+            f"~/work/:\n  web:\n    repo: {_FLASK}\n    path: ~/code/python/flask\n"
+        ),
+        extra_args=[],
+        expected={"~/work/": {"web": {"repo": _FLASK, "path": "~/code/python/flask"}}},
+    ),
+    DiscoverNestedFixture(
+        test_id="workspace-overrides",
+        config="",
+        extra_args=["--workspace", "~/work/"],
+        expected={"~/work/": {"flask": {"repo": _FLASK}}},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(DiscoverNestedFixture._fields),
+    DISCOVER_NESTED_FIXTURES,
+    ids=[fixture.test_id for fixture in DISCOVER_NESTED_FIXTURES],
+)
+def test_discover_recursive_uses_the_directory_of_each_checkout(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    test_id: str,
+    config: str,
+    extra_args: list[str],
+    expected: dict[str, dict[str, object]],
+) -> None:
+    """``discover --recursive`` records where a checkout is, not where it scanned."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    init_git_repo(tmp_path / "code" / "python" / "flask", _FLASK)
+    config_file = tmp_path / "repos.yaml"
+    config_file.write_text(config, encoding="utf-8")
+
+    cli(
+        [
+            "discover",
+            "~/code",
+            "--recursive",
+            "--file",
+            str(config_file),
+            "--yes",
+            *extra_args,
+        ]
+    )
+
+    assert yaml.safe_load(config_file.read_text(encoding="utf-8")) == expected
 
 
 def test_discover_detects_shallow_clone(
