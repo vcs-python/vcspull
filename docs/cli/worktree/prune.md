@@ -44,6 +44,10 @@ Prune worktrees for specific repositories:
 $ vcspull worktree prune 'myproject'
 ```
 
+If an entry does not apply on this machine, prune keeps the worktrees it names,
+and all others of that repository unless another definition is in use. See
+{ref}`config-conditions-skipped`.
+
 ## JSON output
 
 ```console

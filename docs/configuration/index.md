@@ -35,6 +35,12 @@ Give repeated directory names like `docs` a distinct command-line handle.
 Name a set of repositories and select it from the command line.
 :::
 
+:::{grid-item-card} Per-machine conditions
+:link: conditions
+:link-type: doc
+Share one file and let each machine sync the repositories meant for it.
+:::
+
 :::{grid-item-card} Config Generation
 :link: generation
 :link-type: doc
@@ -146,6 +152,22 @@ Sync the entries in the `web` group, from every workspace root:
 
 ```console
 $ vcspull sync --group web
+```
+
+````
+
+````{tab} Conditions
+
+```{literalinclude} ../../examples/conditions.yaml
+:language: yaml
+
+```
+
+`caddy` is for machines that set `VCSPULL_ROLE`. To sync it on another one, set
+the variable for one run:
+
+```console
+$ VCSPULL_ROLE=web vcspull sync --all
 ```
 
 ````
@@ -516,5 +538,6 @@ git+ssh://git@github.com/tony/kaptan.git
 scopes
 aliases
 groups
+conditions
 generation
 ```
