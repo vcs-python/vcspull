@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import copy
 import json
 import pathlib
@@ -346,8 +347,96 @@ _DuplicateTrackingSafeLoader.add_constructor(
 )
 
 
+def _key_location(path: tuple[object, ...]) -> str:
+    """Return where a key sits in a configuration file.
+
+    Examples
+    --------
+    >>> _key_location(("~/code/", "flask", "worktrees", 0, "dir"))
+    "'~/code/' -> 'flask' -> 'worktrees'[0] -> 'dir'"
+    """
+    location = ""
+    for part in path:
+        if isinstance(part, int):
+            location += f"[{part}]"
+        else:
+            location += f"{' -> ' if location else ''}{part!r}"
+    return location
+
+
+def _repeated_yaml_keys(root: yaml.nodes.Node | None) -> list[str]:
+    r"""Return the keys below the top level that a mapping names more than once.
+
+    Keys that a merge (``<<``) brings in are not repeats, and top-level keys are
+    left out because their sections are merged.
+
+    Examples
+    --------
+    >>> _repeated_yaml_keys(yaml.compose("~/a/:\n  x: u\n  x: v\n~/a/:\n  x: w\n"))
+    ["'~/a/' -> 'x'"]
+    >>> _repeated_yaml_keys(yaml.compose("a: &b {x: u}\nc: {<<: *b, x: v}\n"))
+    []
+    """
+    found: list[str] = []
+    visited: set[int] = set()
+
+    def visit(node: yaml.nodes.Node, path: tuple[object, ...]) -> None:
+        if id(node) in visited:
+            return
+        visited.add(id(node))
+        if isinstance(node, yaml.nodes.SequenceNode):
+            for index, item in enumerate(node.value):
+                visit(item, (*path, index))
+        elif isinstance(node, yaml.nodes.MappingNode):
+            counts: collections.Counter[tuple[str, str]] = collections.Counter()
+            for key_node, value_node in node.value:
+                here = (*path, str(key_node.value))
+                if (
+                    isinstance(key_node, yaml.nodes.ScalarNode)
+                    and key_node.tag != "tag:yaml.org,2002:merge"
+                    and node is not root
+                ):
+                    key = (key_node.tag, key_node.value)
+                    counts[key] += 1
+                    if counts[key] == 2:
+                        found.append(_key_location(here))
+                visit(value_node, here)
+
+    if root is not None:
+        visit(root, ())
+    return found
+
+
+class _JSONObject(list[tuple[str, object]]):
+    """Members of a JSON object in file order, repeated names included."""
+
+
+def _parse_json(content: str) -> tuple[object, list[str]]:
+    """Return the data in *content* and the keys an object names more than once.
+
+    Examples
+    --------
+    >>> _parse_json('{"~/a/": {"x": "u"}, "~/a/": {"x": "v", "x": "w"}}')
+    ({'~/a/': {'x': 'w'}}, ["'~/a/'", "'~/a/' -> 'x'"])
+    """
+    found: list[str] = []
+
+    def build(value: object, path: tuple[object, ...]) -> object:
+        if isinstance(value, _JSONObject):
+            counts = collections.Counter(name for name, _member in value)
+            found.extend(
+                _key_location((*path, name)) for name, n in counts.items() if n > 1
+            )
+            return {name: build(member, (*path, name)) for name, member in value}
+        if isinstance(value, list):
+            return [build(item, (*path, index)) for index, item in enumerate(value)]
+        return value
+
+    return build(json.loads(content, object_pairs_hook=_JSONObject), ()), found
+
+
 class DuplicateAwareConfigReader(ConfigReader):
-    """ConfigReader that tracks duplicate top-level YAML sections."""
+    """ConfigReader that tracks repeated workspace sections and keys."""
 
     def __init__(
         self,
@@ -355,10 +444,12 @@ class DuplicateAwareConfigReader(ConfigReader):
         *,
         duplicate_sections: dict[str, list[t.Any]] | None = None,
         top_level_items: list[tuple[str, t.Any]] | None = None,
+        repeated_keys: list[str] | None = None,
     ) -> None:
         super().__init__(content)
         self._duplicate_sections = duplicate_sections or {}
         self._top_level_items = top_level_items or []
+        self._repeated_keys = repeated_keys or []
 
     @property
     def duplicate_sections(self) -> dict[str, list[t.Any]]:
@@ -370,15 +461,20 @@ class DuplicateAwareConfigReader(ConfigReader):
         """Ordered list of top-level items, including duplicates."""
         return copy.deepcopy(self._top_level_items)
 
+    @property
+    def repeated_keys(self) -> list[str]:
+        """Location of each key whose earlier values the file loses."""
+        return list(self._repeated_keys)
+
     @classmethod
-    def _load_yaml_with_duplicates(
-        cls,
-        content: str,
-    ) -> tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]:
+    def _from_yaml(cls, content: str) -> DuplicateAwareConfigReader:
         loader = _DuplicateTrackingSafeLoader(content)
 
         try:
-            data = loader.get_single_data()
+            node = loader.get_single_node()
+            # Read before construction, which folds merged keys into the node.
+            repeated_keys = _repeated_yaml_keys(node)
+            data = None if node is None else loader.construct_document(node)
         finally:
             loader.dispose()
 
@@ -401,7 +497,12 @@ class DuplicateAwareConfigReader(ConfigReader):
             for key, value in loader.top_level_items
         ]
 
-        return loaded, duplicate_sections, top_level_items
+        return cls(
+            loaded,
+            duplicate_sections=duplicate_sections,
+            top_level_items=top_level_items,
+            repeated_keys=repeated_keys,
+        )
 
     @classmethod
     def load_text_with_duplicates(
@@ -421,7 +522,8 @@ class DuplicateAwareConfigReader(ConfigReader):
         ['~/a/']
         """
         if fmt == "yaml":
-            return cls._load_yaml_with_duplicates(content)
+            reader = cls._from_yaml(content)
+            return reader.content, reader.duplicate_sections, reader.top_level_items
         loaded = ConfigReader._load(fmt, content)
         if not isinstance(loaded, dict):
             msg = "Loaded configuration is not a mapping"
@@ -429,29 +531,30 @@ class DuplicateAwareConfigReader(ConfigReader):
         return loaded, {}, []
 
     @classmethod
-    def _load_from_path(
-        cls,
-        path: pathlib.Path,
-    ) -> tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]:
-        if config_format_from_path(path) == "yaml":
-            content = path.read_text(encoding="utf-8")
-            return cls._load_yaml_with_duplicates(content)
-
-        return ConfigReader._from_file(path), {}, []
-
-    @classmethod
     def from_file(cls, path: pathlib.Path) -> DuplicateAwareConfigReader:
-        content, duplicate_sections, top_level_items = cls._load_from_path(path)
-        return cls(
-            content,
-            duplicate_sections=duplicate_sections,
-            top_level_items=top_level_items,
-        )
+        r"""Load *path*, recording what a plain load would lose.
+
+        Examples
+        --------
+        >>> config_file = tmp_path / "repeated.yaml"
+        >>> _ = config_file.write_text("~/a/:\n  x: u\n  x: v\n", encoding="utf-8")
+        >>> reader = DuplicateAwareConfigReader.from_file(config_file)
+        >>> reader.content, reader.repeated_keys
+        ({'~/a/': {'x': 'v'}}, ["'~/a/' -> 'x'"])
+        """
+        fmt = config_format_from_path(path)
+        if fmt is None:
+            msg = f"{path.suffix} not supported in {path}"
+            raise NotImplementedError(msg)
+        content = path.read_text(encoding="utf-8")
+        if fmt == "yaml":
+            return cls._from_yaml(content)
+        data, repeated_keys = _parse_json(content)
+        return cls(t.cast("RawConfigData", data), repeated_keys=repeated_keys)
 
     @classmethod
     def _from_file(cls, path: pathlib.Path) -> dict[str, t.Any]:
-        content, _, _ = cls._load_from_path(path)
-        return content
+        return cls.from_file(path).content
 
     @classmethod
     def load_with_duplicates(

@@ -20,6 +20,7 @@ from vcspull.config import (
     handle_notices,
     holder_lines,
     merge_duplicate_workspace_roots,
+    warn_repeated_keys,
 )
 from vcspull.validator import is_valid_config
 
@@ -95,6 +96,7 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
         if not is_valid_config(content):
             log.warning("could not read %s", PrivatePath(path))
             return []
+        warn_repeated_keys(path)
         return [
             pathlib.Path(repo["path"]).parent / str(repo["name"])
             for repo in extract_repos(content, cwd=cwd)

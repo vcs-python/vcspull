@@ -974,6 +974,43 @@ def test_import_repos_duplicate_workspace_roots_preserved(
     assert "existing-repo-b" in saved["~/code/"]
 
 
+@pytest.mark.parametrize(
+    ("output_json", "expected"),
+    [(False, ["'~/code/' -> 'flask'"]), (True, [])],
+    ids=["text", "json"],
+)
+def test_import_reports_repeated_keys_before_saving(
+    output_json: bool,
+    expected: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Text output names a repeated key that saving drops; JSON stays quiet."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = tmp_path / ".vcspull.yaml"
+    config_file.write_text(
+        "~/code/:\n"
+        "  flask: git+https://github.com/pallets/flask.git\n"
+        "  flask: git+https://github.com/user/flask.git\n",
+        encoding="utf-8",
+    )
+
+    result = _run_import_defaults(
+        MockImporter(repos=[_make_repo("new-repo")]),
+        workspace=str(tmp_path / "code"),
+        config_path_str=str(config_file),
+        output_json=output_json,
+    )
+
+    assert result == 0
+    assert "new-repo" in config_file.read_text(encoding="utf-8")
+    assert [message for message in caplog.messages if "is repeated" in message] == [
+        f"~/.vcspull.yaml: {key} is repeated; only its last value is used"
+        for key in expected
+    ]
+
+
 def test_import_repos_workspace_normalization_no_duplicate_section(
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,

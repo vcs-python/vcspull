@@ -32,6 +32,7 @@ from vcspull.config import (
     project_config_contained,
     save_config,
     save_config_yaml_with_items,
+    warn_repeated_keys,
 )
 from vcspull.types import ConfigStyle
 
@@ -503,6 +504,8 @@ def format_single_config(
         if log.isEnabledFor(logging.DEBUG):
             traceback.print_exc()
         return False
+
+    warn_repeated_keys(config_file_path)
 
     # Format the configuration
     cwd = pathlib.Path.cwd()

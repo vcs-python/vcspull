@@ -75,6 +75,14 @@ was already configured. Each repository now goes under the directory that holds
 it, and one that is already configured there is skipped. Pass `--workspace` to
 put them all under one workspace root.
 
+#### Repeated configuration keys are reported (#632)
+
+A repository listed twice under one workspace root, a setting repeated inside an
+entry, or a workspace root repeated in a JSON file lost every value but the
+last, without a word. vcspull still uses the last value, and now prints a
+warning that names the file and the key. {ref}`cli-fmt` `--write` and other
+commands that rewrite a file print it before the earlier values are deleted.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

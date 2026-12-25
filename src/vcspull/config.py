@@ -954,6 +954,29 @@ def _syntax_problem(error: yaml.YAMLError | json.JSONDecodeError) -> str:
     )
 
 
+_REPEATED_KEY_MSG = "%s: %s is repeated; only its last value is used"
+
+
+def warn_repeated_keys(file: pathlib.Path) -> None:
+    r"""Log every key that *file* repeats, for commands that rewrite it.
+
+    A rewrite keeps the last value and deletes the others, so call this before
+    saving. A file that cannot be read is left to the caller to report.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "repeated.yaml"
+    >>> _ = config_file.write_text("~/a/:\n  x: u\n  x: v\n", encoding="utf-8")
+    >>> warn_repeated_keys(config_file)
+    """
+    try:
+        repeated_keys = DuplicateAwareConfigReader.from_file(file).repeated_keys
+    except (OSError, TypeError, ValueError, NotImplementedError, yaml.YAMLError):
+        return
+    for location in repeated_keys:
+        log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
+
+
 def _load_file_repos(
     file: pathlib.Path,
     cwd: pathlib.Path,
@@ -970,9 +993,11 @@ def _load_file_repos(
     fmt = config_format_from_path(file)
     try:
         if text is None:
-            config_content, duplicate_roots, _top_level_items = (
-                DuplicateAwareConfigReader.load_with_duplicates(file)
-            )
+            reader = DuplicateAwareConfigReader.from_file(file)
+            config_content = reader.content
+            duplicate_roots = reader.duplicate_sections
+            for location in reader.repeated_keys:
+                warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
         else:
             if fmt is None:
                 msg = f"{file.suffix} not supported in {file}"

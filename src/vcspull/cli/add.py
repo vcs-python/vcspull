@@ -54,6 +54,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     scope_of_file,
     shorten_reason,
+    warn_repeated_keys,
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
@@ -2602,6 +2603,7 @@ def add_repo(
             PrivatePath(config_file_path),
         )
     display_config_path = str(PrivatePath(config_file_path))
+    warn_repeated_keys(config_file_path)
 
     if attaching_existing and preflight is not None and preflight.located is not None:
         attach_file = preflight.plan.target or config_file_path

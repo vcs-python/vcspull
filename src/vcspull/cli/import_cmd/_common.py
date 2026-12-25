@@ -46,6 +46,7 @@ from vcspull.config import (
     normalize_config_file_path,
     project_handle_warning,
     save_config,
+    warn_repeated_keys,
     workspace_root_label,
 )
 from vcspull.exc import MultipleConfigError
@@ -1135,6 +1136,9 @@ def _run_import(
                     display_config_path,
                 )
                 return 1
+
+        if is_human:
+            warn_repeated_keys(config_file_path)
 
         # Merge duplicate workspace root sections so repos from all
         # occurrences are preserved (PyYAML only keeps the last key).

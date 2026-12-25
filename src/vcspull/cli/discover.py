@@ -35,6 +35,7 @@ from vcspull.config import (
     resolve_clone_depth,
     save_config,
     save_config_yaml_with_items,
+    warn_repeated_keys,
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
@@ -454,6 +455,7 @@ def discover_repos(
                 display_config_path,
             )
             return
+        warn_repeated_keys(config_file_path)
     else:
         raw_config = {}
         duplicate_root_occurrences = {}

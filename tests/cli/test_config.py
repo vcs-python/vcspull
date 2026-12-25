@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import textwrap
 import typing as t
 
@@ -488,3 +489,118 @@ def test_config_ls_in_dotfiles_repo_lists_symlinked_user_config_once(
     cli(["config", "ls"])
     out = capsys.readouterr().out
     assert out == "user  ~/.vcspull.yaml  1 repo\n\n1 repository in effect.\n"
+
+
+_REPEATED_YAML = """\
+~/code/:
+  flask: git+https://github.com/pallets/flask.git
+  flask: git+https://github.com/other/flask.git
+  tmux:
+    repo: git+https://github.com/tmux/tmux.git
+    repo: git+https://github.com/other/tmux.git
+~/code/:
+  click: git+https://github.com/pallets/click.git
+"""
+_REPEATED_JSON = """\
+{
+  "~/code/": {"flask": "git+https://github.com/pallets/flask.git"},
+  "~/code/": {"click": "git+https://github.com/pallets/click.git"}
+}
+"""
+_REPEATED_KEYS = {
+    "repos.yaml": ["'~/code/' -> 'flask'", "'~/code/' -> 'tmux' -> 'repo'"],
+    "repos.json": ["'~/code/'"],
+}
+
+
+@pytest.fixture(params=list(_REPEATED_KEYS))
+def repeated_config(
+    request: pytest.FixtureRequest,
+    scoped_cli: pathlib.Path,
+) -> pathlib.Path:
+    """Return a config that repeats keys, next to a checkout to add."""
+    checkout = pathlib.Path.home() / "new" / "ruff"
+    for args in (
+        ["init", "--quiet", str(checkout)],
+        ["-C", str(checkout), "remote", "add", "origin", "https://e.com/ruff.git"],
+    ):
+        subprocess.run(["git", *args], check=True)
+    content = _REPEATED_YAML if request.param == "repos.yaml" else _REPEATED_JSON
+    return write_config(scoped_cli / request.param, content)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list",
+        "status",
+        "search click",
+        "sync --all --dry-run",
+        "worktree list",
+        "fmt",
+        "fmt --write",
+        "fmt --write --no-merge",
+        "migrate --write",
+        "discover ~/new --yes",
+        "add ~/new/ruff --yes",
+        "add ~/new/ruff --yes --no-merge",
+        "add ~/new/ruff --yes --alias lint",
+    ],
+)
+def test_repeated_keys_are_reported_once(
+    command: str,
+    repeated_config: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A key whose earlier value is lost is named, also before a file is saved."""
+    cli([*command.split(), "--file", str(repeated_config)])
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if "is repeated" in record.getMessage()
+    ]
+    assert messages == [
+        f"~/work/proj/{repeated_config.name}: {key} is repeated; "
+        "only its last value is used"
+        for key in _REPEATED_KEYS[repeated_config.name]
+    ]
+
+
+@pytest.mark.parametrize("output", ["--json", "--ndjson"])
+@pytest.mark.parametrize(
+    "command",
+    ["list", "status", "search click", "sync --all --dry-run", "worktree list"],
+)
+def test_repeated_keys_stay_out_of_machine_output(
+    command: str,
+    output: str,
+    repeated_config: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--json`` and ``--ndjson`` print no warning about repeated keys."""
+    cli([*command.split(), output, "--file", str(repeated_config)])
+
+    captured = capsys.readouterr()
+    assert "is repeated" not in caplog.text + captured.out + captured.err
+
+
+def test_config_ls_reports_repeated_keys(
+    scoped_cli: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``config ls`` names the repeated key of a file in the stack."""
+    write_config(
+        scoped_cli / ".vcspull.yaml",
+        "./vendor/:\n"
+        "  flask: git+https://github.com/pallets/flask.git\n"
+        "  flask: git+https://github.com/myfork/flask.git\n",
+    )
+
+    cli(["config", "ls"])
+
+    assert "\n".join(caplog.messages) == (
+        "~/work/proj/.vcspull.yaml: './vendor/' -> 'flask' is repeated; "
+        "only its last value is used"
+    )
