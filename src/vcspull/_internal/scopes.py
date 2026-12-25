@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import os
 import pathlib
-import pwd
 import typing as t
 
 if t.TYPE_CHECKING:
@@ -96,8 +95,10 @@ def _resolve_home(
                 break
     if env_home is None:
         try:
+            import pwd  # absent on Windows
+
             env_home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
-        except (AttributeError, KeyError, OSError):
+        except (AttributeError, ImportError, KeyError, OSError):
             env_home = pathlib.Path("/nonexistent-home")
 
     if home is None:
