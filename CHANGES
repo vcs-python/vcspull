@@ -48,14 +48,14 @@ list inside an entry, such as `worktrees:` and `shell_command_after:`. So did
 file that repeats a workspace root. The lists are now kept, and such a file
 loads with them.
 
-#### Rewriting a file with YAML anchors no longer breaks it
+#### Rewriting a file with YAML anchors no longer breaks it (#639)
 
 {ref}`cli-migrate` and {ref}`cli-add` `--no-merge` numbered anchors afresh for
 each workspace root. If entries under two roots shared values through anchors,
 the new file used one name twice, and vcspull could not load it. These commands
 now write each shared value out in full.
 
-#### A file that cannot be parsed is named
+#### A file that cannot be parsed is named (#640)
 
 A YAML or JSON syntax error printed a traceback that did not say which file it
 was in. {ref}`cli-sync` and the commands that read configuration now print the
