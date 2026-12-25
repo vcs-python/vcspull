@@ -177,7 +177,6 @@ def test_group_name_is_exact(
 
     error = capsys.readouterr().err
     assert f"no repository is in the group '{name}'" in error
-    assert ("(repeat --group for each name)" in error) == ("," in name)
 
 
 @pytest.mark.parametrize("name", ["maintained", "w*"])
@@ -687,8 +686,20 @@ def test_bad_groups_name_the_file_the_entry_and_the_fix(
             "~/code/: {{flask: {url}}}\n~/code/: {{groups: [web]}}\n",
             "'~/code/' -> 'groups'",
         ),
+        (
+            "~/code/: {{flask: {url}, groups: {{web: [flask]}}}}\n",
+            "'~/code/' -> 'groups'",
+        ),
+        ("~/code/: {{flask: {url}, groups: }}\n", "'~/code/' -> 'groups'"),
     ],
-    ids=["mapping", "file", "workspace-root", "repeated-root"],
+    ids=[
+        "mapping",
+        "file",
+        "workspace-root",
+        "repeated-root",
+        "workspace-root-mapping",
+        "workspace-root-empty",
+    ],
 )
 def test_groups_outside_an_entry_say_where_they_go(
     content: str,
@@ -704,6 +715,22 @@ def test_groups_outside_an_entry_say_where_they_go(
         f"{path}: {place}: groups go on each entry, next to 'repo'"
     )
     assert not SCHEMA.is_valid(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def test_entry_with_groups_and_no_repo_is_named(tmp_path: pathlib.Path) -> None:
+    """A second file cannot add a group without saying which repository it means."""
+    path = write_config(
+        tmp_path / "invalid.yaml",
+        "~/code/:\n"
+        f"  django: {{repo: {DJANGO}, groups: [web]}}\n"
+        "  flask: {groups: [web]}\n",
+    )
+    with pytest.raises(exc.VCSPullError) as error:
+        load_configs([path])
+
+    assert str(error.value) == (
+        f"{path}: '~/code/' -> 'flask': expected a 'repo' key next to 'groups'"
+    )
 
 
 def _groups_in(path: pathlib.Path) -> dict[str, list[str]]:

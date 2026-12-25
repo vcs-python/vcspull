@@ -1051,6 +1051,8 @@ def _shape_problem(config: object) -> str:
     --------
     >>> _shape_problem({"~/code/": {"groups": ["web"]}})
     "'~/code/' -> 'groups': groups go on each entry, next to 'repo'"
+    >>> _shape_problem({"~/code/": {"flask": {"groups": ["web"]}}})
+    "'~/code/' -> 'flask': expected a 'repo' key next to 'groups'"
     >>> _shape_problem({"~/code/": ["flask"]})
     'expected workspace mappings with repository URLs or entries'
     """
@@ -1058,8 +1060,13 @@ def _shape_problem(config: object) -> str:
     for root, entries in config.items() if isinstance(config, dict) else ():
         if root == "groups" and not is_valid_config({root: entries}):
             return f"'groups': {advice}"
-        if isinstance(entries, dict) and isinstance(entries.get("groups"), list):
-            return f"{root!r} -> 'groups': {advice}"
+        for name, entry in entries.items() if isinstance(entries, dict) else ():
+            if is_valid_config({root: {name: entry}}):
+                continue
+            if name == "groups":
+                return f"{root!r} -> 'groups': {advice}"
+            if isinstance(entry, dict) and "groups" in entry:
+                return f"{root!r} -> {name!r}: expected a 'repo' key next to 'groups'"
     return "expected workspace mappings with repository URLs or entries"
 
 
@@ -3029,8 +3036,6 @@ def filter_by_group(
             else f"no entry in effect has groups; add 'groups: [{example}]' next "
             "to a 'repo:' key, or check --file and --no-project"
         )
-        if "," in group:
-            remedy += " (repeat --group for each name)"
         msg = f"no repository is in the group {group!r}; {remedy}"
         raise exc.VCSPullError(msg)
     wanted = set(groups)
