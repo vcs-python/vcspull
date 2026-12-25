@@ -139,6 +139,11 @@ A quoted `'*'` pattern matches every repository name as well, though in
 $ vcspull sync '*'
 ```
 
+### Entries for other machines
+
+An entry whose {ref}`condition <config-conditions>` does not match this machine
+is skipped with the reason, whichever way you select it. The summary counts it.
+
 ### Name, path, and URL patterns
 
 Patterns starting with `./`, `/`, `~`, or `$HOME` match checkout directory
@@ -366,8 +371,15 @@ Live runs emit one `"reason": "sync"` object per repository (`"status"` is
 `"retained_recoveries"`, `"duration_ms"`, or `"details"`), optional
 `"reason": "worktree-sync"` objects when `--include-worktrees` is active, and a
 closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
-`"failed"`, `"timed_out"`, `"unmatched"`, plus `"interrupted"` and
-`"worktree_*"` counts when non-zero):
+`"failed"`, `"timed_out"`, `"unmatched"`, `"skipped"`, plus `"interrupted"` and
+`"worktree_*"` counts when non-zero; `"timed_out"` is left out when there was
+nothing to sync).
+
+When the {ref}`condition <config-conditions>` of an entry does not match, its
+object has the status `"skipped"` and a `"skip_reason"`. It has `"name"`,
+`"alias"`, `"path"`, and `"workspace_root"`, and none of the other fields.
+
+A run that synced one repository prints:
 
 ```json
 [
@@ -377,12 +389,11 @@ closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
     "alias": null,
     "path": "~/code/flask",
     "workspace_root": "~/code/",
-    "ok": true,
-    "errors": [],
+    "update_state": "not-started",
+    "preservation_state": "not-needed",
     "recovery": null,
-    "update_state": "unchanged",
-    "preservation_state": "none",
     "conflicts": [],
+    "errors": [],
     "status": "synced"
   },
   {
@@ -392,7 +403,8 @@ closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
     "previewed": 0,
     "failed": 0,
     "timed_out": 0,
-    "unmatched": 0
+    "unmatched": 0,
+    "skipped": 0
   }
 ]
 ```
@@ -401,7 +413,9 @@ closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
 
 With `--dry-run`, `--json` and `--ndjson` emit `"type": "operation"` entries
 followed by a `"type": "summary"` object (`--all` omits `"unchanged"` entries
-unless `--show-unchanged` is passed, whereas explicit patterns include them):
+unless `--show-unchanged` is passed, whereas explicit patterns include them). An
+entry for {ref}`another machine <config-conditions>` has the action `"skipped"`
+and its reason in `detail`:
 
 ```console
 $ vcspull sync --dry-run --json --all
@@ -428,6 +442,7 @@ $ vcspull sync --dry-run --json --all
     "unchanged": 1,
     "blocked": 0,
     "errors": 0,
+    "skipped": 0,
     "total": 2,
     "duration_ms": 8
   }
@@ -440,7 +455,7 @@ $ vcspull sync --dry-run --ndjson --all
 
 ```vcspull-output
 {"format_version": "1", "type": "operation", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "action": "clone", "detail": "missing", "url": "git+https://github.com/openai/tiktoken.git"}
-{"format_version": "1", "type": "summary", "clone": 1, "update": 0, "unchanged": 1, "blocked": 0, "errors": 0, "total": 2, "duration_ms": 7}
+{"format_version": "1", "type": "summary", "clone": 1, "update": 0, "unchanged": 1, "blocked": 0, "errors": 0, "skipped": 0, "total": 2, "duration_ms": 7}
 ```
 
 ## Color output

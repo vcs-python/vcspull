@@ -38,6 +38,22 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### What's new
+
+#### Per-machine conditions (#627)
+
+A repository entry can carry `when:` and applies only on a machine that matches
+it. Conditions compare `env`, `hostname`, `username`, and `unix_group`, so one
+shared file syncs a different set on each machine. {ref}`cli-sync` skips an
+entry that does not apply, and {ref}`cli-list`, {ref}`cli-status`,
+{ref}`cli-search`, {ref}`cli-worktree`, and {ref}`cli-config` say why. `list`,
+`status`, and `search` JSON rows gain `skip_reason`, and the `sync` and `status`
+summaries gain `skipped`. See {ref}`config-conditions`.
+
+vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `when:`.
+Older releases ignore the key and sync the entry everywhere. Upgrade every
+machine that shares the file before adding it.
+
 ### Fixes
 
 #### `vcspull migrate` keeps `worktrees:` and other lists (#628)

@@ -252,6 +252,7 @@ When syncing, vcspull replaces only the `repo` URL (migrating any legacy
 - `pin`, `pin_reason`, and `allow_overwrite`
 - `remotes`
 - `shell_command_after`
+- `when`
 - `worktrees`
 
 `vcspull import` recognizes repository entries configured under a custom key or
