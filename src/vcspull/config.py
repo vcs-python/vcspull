@@ -8,6 +8,7 @@ import copy
 import dataclasses
 import enum
 import fnmatch
+import json
 import logging
 import os
 import pathlib
@@ -929,6 +930,30 @@ def _emit_handle_notices(
             log.warning("%s", notice.message_for(matching))
 
 
+def _syntax_problem(error: yaml.YAMLError | json.JSONDecodeError) -> str:
+    r"""Return where parsing a file failed, and why.
+
+    Examples
+    --------
+    >>> try:
+    ...     _ = yaml.safe_load("~/code/:\n  flask: *\n")
+    ... except yaml.YAMLError as error:
+    ...     print(_syntax_problem(error))
+    invalid YAML at line 2, column 11: expected alphabetic or numeric character, ...
+          flask: *
+                  ^
+    """
+    if isinstance(error, json.JSONDecodeError):
+        return f"invalid JSON: {error}"
+    if not isinstance(error, yaml.MarkedYAMLError) or error.problem_mark is None:
+        return f"invalid YAML: {error}"
+    mark = error.problem_mark
+    return (
+        f"invalid YAML at line {mark.line + 1}, column {mark.column + 1}: "
+        f"{error.problem}\n{mark.get_snippet()}"
+    )
+
+
 def _load_file_repos(
     file: pathlib.Path,
     cwd: pathlib.Path,
@@ -943,17 +968,21 @@ def _load_file_repos(
 ) -> list[ConfigDict]:
     """Read one config file (or *text* override) and expand its entries."""
     fmt = config_format_from_path(file)
-    if text is None:
-        config_content, duplicate_roots, _top_level_items = (
-            DuplicateAwareConfigReader.load_with_duplicates(file)
-        )
-    else:
-        if fmt is None:
-            msg = f"{file.suffix} not supported in {file}"
-            raise NotImplementedError(msg)
-        config_content, duplicate_roots, _top_level_items = (
-            DuplicateAwareConfigReader.load_text_with_duplicates(text, fmt)
-        )
+    try:
+        if text is None:
+            config_content, duplicate_roots, _top_level_items = (
+                DuplicateAwareConfigReader.load_with_duplicates(file)
+            )
+        else:
+            if fmt is None:
+                msg = f"{file.suffix} not supported in {file}"
+                raise NotImplementedError(msg)
+            config_content, duplicate_roots, _top_level_items = (
+                DuplicateAwareConfigReader.load_text_with_duplicates(text, fmt)
+            )
+    except (yaml.YAMLError, json.JSONDecodeError) as error:
+        syntax_message = f"{file}: {_syntax_problem(error)}"
+        raise exc.VCSPullError(syntax_message) from error
 
     if duplicate_roots:
         full_occurrences: list[tuple[object, object]] = []
@@ -1887,16 +1916,10 @@ def _load_known_entries(
                 warn=_no_log,
                 info=_no_log,
             )
-        except (exc.VCSPullError, yaml.YAMLError, TypeError, ValueError, OSError) as e:
-            mark = getattr(e, "problem_mark", None)
-            if isinstance(e, yaml.YAMLError):
-                reason = (
-                    f"invalid YAML at line {mark.line + 1}" if mark else "invalid YAML"
-                )
-            else:
-                reason = shorten_reason(
-                    " ".join(str(e).split()).removeprefix(f"{source.path}: ")
-                )
+        except (exc.VCSPullError, TypeError, ValueError, OSError) as e:
+            reason = shorten_reason(
+                " ".join(str(e).split()).removeprefix(f"{source.path}: ")
+            )
             record_problem(
                 f"{PrivatePath(source.path)} could not be read ({reason}); "
                 "handles in it were not checked"

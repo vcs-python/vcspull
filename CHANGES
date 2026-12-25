@@ -55,6 +55,12 @@ each workspace root. If entries under two roots shared values through anchors,
 the new file used one name twice, and vcspull could not load it. These commands
 now write each shared value out in full.
 
+#### A file that cannot be parsed is named
+
+A YAML or JSON syntax error printed a traceback that did not say which file it
+was in. {ref}`cli-sync` and the commands that read configuration now print the
+file, the line, and the reason.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`
