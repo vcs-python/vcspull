@@ -37,6 +37,7 @@ from vcspull.config import (
 )
 from vcspull.exc import MultipleConfigError, VCSPullError
 from vcspull.types import ConfigStyle
+from vcspull.validator import misplaced_when
 
 log = logging.getLogger(__name__)
 
@@ -519,6 +520,9 @@ def format_single_config(
         )
         if log.isEnabledFor(logging.DEBUG):
             traceback.print_exc()
+        return False
+    if problem := misplaced_when(top_level_items or raw_config.items()):
+        log.error("%s: %s", PrivatePath(config_file_path), problem)
         return False
 
     warn_repeated_keys(config_file_path)

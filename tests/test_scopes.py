@@ -533,10 +533,9 @@ def test_containment_catches_literal_path_worktrees_duplicates_and_rogue_symlink
         "./vendor/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
     )
     assert config.load_scoped_configs(cwd=proj, report=False) == []
-    assert (
-        config._project_skip_reason(scopes.ConfigSource("project", cfg, proj), cwd=proj)
-        == "hg command option"
-    )
+    source = scopes.ConfigSource("project", cfg, proj)
+    skip = config._project_skip_reason(source, cwd=proj)
+    assert skip == ("hg command option", "pwn")
     assert not config.project_config_contained(cfg, cwd=proj, report=False)
 
     write_config(

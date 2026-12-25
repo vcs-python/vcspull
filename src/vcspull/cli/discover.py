@@ -18,6 +18,7 @@ from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
     _check_project_write_target,
     active_scope_files,
+    all_conditional,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
@@ -39,6 +40,7 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
+from vcspull.validator import misplaced_when
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
@@ -486,6 +488,9 @@ def discover_repos(
                 display_config_path,
             )
             return 0
+        if problem := misplaced_when(top_level_items or raw_config.items()):
+            log.error("%s: %s", display_config_path, problem)
+            return 0
         warn_repeated_keys(config_file_path)
         check_workspace_roots(config_file_path, raw_config, cwd=cwd)
     else:
@@ -838,7 +843,7 @@ def discover_repos(
     for (
         repo_name,
         repo_url,
-        _determined_base_key,
+        workspace_path,
         repo_shallow,
         repo_depth,
     ) in shown_to_add:
@@ -865,6 +870,11 @@ def discover_repos(
                 "    %s shallow: %s",
                 colors.muted("•"),
                 colors.warning("true"),
+            )
+        if all_conditional(raw_config.get(workspace_map.get(workspace_path, ""))):
+            log.info(
+                "    %s no 'when:', so it applies on every machine",
+                colors.muted("•"),
             )
     if remaining_to_add > 0:
         log.info(

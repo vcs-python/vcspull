@@ -136,6 +136,12 @@ COLORIZE_LINE_FIXTURES: list[ColorizeLineFixture] = [
         unexpected_fragments=[],
     ),
     ColorizeLineFixture(
+        test_id="variable-before-prog",
+        input_line="VCSPULL_ROLE=web vcspull sync",
+        expected_fragments=["VCSPULL_ROLE=web <P>vcspull<R>", "<A>sync<R>"],
+        unexpected_fragments=[],
+    ),
+    ColorizeLineFixture(
         test_id="long-option-flag",
         input_line="vcspull sync --dry-run",
         expected_fragments=["<LO>--dry-run<R>"],

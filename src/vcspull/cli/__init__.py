@@ -157,7 +157,10 @@ SYNC_DESCRIPTION = build_description(
     Synchronize VCS repositories.
 
     A term matches an entry's name or its alias ('alias:' key). A term that
-    names an alias two entries share selects both.
+    names an alias two entries share selects both. An entry whose 'when:' key
+    does not match this machine is skipped, with the reason. The key compares
+    env, hostname, username, or unix_group; VCSPULL_ROLE below stands for a
+    variable of your own.
     """,
     (
         (
@@ -170,6 +173,7 @@ SYNC_DESCRIPTION = build_description(
                 "vcspull sync --group web",
                 "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
+                "VCSPULL_ROLE=web vcspull sync --all",
                 "vcspull sync -f ./myrepos.yaml --all",
                 "vcspull sync -w ~/code myproject",
             ],
@@ -181,7 +185,8 @@ LIST_DESCRIPTION = build_description(
     """
     List configured repositories.
 
-    A term matches an entry's name or its alias.
+    A term matches an entry's name or its alias. An entry whose 'when:' key does
+    not match this machine is listed as skipped, with the reason.
     """,
     (
         (
@@ -204,7 +209,8 @@ SEARCH_DESCRIPTION = build_description(
 
     Search patterns are regular expressions by default, matched against names
     and aliases among other fields, with optional field prefixes like name:,
-    alias:, path:, url:, or workspace:.
+    alias:, path:, url:, or workspace:. An entry whose 'when:' key does not match
+    this machine is listed as skipped, with the reason.
     """,
     (
         (
@@ -225,7 +231,8 @@ STATUS_DESCRIPTION = build_description(
     """
     Check status of repositories.
 
-    A term matches an entry's name or its alias.
+    A term matches an entry's name or its alias. An entry whose 'when:' key does
+    not match this machine is listed as skipped, with the reason.
     """,
     (
         (
@@ -380,8 +387,9 @@ CONFIG_DESCRIPTION = build_description(
     'vcspull config ls' prints every configuration file vcspull would load
     from the current directory, weakest first, with its scope, its repository
     count, and whether a nearer file overrode any of its entries. It then lists
-    every shared, kept, ignored, lost, or dropped alias, and every entry that
-    is not in a group because a nearer file states other groups for it.
+    every definition whose 'when:' key does not match this machine, every shared,
+    kept, ignored, lost, or dropped alias, and every entry that is not in a group
+    because a nearer file states other groups for it.
     """,
     (
         (
