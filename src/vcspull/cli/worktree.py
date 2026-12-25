@@ -182,6 +182,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
             getattr(args, "output_json", False) or getattr(args, "output_ndjson", False)
         ),
         terms=args.repo_patterns or (),
+        groups=args.groups,
     )
     configs = filter_by_group(configs, args.groups)
 

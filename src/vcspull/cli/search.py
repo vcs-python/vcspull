@@ -751,6 +751,7 @@ def search_repos(
         config_path,
         include_project=include_project,
         report=emit_output and not (output_json or output_ndjson),
+        groups=groups,
         notices_out=notices,
     )
     configs = filter_by_group(configs, groups)

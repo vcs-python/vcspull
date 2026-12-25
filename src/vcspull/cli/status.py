@@ -480,6 +480,7 @@ def status_repos(
         include_project=include_project,
         report=not (output_json or output_ndjson),
         terms=repo_patterns or (),
+        groups=groups,
     )
     configs = filter_by_group(configs, groups)
 

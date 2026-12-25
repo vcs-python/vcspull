@@ -47,8 +47,9 @@ an entry can be in any number of them. An entry written as a bare URL, such as
 {ref}`vcspull fmt --write <cli-fmt>` converts the entries of a file. It also
 sorts them and removes the comments.
 
-`groups:` belongs to an entry. Directly under a workspace root, a list stops the
-file from loading, and a bare word is read as a repository named `groups`.
+`groups:` belongs to an entry. Directly under a workspace root, a list or a
+mapping stops the file from loading, and a bare word is read as a repository
+named `groups`.
 
 :::{warning}
 vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `groups:`, and
@@ -142,8 +143,12 @@ define the same entry, the stronger file replaces it whole (see
 - If it states `groups:`, that list replaces the weaker one. `groups: []` takes
   the entry out of every group.
 
+Every definition needs its own `repo:`, even one that is only there to change
+the groups.
+
 With this in `~/.config/vcspull/work.yaml`, which is weaker than
-`~/.vcspull.yaml`:
+`~/.vcspull.yaml` (files inside that directory go by name, the last one
+strongest):
 
 ```yaml
 ~/code/python/:
@@ -156,12 +161,18 @@ With this in `~/.config/vcspull/work.yaml`, which is weaker than
 ```
 
 `requests` joins `docs`, because `~/.vcspull.yaml` says nothing about its
-groups. `flask` does not, because its groups are stated there:
+groups. `flask` does not, because its groups are stated there, and a selection
+by a group that an entry lost this way says so:
 
 ```vcspull-console
 $ vcspull list --group docs
+~/code/python/flask: left out of the group 'docs', because another file states other groups for it (see 'vcspull config ls')
 • requests → ~/code/python/requests
 ```
+
+To keep `flask` in `docs`, add the name to the list in `~/.vcspull.yaml`.
+{ref}`vcspull config ls <cli-config>` lists every entry that lost a group, with
+the files involved.
 
 A project's `.vcspull.yaml` can only add. It can put an entry into one of your
 groups while you work inside that project, and it cannot take one out. To sync a

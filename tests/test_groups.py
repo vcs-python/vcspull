@@ -440,6 +440,154 @@ def test_redefined_entry_settles_its_groups(
     assert flask.get("groups", []) == ["maintained"]
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["list"],
+        ["status"],
+        ["search", "github"],
+        ["sync", "--dry-run"],
+        ["worktree", "list"],
+    ],
+    ids=lambda arguments: arguments[0],
+)
+def test_group_lost_to_a_stronger_file_is_announced(
+    arguments: list[str],
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A selection that is shorter than one of your files says why."""
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: [web, docs]}}\n",
+    )
+
+    cli([*arguments, "--group", "web"])
+    (record,) = caplog.records
+    assert record.getMessage() == (
+        "~/code/python/flask: left out of the group 'web', because another file "
+        "states other groups for it (see 'vcspull config ls')"
+    )
+
+    caplog.clear()
+    cli([*arguments, "--group", "maintained"])
+    cli([*arguments, "--group", "web", "--json"])
+    assert not caplog.records
+
+
+def test_unknown_group_that_was_lost_is_announced(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The file does state the group, so the error alone would be a puzzle."""
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: [docs]}}\n",
+    )
+
+    with pytest.raises(SystemExit):
+        cli(["list", "--group", "docs"])
+
+    assert "left out of the group 'docs'" in caplog.text
+
+
+class Lost(t.NamedTuple):
+    """Groups of ``flask`` in two more user files, and what ``config ls`` reports."""
+
+    test_id: str
+    first: str
+    second: str
+    summary: str | None
+
+
+@pytest.mark.parametrize(
+    list(Lost._fields),
+    [
+        Lost(
+            "replaced", "[web, docs]", "[docs, api]", "'flask' is not in api, docs, web"
+        ),
+        Lost(
+            "restored", "[maintained]", "[docs, maintained]", "'flask' is not in docs"
+        ),
+        Lost("same", "[maintained]", "[maintained]", None),
+    ],
+    ids=["replaced", "restored", "same"],
+)
+def test_config_ls_lists_lost_groups(
+    test_id: str,
+    first: str,
+    second: str,
+    summary: str | None,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each entry is listed once, with the files that name a group it lost."""
+    for name, groups in (("a", first), ("b", second)):
+        write_config(
+            home / ".config" / "vcspull" / f"{name}.yaml",
+            f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: {groups}}}\n",
+        )
+
+    cli(["config", "ls"])
+    _, _, audit = capsys.readouterr().out.partition("\ngroups lost ")
+    if summary is None:
+        assert not audit
+        return
+    assert audit.splitlines()[1] == f"  {summary}"
+    assert "/b.yaml (user scope)" in audit
+    assert "~/.vcspull.yaml (user scope)" in audit
+
+
+def test_project_file_does_not_hide_a_lost_group(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The user's two files still disagree while a project empties ``groups``."""
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: [web]}}\n",
+    )
+    project = home / "code" / "python"
+    project.mkdir(parents=True)
+    write_config(
+        project / ".vcspull.yaml", f"./:\n  flask: {{repo: {FLASK}, groups: []}}\n"
+    )
+    monkeypatch.chdir(project)
+
+    cli(["list", "--group", "web"])
+
+    assert "flask: left out of the group 'web'" in caplog.text
+
+
+def test_emptying_groups_or_a_project_file_loses_nothing(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``groups: []`` says what it does, and a project file cannot take one out."""
+    base = home / ".config" / "vcspull" / "base.yaml"
+    write_config(
+        base,
+        f"~/code/python/:\n  django: {{repo: {DJANGO}, groups: [docs]}}\n",
+    )
+    user = home / ".vcspull.yaml"
+    user.write_text(user.read_text().replace("groups: [web]", "groups: []"))
+    cli(["config", "ls"])
+    assert "groups lost" not in capsys.readouterr().out
+
+    user.unlink()
+    project = home / "code" / "python"
+    project.mkdir(parents=True)
+    write_config(
+        project / ".vcspull.yaml",
+        f"./:\n  django: {{repo: {DJANGO}, groups: [web]}}\n",
+    )
+    monkeypatch.chdir(project)
+    cli(["config", "ls"])
+    assert "groups lost" not in capsys.readouterr().out
+
+
 class BadGroups(t.NamedTuple):
     """An invalid ``groups`` value and the message after the entry's name."""
 

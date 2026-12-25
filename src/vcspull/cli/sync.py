@@ -1692,6 +1692,7 @@ def _sync_impl(
         warn_legacy_options=True,
         report=not (output_json or output_ndjson),
         terms=name_terms,
+        groups=groups,
     )
     configs = filter_by_group(configs, groups)
     within = f" in the group {' or '.join(groups)}" if groups else ""

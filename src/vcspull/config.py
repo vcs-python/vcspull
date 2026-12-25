@@ -91,7 +91,7 @@ def expand_dir(
 
 HandleKind: t.TypeAlias = t.Literal["alias", "name"]
 HandleNoticeKind: t.TypeAlias = t.Literal[
-    "shared", "kept", "ignored", "lost", "dropped"
+    "shared", "kept", "ignored", "lost", "dropped", "ungrouped"
 ]
 ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
 
@@ -621,6 +621,7 @@ def load_configs(
     scope_labels: Mapping[pathlib.Path, str] | None = None,
     report: bool = True,
     terms: Sequence[str] = (),
+    groups: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return repos from a list of files, nearest file winning.
@@ -652,6 +653,8 @@ def load_configs(
         writing machine-readable JSON or NDJSON streams to ``stdout``.
     terms : Sequence[str]
         Command-line terms used to decide whether handle warnings are due.
+    groups : Sequence[str]
+        Groups to warn about when a stronger file took an entry out of one.
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
 
@@ -676,6 +679,7 @@ def load_configs(
     )
     if report:
         _emit_handle_notices(result.notices, terms)
+        _warn_lost_groups(result.notices, groups)
     if notices_out is not None:
         notices_out.extend(result.notices)
     return list(result.entries.values())
@@ -825,7 +829,7 @@ class HandleNotice:
     ----------
     kind : HandleNoticeKind
         Notice category: ``"shared"``, ``"kept"``, ``"ignored"``, ``"lost"``,
-        or ``"dropped"``.
+        or ``"dropped"``; or ``"ungrouped"``, whose handles are group names.
     summary : str
         Concise summary line printed by ``vcspull config ls``.
     handles : frozenset[str]
@@ -1256,6 +1260,7 @@ def _merge_files(
     notices: list[HandleNotice] = []
     # Protect aliases declared in system or user scopes from project redefinition.
     outside: dict[pathlib.Path, tuple[str, pathlib.Path, ConfigDict]] = {}
+    grouped: dict[pathlib.Path, list[tuple[pathlib.Path, ConfigDict]]] = {}
     cwd = _resolve_cwd(cwd)
     labels: dict[pathlib.Path, ScopeLabel] = {
         path: t.cast("ScopeLabel", label)
@@ -1304,6 +1309,8 @@ def _merge_files(
 
         for repo in _add_up_groups(repos):
             key = _identity(repo)
+            if "groups" in repo and not is_project:
+                grouped.setdefault(key, []).append((file, repo))
             displaced = merged.get(key)
             if displaced is not None and _entries_diverge(displaced, repo):
                 warn(
@@ -1342,6 +1349,8 @@ def _merge_files(
             origins[key] = file
 
     notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
+    for key, definitions in grouped.items():
+        notices.extend(_lost_group_notices(merged[key], definitions, labels, cwd))
     return _Merged(merged, origins, alias_origins, notices)
 
 
@@ -1399,6 +1408,69 @@ def _settle_groups(
         dict.fromkeys([*displaced["groups"], *repo.get("groups", [])])
     )
     return settled
+
+
+def _lost_group_notices(
+    repo: ConfigDict,
+    definitions: Sequence[tuple[pathlib.Path, ConfigDict]],
+    scope_labels: Mapping[pathlib.Path, ScopeLabel],
+    cwd: pathlib.Path,
+) -> list[HandleNotice]:
+    """Return a notice when *repo* is not in every group its *definitions* state.
+
+    The definitions are the ones that state groups, weakest first. ``groups: []``
+    in the last one can only mean to take the entry out, so it is not reported.
+
+    Examples
+    --------
+    >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
+    >>> web = pathlib.Path("/web.yaml"), {**flask, "groups": ["web", "docs"]}
+    >>> work = pathlib.Path("/work.yaml"), {**flask, "groups": ["docs"]}
+    >>> [n.summary for n in _lost_group_notices(work[1], [web, work], {}, tmp_path)]
+    ["'flask' is not in web"]
+    """
+    *weaker, (file, stated) = definitions
+    if not stated["groups"]:
+        return []
+    kept = repo.get("groups", [])
+    lost = {
+        group: origin
+        for origin, definition in weaker
+        for group in definition["groups"]
+        if group not in kept
+    }
+    if not lost:
+        return []
+    summary = f"'{repo['name']}' is not in {', '.join(sorted(lost))}"
+    holders = tuple(
+        _holder_of(definition, "name", origin, scope_labels.get(origin), cwd)
+        for origin, definition in definitions
+        if origin == file or origin in lost.values()
+    )
+    return [
+        HandleNotice("ungrouped", summary, frozenset(lost), summary, holders),
+    ]
+
+
+def _warn_lost_groups(
+    notices: Iterable[HandleNotice],
+    groups: Iterable[str],
+) -> None:
+    """Warn once per group in *groups* that a stronger file took entries out of."""
+    for group in dict.fromkeys(groups):
+        lost = [
+            str(PrivatePath(notice.holders[0].checkout))
+            for notice in notices
+            if notice.kind == "ungrouped" and group in notice.handles
+        ]
+        if lost:
+            log.warning(
+                "%s: left out of the group '%s', because another file states other "
+                "groups for it (%s)",
+                ", ".join(lost),
+                group,
+                _HANDLE_POINTER,
+            )
 
 
 def _settle_alias(
@@ -1875,6 +1947,7 @@ def load_scoped_configs(
     warn_legacy_options: bool = True,
     report: bool = True,
     terms: Sequence[str] = (),
+    groups: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
@@ -1901,6 +1974,8 @@ def load_scoped_configs(
         streams on ``stdout``.
     terms : Sequence[str]
         Terms of the command; see :func:`load_configs`.
+    groups : Sequence[str]
+        Groups the command selects; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
     """
@@ -1915,6 +1990,7 @@ def load_scoped_configs(
             scope_labels={config_path: "explicit"},
             report=report,
             terms=terms,
+            groups=groups,
             notices_out=notices_out,
         )
 
@@ -1944,6 +2020,7 @@ def load_scoped_configs(
         scope_labels={source.path: source.scope for source in sources},
         report=report,
         terms=terms,
+        groups=groups,
         notices_out=notices_out,
     )
 
