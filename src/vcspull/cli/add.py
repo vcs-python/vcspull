@@ -33,6 +33,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_workspace_roots,
     effective_entries,
     entry_directory,
     expand_dir,
@@ -991,7 +992,7 @@ def _definitions_of(
         repo = expand_single_entry(label, key, value, cwd=cwd)
         if repo is None:
             continue
-        where = entry_directory(repo, cwd)
+        where = entry_directory(repo, cwd, file=file)
         if where != target_checkout:
             continue
         section = items[index][1]
@@ -1263,7 +1264,7 @@ def _find_key_collision(
             continue
         try:
             in_workspace = canonicalize_workspace_path(label, cwd=cwd) == workspace_path
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, VCSPullError):
             in_workspace = False
         if in_workspace and name in section:
             found = _Located(label, section, name, section[name], workspace_path / name)
@@ -2663,6 +2664,8 @@ def add_repo(
             "Config file %s not found. A new one will be created.",
             display_config_path,
         )
+
+    check_workspace_roots(config_file_path, raw_config, cwd=cwd)
 
     explicit_dot = workspace_root_path in {".", "./"}
 

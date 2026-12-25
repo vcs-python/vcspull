@@ -20,6 +20,7 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     ScopeLabel,
     canonicalize_workspace_path,
+    check_workspace_roots,
     duplicate_alias_drops,
     file_handle_notices,
     file_scope,
@@ -34,6 +35,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
 )
+from vcspull.exc import VCSPullError
 from vcspull.types import ConfigStyle
 
 log = logging.getLogger(__name__)
@@ -510,6 +512,11 @@ def format_single_config(
     # Format the configuration
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
+    try:
+        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+    except VCSPullError as error:
+        log.error("%s", error)  # noqa: TRY400
+        return False
 
     duplicate_merge_conflicts: list[str] = []
     duplicate_merge_changes = 0
@@ -586,7 +593,7 @@ def format_single_config(
             style=style,
             base_dirs=base_dirs,
         )
-    except ValueError as error:
+    except (ValueError, VCSPullError) as error:
         log.error("%s: %s", display_config_path, error)  # noqa: TRY400
         return False
     change_count += normalization_changes + duplicate_merge_changes

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import HandleNotice, load_scoped_configs
 from vcspull.types import ConfigDict
+from vcspull.util import expand_user
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode
@@ -452,11 +453,11 @@ def find_search_matches(
         url = str(repo.get("url", repo.get("pip_url", "")) or "")
         workspace_raw = repo.get("workspace_root")
         if workspace_raw:
-            workspace_path = pathlib.Path(str(workspace_raw)).expanduser()
+            workspace_path = expand_user(pathlib.Path(str(workspace_raw)))
         else:
             workspace_path = pathlib.Path(repo.get("path", ""))
             if workspace_path:
-                workspace_path = workspace_path.expanduser().parent
+                workspace_path = expand_user(workspace_path).parent
         workspace = str(PrivatePath(workspace_path)) if workspace_path else ""
 
         field_values = {

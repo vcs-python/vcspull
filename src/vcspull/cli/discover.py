@@ -22,6 +22,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_workspace_roots,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -456,6 +457,7 @@ def discover_repos(
             )
             return
         warn_repeated_keys(config_file_path)
+        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
     else:
         raw_config = {}
         duplicate_root_occurrences = {}
@@ -690,7 +692,9 @@ def discover_repos(
             target_section.get(name) if isinstance(target_section, dict) else None
         )
         if existing_entry is None:
-            located_raw = find_raw_entry_at_checkout(raw_config, checkout_dir, cwd=cwd)
+            located_raw = find_raw_entry_at_checkout(
+                raw_config, checkout_dir, cwd=cwd, file=config_file_path
+            )
             if located_raw is not None:
                 existing_entry = located_raw[2]
         if (

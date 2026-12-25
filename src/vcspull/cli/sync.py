@@ -47,6 +47,7 @@ from vcspull._internal.worktree_sync import (
     sync_all_worktrees,
 )
 from vcspull.config import (
+    check_entry_homes,
     expand_dir,
     filter_repos,
     load_scoped_configs,
@@ -55,6 +56,7 @@ from vcspull.config import (
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
+from vcspull.util import expand_user
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
@@ -185,7 +187,7 @@ def _get_repo_path(repo: ConfigDict) -> pathlib.Path:
     raw_path = repo.get("path")
     if raw_path is None:
         return pathlib.Path.cwd()
-    return pathlib.Path(str(raw_path)).expanduser()
+    return expand_user(pathlib.Path(str(raw_path)))
 
 
 def clamp(n: int, _min: int, _max: int) -> int:
@@ -542,7 +544,7 @@ def _render_plan(
 
             display_path = entry.path
             if render_options.relative_paths and entry.workspace_root:
-                workspace_path = pathlib.Path(entry.workspace_root).expanduser()
+                workspace_path = expand_user(pathlib.Path(entry.workspace_root))
                 try:
                     rel_path = pathlib.Path(entry.path).relative_to(workspace_path)
                     display_path = str(rel_path)
@@ -1441,7 +1443,7 @@ def sync(
     log_file_handler: logging.FileHandler | None = None
     if not no_log_file:
         log_file_path = (
-            pathlib.Path(log_file).expanduser()
+            expand_user(pathlib.Path(log_file))
             if log_file is not None
             else default_debug_log_path()
         )
@@ -1625,6 +1627,13 @@ def _sync_impl(
 
     if workspace_root:
         found_repos = filter_by_workspace(found_repos, workspace_root)
+
+    check_entry_homes(
+        found_repos,
+        config,
+        worktrees=include_worktrees,
+        include_project=include_project,
+    )
 
     total_repos = len(found_repos)
 

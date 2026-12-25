@@ -83,6 +83,17 @@ last, without a word. vcspull still uses the last value, and now prints a
 warning that names the file and the key. {ref}`cli-fmt` `--write` and other
 commands that rewrite a file print it before the earlier values are deleted.
 
+#### An unknown `~user` is named instead of ending in a traceback (#633)
+
+A workspace root such as `~nosuchuser/code/` stopped every command that needed
+its path with `Could not determine home directory.` The error now takes one line
+and names the file and the workspace root. The same goes for the `path` of an
+entry, a worktree `dir`, `--workspace`, `--file`, and the path given to
+{ref}`cli-add` or {ref}`cli-discover`. Every command now expands `~` in
+`--file=~/repos.yaml`. {ref}`cli-config` still prints its report, then exits 1.
+{ref}`cli-sync` stops before it writes anything when an entry it would sync has
+such a `path`; it used to create a folder named `~nosuchuser`.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

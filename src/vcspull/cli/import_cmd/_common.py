@@ -36,6 +36,7 @@ from vcspull.config import (
     active_scope_files,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_workspace_roots,
     find_home_config_files,
     find_raw_entry_at_checkout,
     get_pin_reason,
@@ -50,6 +51,7 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import MultipleConfigError
+from vcspull.util import expand_user
 
 from .._colors import Colors, get_color_mode
 from .._output import OutputFormatter, get_output_mode
@@ -922,7 +924,7 @@ def _run_import(
         )
 
     # Resolve workspace path
-    workspace_path = pathlib.Path(workspace).expanduser().resolve()
+    workspace_path = expand_user(pathlib.Path(workspace)).resolve()
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
 
@@ -1139,6 +1141,7 @@ def _run_import(
 
         if is_human:
             warn_repeated_keys(config_file_path)
+        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
 
         # Merge duplicate workspace root sections so repos from all
         # occurrences are preserved (PyYAML only keeps the last key).
@@ -1263,7 +1266,9 @@ def _run_import(
             ws_section.get(repo.name) if isinstance(ws_section, dict) else None
         )
         if existing_raw is None:
-            located_raw = find_raw_entry_at_checkout(raw_config, checkout_dir, cwd=cwd)
+            located_raw = find_raw_entry_at_checkout(
+                raw_config, checkout_dir, cwd=cwd, file=config_file_path
+            )
             if located_raw is not None and isinstance(
                 raw_config.get(located_raw[0]), dict
             ):

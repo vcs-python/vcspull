@@ -27,6 +27,7 @@ from vcspull._internal.sync import (
     require_discard_authorization,
 )
 from vcspull.types import WorktreeConfigDict
+from vcspull.util import expand_user
 from vcspull.validator import validate_working_copy
 
 log = logging.getLogger(__name__)
@@ -633,7 +634,7 @@ def _resolve_worktree_path(
     >>> _resolve_worktree_path(wt_abs, workspace)
     PosixPath('/tmp/worktree')
     """
-    dir_path = pathlib.Path(wt_config["dir"]).expanduser()
+    dir_path = expand_user(pathlib.Path(wt_config["dir"]))
 
     if dir_path.is_absolute():
         return dir_path.resolve()

@@ -7,6 +7,8 @@ import pathlib
 import typing as t
 from collections.abc import Mapping, MutableMapping
 
+from . import exc
+
 LEGACY_CONFIG_DIR = pathlib.Path("~/.vcspull/").expanduser()  # remove dupes of this
 
 
@@ -31,6 +33,29 @@ def get_config_dir() -> pathlib.Path:
     from ._internal.scopes import _active_user_config_dir
 
     return _active_user_config_dir(home=None, environ=os.environ)
+
+
+def expand_user(path: pathlib.Path) -> pathlib.Path:
+    """Return *path* with a leading ``~`` or ``~user`` replaced by that home.
+
+    Raises
+    ------
+    vcspull.exc.UnknownHomeError
+        When the user does not exist on this machine.
+
+    Examples
+    --------
+    >>> expand_user(pathlib.Path("/srv/code"))
+    PosixPath('/srv/code')
+    >>> expand_user(pathlib.Path("~nosuchuser/code"))
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.UnknownHomeError: no home directory for '~nosuchuser/code'
+    """
+    try:
+        return path.expanduser()
+    except RuntimeError as error:
+        raise exc.UnknownHomeError(str(path)) from error
 
 
 T = t.TypeVar("T", bound=MutableMapping[str, object])

@@ -41,6 +41,7 @@ from vcspull.config import (
     save_config_yaml,
     workspace_root_label,
 )
+from vcspull.exc import VCSPullError
 
 # Get the actual _common module for monkeypatching
 import_common_mod = sys.modules["vcspull.cli.import_cmd._common"]
@@ -1009,6 +1010,45 @@ def test_import_reports_repeated_keys_before_saving(
         f"~/.vcspull.yaml: {key} is repeated; only its last value is used"
         for key in expected
     ]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (
+            "~nosuchuser/code/:\n  flask: git+https://github.com/pallets/flask.git\n",
+            "no home directory for '~nosuchuser/code'",
+        ),
+        (
+            "~/code/:\n  flask: {repo: git+https://e.com/f, path: ~nosuchuser/flask}\n",
+            "'~/code/' -> 'flask' -> path: no home directory for '~nosuchuser/flask'",
+        ),
+    ],
+    ids=["workspace-root", "path"],
+)
+def test_import_names_the_file_with_an_unknown_home(
+    content: str,
+    expected: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """An unknown ``~user`` in the target file stops the import before it saves."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = tmp_path / ".vcspull.yaml"
+    config_file.write_text(content, encoding="utf-8")
+
+    message = ""
+    try:
+        _run_import_defaults(
+            MockImporter(repos=[_make_repo("new-repo")]),
+            workspace=str(tmp_path / "code"),
+            config_path_str=str(config_file),
+        )
+    except (RuntimeError, VCSPullError) as error:
+        message = str(error)
+
+    assert message == f"~/.vcspull.yaml: {expected}"
+    assert config_file.read_text(encoding="utf-8") == content
 
 
 def test_import_repos_workspace_normalization_no_duplicate_section(
