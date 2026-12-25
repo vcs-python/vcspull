@@ -3344,12 +3344,15 @@ def _render_config_yaml_items(
     documents: list[str] = []
 
     for label, section in items:
+        # Anchors are numbered from 1 in each section, and a file that uses a
+        # number twice does not load.
         dumped = (
             ConfigReader({label: section})
             .dump(
                 fmt="yaml",
                 indent=2,
                 sort_keys=sort_keys,
+                anchors=False,
             )
             .rstrip()
         )

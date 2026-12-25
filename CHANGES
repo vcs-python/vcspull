@@ -48,6 +48,13 @@ list inside an entry, such as `worktrees:` and `shell_command_after:`. So did
 file that repeats a workspace root. The lists are now kept, and such a file
 loads with them.
 
+#### Rewriting a file with YAML anchors no longer breaks it
+
+{ref}`cli-migrate` and {ref}`cli-add` `--no-merge` numbered anchors afresh for
+each workspace root. If entries under two roots shared values through anchors,
+the new file used one name twice, and vcspull could not load it. These commands
+now write each shared value out in full.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`
