@@ -20,10 +20,13 @@ from vcspull import types as vcspull_types
 from vcspull.validator import (
     ALIAS_MAX_LENGTH,
     ALIAS_PATTERN,
+    CONDITIONS,
     EXTRA_EXPLICIT_URL_PATTERNS,
 )
 
 if t.TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from libvcs._internal.types import VCSLiteral
     from libvcs.url.base import RuleMap
 
@@ -254,9 +257,27 @@ def build_schema() -> dict[str, t.Any]:
         "minLength": 1,
         "pattern": r"^[^\u0000\r\n]+(?![\s\S])",
     }
-    schema["additionalProperties"]["additionalProperties"] = {
-        "anyOf": [url, ref("RepoEntryDict")]
+    workspace = schema["additionalProperties"]
+    workspace["additionalProperties"] = {"anyOf": [url, ref("RepoEntryDict")]}
+
+    def holds(key: str, value: Mapping[str, object]) -> dict[str, object]:
+        """Match a mapping with this value under *key*."""
+        return {"required": [key], "properties": {key: value}}
+
+    # A condition outside an entry, such as `hostname: laptop` where a URL goes.
+    # Refused with `not`, because editors offer the names under `properties`.
+    no_url = {
+        "type": "string",
+        "pattern": r"^(?:[^/:]*|/[\s\S]*|[^*]*\*[\s\S]*)" + STRICT_END,
     }
+    keys = ("when", *CONDITIONS)
+    workspace["not"] = {"anyOf": [holds(key, no_url) for key in keys]}
+    only_conditions = {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": no_url,
+    }
+    schema["not"] = {"anyOf": [holds(key, only_conditions) for key in keys]}
 
     definitions["JsonValue"] = {
         "anyOf": [
@@ -291,6 +312,26 @@ def build_schema() -> dict[str, t.Any]:
             "minLength": 1,
             "maxLength": ALIAS_MAX_LENGTH,
             "pattern": ALIAS_PATTERN,
+        },
+    )
+    patterns = {
+        "anyOf": [
+            {"type": "string"},
+            {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        ]
+    }
+    when = definitions["WhenDict"]
+    when["minProperties"] = 1
+    for key in ("hostname", "username", "unix_group"):
+        set_prop(when["properties"], key, patterns)
+    set_prop(
+        when["properties"],
+        "env",
+        {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {"pattern": "^[^=]+$"},
+            "additionalProperties": patterns,
         },
     )
     set_prop(

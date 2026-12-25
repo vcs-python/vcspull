@@ -35,6 +35,7 @@ from vcspull._internal.remotes import (
 )
 from vcspull.config import (
     active_scope_files,
+    all_conditional,
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
@@ -1188,6 +1189,7 @@ def _run_import(
     checked_labels: set[str] = set()
     error_labels: set[str] = set()
     added_count = updated_url_count = 0
+    conditional_roots: list[str] = []
     skip_existing_count = skip_pinned_count = skip_unchanged_count = 0
     provenance_tagged_count = 0
     imported_workspace_repos: set[tuple[str, str]] = set()
@@ -1322,6 +1324,8 @@ def _run_import(
                 )
             ):
                 log.warning("Adding %s: %s", repo.name, project_warning)
+            if all_conditional(raw_config.get(repo_workspace_label)):
+                conditional_roots.append(repo_workspace_label)
             if not dry_run:
                 entry: dict[str, t.Any] = {"repo": incoming_url}
                 if import_source:
@@ -1415,6 +1419,13 @@ def _run_import(
                     f" ({reason})" if reason else "",
                 )
             skip_pinned_count += 1
+
+    if is_human:
+        for root in dict.fromkeys(conditional_roots):
+            log.info(
+                "New entries under %s have no 'when:', so they apply on every machine",
+                root,
+            )
 
     # Prune stale entries tagged by previous imports from this source
     pruned_count = 0

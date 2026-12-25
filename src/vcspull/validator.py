@@ -7,7 +7,7 @@ import math
 import pathlib
 import re
 import typing as t
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from libvcs import GitOptions, HgOptions, SvnOptions
 from libvcs._internal.types import VCSLiteral
@@ -15,6 +15,7 @@ from libvcs.sync.git import GitRemote
 from libvcs.url import registry as url_tools
 
 from vcspull import exc
+from vcspull.types import WhenDict
 
 # workaround: vcspull-daemon-url-schemes
 EXTRA_EXPLICIT_URL_PATTERNS: dict[VCSLiteral, tuple[str, ...]] = {
@@ -434,6 +435,125 @@ def alias_problem(value: object) -> str | None:
     return f"expected a string; an alias {ALIAS_RULE} ({got})"
 
 
+CONDITIONS = tuple(WhenDict.__annotations__)
+"""Names of the conditions an entry can carry."""
+
+
+def validate_when(value: object, *, location: str = "when") -> None:
+    """Require at least one known condition, each with text patterns.
+
+    Raises
+    ------
+    vcspull.exc.VCSPullError
+        If ``value`` is not a mapping of known conditions to patterns.
+
+    Examples
+    --------
+    >>> validate_when({"hostname": ["laptop", "desktop-*"], "env": {"CI": "*"}})
+    >>> validate_when({"host": "laptop"})
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: when.host: unknown condition; expected one of env, ...
+    """
+    names = ", ".join(CONDITIONS)
+    if not isinstance(value, dict) or not value:
+        msg = f"{location}: expected a mapping with one or more of {names}"
+        raise exc.VCSPullError(msg)
+    for key, wanted in value.items():
+        if key not in CONDITIONS:
+            msg = f"{location}.{key}: unknown condition; expected one of {names}"
+            raise exc.VCSPullError(msg)
+        if key != "env":
+            _validate_patterns(wanted, location=f"{location}.{key}")
+            continue
+        if not isinstance(wanted, dict) or not wanted:
+            msg = (
+                f"{location}.env: expected variable names with their values, "
+                "for example env: {VCSPULL_ROLE: web}"
+            )
+            raise exc.VCSPullError(msg)
+        for name, patterns in wanted.items():
+            if not isinstance(name, str) or not name or "=" in name:
+                msg = (
+                    f"{location}.env: {name!r} is not a variable name; "
+                    "if YAML read it as another type, put it in quotes"
+                )
+                raise exc.VCSPullError(msg)
+            _validate_patterns(patterns, location=f"{location}.env.{name}")
+
+
+def misplaced_when(sections: Iterable[tuple[object, object]]) -> str | None:
+    """Return what is wrong with conditions outside an entry, or ``None``.
+
+    Read as a workspace root or a repository, they would hold nothing back.
+    *sections* are the pairs at the top of a file, with any repeated root in it
+    as often as the file has it.
+
+    Examples
+    --------
+    >>> misplaced_when([("when", {"host": "laptop"})])
+    "'when': conditions go under 'when' on each entry, next to 'repo'"
+    >>> misplaced_when([("env", {"SHELL": "*/zsh"})])
+    "'env': conditions go under 'when' on each entry, next to 'repo'"
+    >>> misplaced_when([("~/code/", {"when": {"hostname": "laptop"}})])
+    "'~/code/' -> 'when': conditions go under 'when' on each entry, next to 'repo'"
+    >>> when = "git+https://github.com/cujojs/when.git"
+    >>> misplaced_when([("~/code/", {"when": when})])
+    """
+
+    def is_repo(value: object) -> bool:
+        if isinstance(value, dict):
+            return not value.keys().isdisjoint(("repo", "url"))
+        if not isinstance(value, str) or value.startswith("/") or "*" in value:
+            return False  # vcspull cannot sync from a path, and no URL has a `*`
+        return "/" in value or ":" in value
+
+    keys = ("when", *CONDITIONS)
+    advice = "conditions go under 'when' on each entry, next to 'repo'"
+    for root, entries in sections:
+        if entries == {}:
+            continue
+        repos = entries if isinstance(entries, dict) else {}
+        if (root in keys or (repos and repos.keys() <= {*CONDITIONS})) and not any(
+            map(is_repo, repos.values())
+        ):
+            return f"{root!r}: {advice}"
+        for key in keys:
+            if key in repos and not is_repo(repos[key]):
+                return f"{root!r} -> {key!r}: {advice}"
+    return None
+
+
+def _validate_patterns(value: object, *, location: str) -> None:
+    """Require a string or a nonempty list of strings.
+
+    Examples
+    --------
+    >>> _validate_patterns("workstation-*", location="when.hostname")
+    >>> _validate_patterns(True, location="when.env.CI")
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: when.env.CI: read as True, not as text; put ...
+    >>> _validate_patterns({"not": "laptop"}, location="when.hostname")
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: when.hostname: expected a pattern or a list of patterns
+    """
+    patterns = value if isinstance(value, list) else [value]
+    if not patterns or any(
+        item is None or isinstance(item, (dict, list)) for item in patterns
+    ):
+        msg = f"{location}: expected a pattern or a list of patterns"
+        raise exc.VCSPullError(msg)
+    for pattern in patterns:
+        if not isinstance(pattern, str):
+            msg = (
+                f"{location}: read as {pattern!r}, not as text; put the value in "
+                "quotes, or use '*' to accept any value"
+            )
+            raise exc.VCSPullError(msg)
+
+
 def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     """Validate canonical repository fields before any checkout is constructed.
 
@@ -460,6 +580,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         "url",
         "name",
         "alias",
+        "when",
         "path",
         "workspace_root",
         "vcs",
@@ -477,7 +598,9 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     }
     unknown = value.keys() - allowed
     if unknown:
-        fail(min(map(str, unknown)), "unknown key")
+        key = min(map(str, unknown))
+        hint = "; conditions go under 'when'" if key in CONDITIONS else ""
+        fail(key, f"unknown key{hint}")
     for alias in ("repo", "url"):
         if alias in value and (
             not isinstance(value[alias], str)
@@ -518,6 +641,8 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         problem = alias_problem(value["alias"])
         if problem is not None:
             fail("alias", problem)
+    if "when" in value:
+        validate_when(value["when"], location=f"{location}.when")
     if "path" in value and not isinstance(value["path"], (str, pathlib.Path)):
         fail("path", "expected a path string")
     if "metadata" in value:

@@ -29,6 +29,7 @@ from vcspull.config import (
     ScopeLabel,
     _check_project_write_target,
     active_scope_files,
+    all_conditional,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
@@ -65,6 +66,8 @@ from ._colors import Colors, get_color_mode
 from ._output import ask, stdin_is_terminal
 
 log = logging.getLogger(__name__)
+
+_APPLIES_EVERYWHERE = "; it has no 'when:', so it applies on every machine"
 
 
 class _OrderedItem(t.TypedDict):
@@ -1151,8 +1154,8 @@ def _plan_alias_target(
         return _AliasPlan(
             subject=f"'{used.name}'",
             refusal=(
-                f"vcspull uses the definition {holder(used)}, and "
-                f"{PrivatePath(config_file_path)} is not a file it reads for "
+                f"the strongest definition is {holder(used)}, and "
+                f"{PrivatePath(config_file_path)} is not a file vcspull reads for "
                 f"this directory; pass -f {PrivatePath(used.file)} to attach "
                 "the alias there"
             ),
@@ -1191,7 +1194,7 @@ def _plan_alias_target(
             return _AliasPlan(
                 subject=f"'{effective_winner.name}'",
                 refusal=(
-                    f"vcspull uses the definition {holder(effective_winner)}, "
+                    f"the strongest definition is {holder(effective_winner)}, "
                     f"not the one in {PrivatePath(config_file_path)}; pass -f "
                     f"{PrivatePath(effective_winner.file)} to attach the alias "
                     "there"
@@ -1201,7 +1204,7 @@ def _plan_alias_target(
         return _AliasPlan(
             subject=f"'{winner.name}'",
             refusal=(
-                f"{holder(winner)} is the definition vcspull uses, and it is "
+                f"{holder(winner)} is the strongest definition, and it is "
                 "not in one of your own config files; pass -f "
                 f"{PrivatePath(winner.file)} to attach the alias there"
             ),
@@ -2342,6 +2345,12 @@ def handle_add_command(args: argparse.Namespace) -> int:
             colors.muted("•"),
             colors.muted(str(PrivatePath(config_file_path))),
         )
+        value = attach_target.value
+        if isinstance(value, collections.abc.Mapping) and "when" in value:
+            log.info(
+                "  %s applies only where its 'when:' matches",
+                colors.muted("•"),
+            )
     elif workspace_settled:
         announce_placement()
     effective_rev = None if attaching else pin_rev or url_rev
@@ -2920,6 +2929,8 @@ def add_repo(
             log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
             return
 
+        if all_conditional(workspace_section):
+            alias_note += _APPLIES_EVERYWHERE
         workspace_section[name] = copy.deepcopy(new_repo_entry)
 
         if dry_run:
@@ -3060,6 +3071,8 @@ def add_repo(
         log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
         return
 
+    if all_conditional(workspace_section_view):
+        alias_note += _APPLIES_EVERYWHERE
     target_section[name] = copy.deepcopy(new_repo_entry)
     workspace_section_view[name] = copy.deepcopy(new_repo_entry)
 

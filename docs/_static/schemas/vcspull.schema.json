@@ -275,6 +275,10 @@
           "maxLength": 255,
           "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,254}(?![\\s\\S])"
         },
+        "when": {
+          "$ref": "#/$defs/WhenDict",
+          "description": "Where the entry applies. Elsewhere vcspull reports it and leaves it alone."
+        },
         "path": {
           "description": "Override the default checkout path computed from the workspace and name.",
           "title": "Path",
@@ -1350,6 +1354,82 @@
       "title": "SyncPolicyDict",
       "type": "object",
       "additionalProperties": false
+    },
+    "WhenDict": {
+      "description": "Conditions the current machine must meet; every key given must match.\n\nA value is one pattern or a list of them, any of which may match. Patterns\nare the globs of Python's ``fnmatch`` module and cover the whole value.",
+      "properties": {
+        "env": {
+          "description": "Environment variables and their values. An unset variable never matches.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[^=]+$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "hostname": {
+          "description": "Name of the machine, compared without regard to case.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "username": {
+          "description": "Name of the user running vcspull.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "unix_group": {
+          "description": "Unix group the user belongs to. Never matches on Windows.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "title": "WhenDict",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1
     },
     "WorkingCopyConfigDict": {
       "description": "Exactly one native target, with an optional fetch remote and sync policy.",
@@ -2983,10 +3063,148 @@
         }
       ]
     },
-    "type": "object"
+    "type": "object",
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "when"
+          ],
+          "properties": {
+            "when": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        },
+        {
+          "required": [
+            "env"
+          ],
+          "properties": {
+            "env": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        },
+        {
+          "required": [
+            "hostname"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        },
+        {
+          "required": [
+            "username"
+          ],
+          "properties": {
+            "username": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        },
+        {
+          "required": [
+            "unix_group"
+          ],
+          "properties": {
+            "unix_group": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        }
+      ]
+    }
   },
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json",
-  "title": "vcspull workspace configuration"
+  "title": "vcspull workspace configuration",
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "when"
+        ],
+        "properties": {
+          "when": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "env"
+        ],
+        "properties": {
+          "env": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "hostname"
+        ],
+        "properties": {
+          "hostname": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "username"
+        ],
+        "properties": {
+          "username": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "unix_group"
+        ],
+        "properties": {
+          "unix_group": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+            }
+          }
+        }
+      }
+    ]
+  }
 }

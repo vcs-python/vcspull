@@ -77,7 +77,7 @@ from ._output import (
     repo_label,
 )
 from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
-from ._workspaces import filter_by_workspace
+from ._workspaces import drop_skipped, filter_by_workspace
 from .status import StatusResult, check_repo_status
 from .worktree import _emit_worktree_entry
 
@@ -531,8 +531,12 @@ def _render_plan(
         f"{colors.warning(str(summary.blocked))} blocked (⚠), "
         f"{colors.error(str(summary.errors))} errors (✗)"
     )
+    if summary.skipped:
+        summary_line += f", {colors.muted(str(summary.skipped))} skipped (-)"
     formatter.emit_text(summary_line)
 
+    if total_repos == 0 and summary.skipped:
+        return
     if total_repos == 0:
         formatter.emit_text(colors.warning("No repositories matched the criteria."))
         return
@@ -1735,6 +1739,28 @@ def _sync_impl(
         include_project=include_project,
     )
 
+    applicable = drop_skipped(found_repos, formatter, colors, quiet=summary_only)
+    for repo in found_repos:
+        if "skip_reason" not in repo:
+            continue
+        if dry_run:
+            entry = PlanEntry(
+                name=repo["name"],
+                path=str(PrivatePath(repo["path"])),
+                workspace_root=str(repo.get("workspace_root", "")),
+                action=PlanAction.SKIPPED,
+                detail=repo["skip_reason"],
+                url=repo.get("url"),
+                alias=repo.get("alias"),
+            )
+            formatter.emit(entry)
+            continue
+        *_, event = _make_sync_event(repo)
+        formatter.emit(
+            {**event, "status": "skipped", "skip_reason": repo["skip_reason"]}
+        )
+    skipped = len(found_repos) - len(applicable)
+    found_repos = applicable
     total_repos = len(found_repos)
 
     if dry_run:
@@ -1748,6 +1774,7 @@ def _sync_impl(
                 progress=progress_printer if progress_enabled else None,
             ),
         )
+        plan_result.summary.skipped = skipped
         plan_result.summary.duration_ms = int((time.perf_counter() - start_time) * 1000)
         if progress_enabled:
             progress_printer.finish()
@@ -1782,16 +1809,17 @@ def _sync_impl(
         return
 
     if total_repos == 0:
-        if unmatched_count > 0:
+        if unmatched_count > 0 or skipped:
             summary = {
                 "total": 0,
                 "synced": 0,
                 "previewed": 0,
                 "failed": 0,
                 "unmatched": unmatched_count,
+                "skipped": skipped,
             }
             _emit_summary(formatter, colors, summary)
-            if exit_on_error:
+            if exit_on_error and unmatched_count > 0:
                 formatter.finalize()
                 if parser is not None:
                     parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
@@ -1813,6 +1841,7 @@ def _sync_impl(
         "failed": 0,
         "timed_out": 0,
         "unmatched": unmatched_count,
+        "skipped": skipped,
     }
     timed_out_repos: list[_TimedOutRepo] = []
 
@@ -2606,6 +2635,8 @@ def _emit_summary(
             parts.append(
                 f", {colors.warning(str(unmatched))} unmatched",
             )
+        if skipped := summary.get("skipped", 0):
+            parts.append(f", {colors.muted(str(skipped))} skipped")
         wt_created = summary.get("worktree_created", 0)
         wt_updated = summary.get("worktree_updated", 0)
         wt_failed = summary.get("worktree_failed", 0)

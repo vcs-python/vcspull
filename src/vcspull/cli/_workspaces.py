@@ -6,11 +6,17 @@ import fnmatch
 import pathlib
 import typing as t
 
+from vcspull._internal.private_path import PrivatePath
 from vcspull.config import canonicalize_workspace_path, workspace_root_label
 from vcspull.util import expand_user
 
+from ._output import repo_label
+
 if t.TYPE_CHECKING:
     from vcspull.types import ConfigDict
+
+    from ._colors import Colors
+    from ._output import OutputFormatter
 
 
 def _normalize_workspace_label(
@@ -60,13 +66,36 @@ def filter_by_workspace(
 
     filtered: list[ConfigDict] = []
     for repo in repos:
-        repo_label = _repo_workspace_label(repo, cwd=cwd, home=home)
+        root_label = _repo_workspace_label(repo, cwd=cwd, home=home)
         if has_glob:
-            if fnmatch.fnmatch(repo_label, workspace_root) or fnmatch.fnmatch(
-                repo_label,
+            if fnmatch.fnmatch(root_label, workspace_root) or fnmatch.fnmatch(
+                root_label,
                 normalized_filter,
             ):
                 filtered.append(repo)
-        elif repo_label == normalized_filter:
+        elif root_label == normalized_filter:
             filtered.append(repo)
     return filtered
+
+
+def drop_skipped(
+    repos: list[ConfigDict],
+    formatter: OutputFormatter,
+    colors: Colors,
+    *,
+    quiet: bool = False,
+) -> list[ConfigDict]:
+    """Return the *repos* that apply here, printing one line per reason for others."""
+    skipped: dict[str, list[str]] = {}
+    for repo in repos:
+        if "skip_reason" in repo:
+            path = str(PrivatePath(repo["path"]))
+            skipped.setdefault(repo["skip_reason"], []).append(
+                repo_label(path, repo.get("alias"))
+            )
+    if not quiet:
+        for reason, paths in skipped.items():
+            formatter.emit_text(
+                f"{colors.muted('-')} skipped {', '.join(paths)}: {reason}"
+            )
+    return [repo for repo in repos if "skip_reason" not in repo]

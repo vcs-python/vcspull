@@ -24,6 +24,7 @@ from libvcs.sync.git import GitRemote
 from vcspull.validator import (
     is_valid_config,
     match_vcs_url,
+    misplaced_when,
     validate_legacy_options,
     validate_metadata,
     validate_repo_entry,
@@ -37,8 +38,9 @@ from ._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
 )
+from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
-from .types import ConfigDict, WorktreeConfigDict
+from .types import ConfigDict, WhenDict, WorktreeConfigDict
 from .util import expand_user, get_config_dir
 
 log = logging.getLogger(__name__)
@@ -621,6 +623,7 @@ def load_configs(
     report: bool = True,
     terms: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
+    machine: Machine | None = None,
 ) -> list[ConfigDict]:
     """Return repos from a list of files, nearest file winning.
 
@@ -652,11 +655,15 @@ def load_configs(
         Command-line terms used to decide whether handle warnings are due.
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
+    machine : Machine, optional
+        Facts to check ``when:`` against. Defaults to the current machine, read
+        once and only if an entry has conditions.
 
     Returns
     -------
     list of ConfigDict
-        Expanded configuration entries.
+        Expanded configuration entries. One with a ``skip_reason`` does not
+        apply on *machine*, and the CLI does not sync it.
 
     Raises
     ------
@@ -671,6 +678,8 @@ def load_configs(
         gate=gate,
         scope_labels=scope_labels,
         report=report,
+        check_when=True,
+        machine=machine,
     )
     if report:
         _emit_handle_notices(result.notices, terms)
@@ -1051,6 +1060,7 @@ def _load_file_repos(
     scope: ScopeLabel | None = None,
 ) -> list[ConfigDict]:
     """Read one config file (or *text* override) and expand its entries."""
+    shape = "expected workspace mappings with repository URLs or entries"
     fmt = config_format_from_path(file)
     if fmt is None:
         format_message = f"{file}: expected a .yaml, .yml, or .json file"
@@ -1102,14 +1112,13 @@ def _load_file_repos(
             ]
         )
         for root_label, occurrence in sections_to_validate:
-            if not is_valid_config({root_label: occurrence}):
-                invalid_message = (
-                    f"{file}: expected workspace mappings with repository URLs "
-                    "or entries"
-                )
+            section = {root_label: occurrence}
+            if not is_valid_config(section):
+                problem = misplaced_when(section.items()) or shape
+                invalid_message = f"{file}: {problem}"
                 raise exc.VCSPullError(invalid_message)
             try:
-                extract_repos({root_label: occurrence}, cwd=cwd)
+                extract_repos(section, cwd=cwd)
             except exc.VCSPullError as error:
                 location_message = f"{file}: {error}"
                 raise exc.VCSPullError(location_message) from error
@@ -1167,10 +1176,11 @@ def _load_file_repos(
                 },
             )
 
+    if problem := misplaced_when(config_content.items()):
+        misplaced_message = f"{file}: {problem}"
+        raise exc.VCSPullError(misplaced_message)
     if not is_valid_config(config_content):
-        invalid_message = (
-            f"{file}: expected workspace mappings with repository URLs or entries"
-        )
+        invalid_message = f"{file}: {shape}"
         raise exc.VCSPullError(invalid_message)
     try:
         repos = extract_repos(config_content, cwd=cwd)
@@ -1230,13 +1240,21 @@ def _merge_files(
     report: bool = True,
     texts: Mapping[pathlib.Path, str] | None = None,
     expanded: dict[str, list[ConfigDict]] | None = None,
+    check_when: bool = False,
+    machine: Machine | None = None,
 ) -> _Merged:
-    """Read *files* weakest first and merge them nearest-wins by destination."""
+    """Read *files* weakest first and merge them nearest-wins by destination.
+
+    With *check_when*, an entry whose ``when:`` does not match *machine* is
+    marked with a ``skip_reason`` and never replaces one that applies. Writers
+    leave it off: which entries a file defines does not depend on the machine.
+    """
     warn = log.warning if report else _no_log
     info = log.info if report else _no_log
     merged: dict[pathlib.Path, ConfigDict] = {}
     origins: dict[pathlib.Path, pathlib.Path] = {}
     alias_origins: dict[pathlib.Path, pathlib.Path] = {}
+    skipped_worktrees: dict[pathlib.Path, list[pathlib.Path]] = {}
     notices: list[HandleNotice] = []
     # Protect aliases declared in system or user scopes from project redefinition.
     outside: dict[pathlib.Path, tuple[str, pathlib.Path, ConfigDict]] = {}
@@ -1284,18 +1302,41 @@ def _merge_files(
             emit_fn(*emit_args, **emit_kwargs)
         notices.extend(file_notices)
 
+        if check_when:
+            repos, machine = mark_skipped_repos(repos, machine)
+
         is_project = labels.get(file) == "project"
 
         for repo in repos:
             key = _identity(repo)
             displaced = merged.get(key)
-            if displaced is not None and _entries_diverge(displaced, repo):
-                warn(
-                    "%s overrides %s for '%s' (url or vcs differs)",
-                    PrivatePath(file),
-                    PrivatePath(origins[key]),
-                    PrivatePath(key),
+            if "skip_reason" in repo:
+                root = expand_dir(pathlib.Path(repo["workspace_root"]), cwd=cwd)
+                skipped_worktrees.setdefault(key, []).extend(
+                    _worktree_destinations(repo.get("worktrees"), root)
                 )
+            if displaced is not None and "skip_reason" not in displaced:
+                if "skip_reason" in repo:
+                    if any(
+                        displaced.get(field) != repo.get(field)
+                        for field in ("url", "vcs", "working_copy", "alias")
+                    ):
+                        warn(
+                            "%s does not override %s for '%s' here: %s "
+                            "(url, vcs, target, or alias differs)",
+                            PrivatePath(file),
+                            PrivatePath(origins[key]),
+                            PrivatePath(key),
+                            repo["skip_reason"],
+                        )
+                    continue
+                if _entries_diverge(displaced, repo):
+                    warn(
+                        "%s overrides %s for '%s' (url or vcs differs)",
+                        PrivatePath(file),
+                        PrivatePath(origins[key]),
+                        PrivatePath(key),
+                    )
             protected = outside.get(key) if is_project else None
             if displaced is not None:
                 repo = _settle_alias(
@@ -1324,7 +1365,12 @@ def _merge_files(
             merged[key] = repo
             origins[key] = file
 
-    notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
+    for key, paths in skipped_worktrees.items():
+        if paths:
+            merged[key] = copy.copy(merged[key])
+            merged[key]["skipped_worktrees"] = paths
+    here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
+    notices.extend(_shared_handle_notices(here, origins, alias_origins, labels, cwd))
     return _Merged(merged, origins, alias_origins, notices)
 
 
@@ -1498,6 +1544,7 @@ def handle_notices(
     cwd: pathlib.Path,
     gate: ConfigGate | None = None,
     scope_labels: Mapping[pathlib.Path, str] | None = None,
+    machine: Machine | None = None,
 ) -> list[HandleNotice]:
     r"""Return every handle notice of the merge without logging.
 
@@ -1520,6 +1567,8 @@ def handle_notices(
         gate=gate,
         scope_labels=scope_labels,
         report=False,
+        check_when=True,
+        machine=machine,
     ).notices
 
 
@@ -1725,7 +1774,39 @@ def _entries_diverge(displaced: ConfigDict, winner: ConfigDict) -> bool:
     )
 
 
-_SkipReason: t.TypeAlias = t.Literal["outside directory", "hg command option"]
+_SkipReason: t.TypeAlias = t.Literal[
+    "outside directory", "hg command option", "env condition"
+]
+
+
+class _Skip(t.NamedTuple):
+    """Why a project file is skipped, and the entry that causes it."""
+
+    reason: _SkipReason
+    entry: str | None = None
+
+
+def _project_limit(
+    skip: _Skip,
+    source: scopes.ConfigSource | None = None,
+) -> tuple[str, str]:
+    """Return the verb and object for what *source*, or any project, may not do.
+
+    Examples
+    --------
+    >>> _project_limit(_Skip("outside directory"))
+    ('target', 'paths outside their directory')
+    >>> _project_limit(_Skip("env condition", "flask"))
+    ('use', "when.env, as 'flask' does")
+    """
+    root = PrivatePath(os.path.realpath(source.root)) if source else "their directory"
+    limits: dict[_SkipReason, tuple[str, str]] = {
+        "outside directory": ("target", f"paths outside {root}"),
+        "hg command option": ("set", "hg.ssh or hg.remote_cmd"),
+        "env condition": ("use", "when.env"),
+    }
+    verb, what = limits[skip.reason]
+    return verb, f"{what}, as {skip.entry!r} does" if skip.entry else what
 
 
 def _project_symlink_escapes(source: scopes.ConfigSource) -> bool:
@@ -1748,12 +1829,32 @@ def _has_command_options(value: object) -> bool:
     )
 
 
+def _entry_limit(value: object) -> _SkipReason | None:
+    """Return what an entry does that a project file may not, or ``None``.
+
+    Examples
+    --------
+    >>> _entry_limit({"repo": "hg+https://hg.nginx.org/nginx", "hg": {"ssh": "ssh"}})
+    'hg command option'
+    >>> flask = "git+https://github.com/pallets/flask.git"
+    >>> _entry_limit({"repo": flask, "when": {"env": {"CI": "*"}}})
+    'env condition'
+    """
+    if _has_command_options(value):
+        return "hg command option"
+    # What a clone syncs is visible to the hosts it names, so a condition on a
+    # variable would tell them its value.
+    if isinstance(value, Mapping) and isinstance(when := value.get("when"), Mapping):
+        return "env condition" if "env" in when else None
+    return None
+
+
 def _repos_skip_reason(
     source: scopes.ConfigSource,
     repos: Iterable[ConfigDict],
     *,
     cwd: pathlib.Path,
-) -> _SkipReason | None:
+) -> _Skip | None:
     """Return why expanded *repos* from *source* must be skipped, or ``None``."""
     if source.scope != "project":
         return None
@@ -1763,33 +1864,32 @@ def _repos_skip_reason(
         config_dir=source.root,
         cwd=cwd,
     ):
-        return "outside directory"
-    if any(_has_command_options(repo) for repo in repo_list):
-        return "hg command option"
+        return _Skip("outside directory")
+    for repo in repo_list:
+        if limit := _entry_limit(repo):
+            return _Skip(limit, repo["name"])
     return None
 
 
 def _warn_escaping_project_source(
     source: scopes.ConfigSource,
-    reason: _SkipReason = "outside directory",
+    skip: _Skip,
 ) -> None:
     """Emit a one-line warning when a discovered project config is skipped.
 
     Examples
     --------
     >>> src = scopes.ConfigSource("project", tmp_path / ".vcspull.yaml", tmp_path)
-    >>> _warn_escaping_project_source(src)
+    >>> _warn_escaping_project_source(src, _Skip("outside directory"))
     """
     cfg = PrivatePath(source.path)
-    detail = (
-        "set hg.ssh or hg.remote_cmd"
-        if reason == "hg command option"
-        else f"target paths outside {PrivatePath(os.path.realpath(source.root))}"
-    )
+    verb, what = _project_limit(skip, source)
     log.warning(
-        "skipping %s: project configs cannot %s (pass -f %s or link it in user config)",
+        "skipping %s: project configs cannot %s %s "
+        "(pass -f %s or link it in user config)",
         cfg,
-        detail,
+        verb,
+        what,
         cfg,
     )
 
@@ -1803,13 +1903,15 @@ def load_scoped_configs(
     report: bool = True,
     terms: Sequence[str] = (),
     notices_out: list[HandleNotice] | None = None,
+    machine: Machine | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
 
     An explicit *config_path* replaces the whole stack. Otherwise the system,
     user, and project scopes are unioned nearest-wins, and any project config
     whose destinations resolve outside its own directory is skipped with a
-    warning.
+    warning. An entry with a ``skip_reason`` does not apply on this machine, and
+    the CLI does not sync it.
 
     Parameters
     ----------
@@ -1830,6 +1932,8 @@ def load_scoped_configs(
         Terms of the command; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
+    machine : Machine, optional
+        Facts to check ``when:`` against; see :func:`load_configs`.
     """
     cwd = cwd or pathlib.Path.cwd()
 
@@ -1843,24 +1947,25 @@ def load_scoped_configs(
             report=report,
             terms=terms,
             notices_out=notices_out,
+            machine=machine,
         )
 
     sources: list[scopes.ConfigSource] = []
     for source in scopes.resolve_sources(cwd=cwd, include_project=include_project):
         if _project_symlink_escapes(source):
             if report:
-                _warn_escaping_project_source(source)
+                _warn_escaping_project_source(source, _Skip("outside directory"))
             continue
         sources.append(source)
     by_path = {source.path: source for source in sources}
 
     def gate(path: pathlib.Path, repos: Sequence[ConfigDict]) -> bool:
         source = by_path[path]
-        reason = _repos_skip_reason(source, repos, cwd=cwd)
-        if reason is None:
+        skip = _repos_skip_reason(source, repos, cwd=cwd)
+        if skip is None:
             return True
         if report:
-            _warn_escaping_project_source(source, reason)
+            _warn_escaping_project_source(source, skip)
         return False
 
     return load_configs(
@@ -1872,6 +1977,7 @@ def load_scoped_configs(
         report=report,
         terms=terms,
         notices_out=notices_out,
+        machine=machine,
     )
 
 
@@ -2026,14 +2132,9 @@ def _load_known_entries(
             continue
         cached[os.path.realpath(source.path)] = repos
         if skip := _repos_skip_reason(source, repos, cwd=cwd):
-            root_display = PrivatePath(os.path.realpath(source.root))
-            why = (
-                "sets hg.ssh or hg.remote_cmd"
-                if skip == "hg command option"
-                else f"targets paths outside {root_display}"
-            )
+            verb, what = _project_limit(skip, source)
             record_problem(
-                f"{PrivatePath(source.path)} {why} and was skipped; "
+                f"{PrivatePath(source.path)} {verb}s {what} and was skipped; "
                 "handles in it were not checked"
             )
             continue
@@ -2348,7 +2449,8 @@ def check_entry_homes(
     """Raise if a checkout of *repos* is in the home of an unknown user.
 
     Call this before a command writes checkouts, so that none is changed when
-    another cannot be. *worktrees* also checks where their worktrees go.
+    another cannot be. *worktrees* also checks where their worktrees go. An entry
+    with a ``skip_reason`` passes: its user may exist only where it applies.
     *config_path* and *include_project* are what *repos* were loaded with; the
     error names the file that defines the entry.
 
@@ -2366,6 +2468,8 @@ def check_entry_homes(
     home directory for '~nosuchuser/flask'
     """
     for repo in repos:
+        if "skip_reason" in repo:
+            continue
         fields = {"path": str(repo["path"])}
         if worktrees:
             for index, worktree in enumerate(repo.get("worktrees") or ()):
@@ -2386,6 +2490,7 @@ def check_entry_homes(
                         gate=None,
                         scope_labels=dict(stack),
                         report=False,
+                        check_when=True,
                     ).origins[_identity(repo)]
                 raise _unknown_home_in_entry(error, file, repo, field) from error
 
@@ -2458,14 +2563,14 @@ def _inspect_project_source(
     source: scopes.ConfigSource,
     *,
     cwd: pathlib.Path,
-) -> tuple[tuple[pathlib.Path, ...], bool]:
-    """Return ``(escaping_paths, has_command_options)`` for *source*."""
+) -> tuple[tuple[pathlib.Path, ...], _Skip | None]:
+    """Return the paths *source* has outside its directory, and any other limit."""
     if source.scope != "project":
-        return (), False
+        return (), None
     if _project_symlink_escapes(source):
-        return (scopes._real(source.path),), False
+        return (scopes._real(source.path),), None
     if not source.path.is_file():
-        return (), False
+        return (), None
     try:
         try:
             items = DuplicateAwareConfigReader.load_items(source.path)
@@ -2479,7 +2584,7 @@ def _inspect_project_source(
             ]
         repos: list[ConfigDict] = []
         raw_paths: list[pathlib.Path] = []
-        raw_cmd = False
+        limits: list[_Skip] = []
         for label, section in items:
             if not isinstance(label, str) or not isinstance(section, Mapping):
                 continue
@@ -2502,13 +2607,16 @@ def _inspect_project_source(
                     if wts := value.get("worktrees"):
                         ws_path = expand_dir(pathlib.Path(label), cwd=cwd)
                         raw_paths.extend(_worktree_destinations(wts, ws_path))
-                raw_cmd = raw_cmd or _has_command_options(value)
+                if limit := _entry_limit(value):
+                    limits.append(_Skip(limit, str(key)))
         escapes = scopes.escaping_destinations(
             [*repo_destinations(repos, cwd=cwd), *raw_paths],
             config_dir=source.root,
             cwd=cwd,
         )
-        return escapes, raw_cmd or any(_has_command_options(r) for r in repos)
+        if skip := _repos_skip_reason(source, repos, cwd=cwd):
+            limits.append(skip)
+        return escapes, next(iter(limits), None)
     except (
         OSError,
         RuntimeError,
@@ -2518,21 +2626,17 @@ def _inspect_project_source(
         yaml.YAMLError,
         exc.VCSPullError,
     ):
-        return (), False
+        return (), None
 
 
 def _project_skip_reason(
     source: scopes.ConfigSource,
     *,
     cwd: pathlib.Path,
-) -> _SkipReason | None:
+) -> _Skip | None:
     """Return why a discovered project *source* is skipped, or ``None``."""
-    escapes, command_opts = _inspect_project_source(source, cwd=cwd)
-    if escapes:
-        return "outside directory"
-    if command_opts:
-        return "hg command option"
-    return None
+    escapes, limit = _inspect_project_source(source, cwd=cwd)
+    return _Skip("outside directory") if escapes else limit
 
 
 def source_escapes(
@@ -2619,11 +2723,11 @@ def project_config_contained(
     ):
         return True
     source = scopes.ConfigSource("project", anchor, anchor.parent)
-    reason = _project_skip_reason(source, cwd=resolved_cwd)
-    if reason is None:
+    skip = _project_skip_reason(source, cwd=resolved_cwd)
+    if skip is None:
         return True
     if report:
-        _warn_escaping_project_source(source, reason)
+        _warn_escaping_project_source(source, skip)
     return False
 
 
@@ -2654,14 +2758,10 @@ def _check_project_write_target(
     display = PrivatePath(anchor)
     root = PrivatePath(os.path.realpath(anchor.parent))
     source = scopes.ConfigSource("project", anchor, anchor.parent)
-    if reason := _project_skip_reason(source, cwd=resolved_cwd):
-        detail = (
-            "set hg.ssh or hg.remote_cmd"
-            if reason == "hg command option"
-            else f"target paths outside {root}"
-        )
+    if skip := _project_skip_reason(source, cwd=resolved_cwd):
+        verb, what = _project_limit(skip, source)
         msg = (
-            f"refusing to modify {display}: project configs cannot {detail} "
+            f"refusing to modify {display}: project configs cannot {verb} {what} "
             f"(pass -f {display})"
         )
         raise exc.VCSPullError(msg)
@@ -2823,6 +2923,125 @@ def filter_repos(
         )
 
     return repo_list
+
+
+def unmet_conditions(when: WhenDict, machine: Machine) -> list[str]:
+    """Return why an entry with *when* does not apply on *machine*.
+
+    The value of an environment variable stays out of the reasons, because
+    status output ends up in logs.
+
+    Parameters
+    ----------
+    when : WhenDict
+        Conditions of an entry, already validated.
+    machine : Machine
+        Facts to compare them with.
+
+    Returns
+    -------
+    list[str]
+        One reason per condition that does not match, empty when all do.
+
+    Examples
+    --------
+    >>> laptop = Machine(
+    ...     env={"CI": "true"},
+    ...     hostname="Laptop",
+    ...     username="ana",
+    ...     unix_groups=frozenset({"docker"}),
+    ... )
+    >>> unmet_conditions({"hostname": "laptop", "unix_group": "docker"}, laptop)
+    []
+    >>> unmet_conditions({"hostname": ["web-*", "db-*"]}, laptop)
+    ["hostname 'Laptop' does not match 'web-*' or 'db-*'"]
+    >>> unmet_conditions({"env": {"VCSPULL_ROLE": "web", "CI": "1"}}, laptop)
+    ['env VCSPULL_ROLE is not set', "env CI does not match '1'"]
+    """
+    unmet: list[str] = []
+
+    def compare(
+        subject: str,
+        found: Iterable[str],
+        wanted: str | list[str],
+        *,
+        ignore_case: bool = False,
+    ) -> None:
+        patterns = [wanted] if isinstance(wanted, str) else wanted
+        fold = str.lower if ignore_case else str
+        if not any(
+            fnmatch.fnmatchcase(fold(name), fold(pattern))
+            for name in found
+            for pattern in patterns
+        ):
+            unmet.append(f"{subject} {' or '.join(map(repr, patterns))}")
+
+    for name, wanted in when.get("env", {}).items():
+        if name in machine.env:
+            compare(f"env {name} does not match", [machine.env[name]], wanted)
+        else:
+            unmet.append(f"env {name} is not set")
+    if "hostname" in when:
+        compare(
+            f"hostname {machine.hostname!r} does not match",
+            [machine.hostname],
+            when["hostname"],
+            ignore_case=True,
+        )
+    if "username" in when:
+        compare(
+            f"username {machine.username!r} does not match",
+            [machine.username],
+            when["username"],
+        )
+    if "unix_group" in when:
+        if machine.unix_groups is None:
+            unmet.append("this system has no Unix groups")
+        else:
+            compare("not in the Unix group", machine.unix_groups, when["unix_group"])
+    return unmet
+
+
+def mark_skipped(repo: ConfigDict, machine: Machine) -> ConfigDict:
+    """Return *repo*, with a ``skip_reason`` if it does not apply on *machine*.
+
+    Examples
+    --------
+    >>> laptop = Machine(
+    ...     env={}, hostname="laptop", username="ana", unix_groups=frozenset()
+    ... )
+    >>> entry = {"name": "tmux", "when": {"username": "deploy"}}
+    >>> mark_skipped(entry, laptop)["skip_reason"]
+    "username 'ana' does not match 'deploy'"
+    >>> mark_skipped({"name": "flask"}, laptop)
+    {'name': 'flask'}
+    """
+    unmet = unmet_conditions(repo.get("when", {}), machine)
+    if not unmet:
+        return repo
+    marked = copy.copy(repo)
+    marked["skip_reason"] = "; ".join(unmet)
+    return marked
+
+
+def mark_skipped_repos(
+    repos: list[ConfigDict],
+    machine: Machine | None,
+) -> tuple[list[ConfigDict], Machine | None]:
+    """Mark the *repos* that do not apply, and return the machine they were checked on.
+
+    Without a *machine*, this one is read, and only if a repository has ``when:``.
+    Pass the result on so that one command reads it once.
+
+    Examples
+    --------
+    >>> mark_skipped_repos([{"name": "flask"}], None)
+    ([{'name': 'flask'}], None)
+    """
+    if not any("when" in repo for repo in repos):
+        return repos, machine
+    machine = machine or read_machine()
+    return [mark_skipped(repo, machine) for repo in repos], machine
 
 
 def is_config_file(
@@ -3139,6 +3358,23 @@ def resolve_clone_depth(
     if detected <= 1:
         return True, None
     return False, detected
+
+
+def all_conditional(section: object) -> bool:
+    """Return whether *section* has entries and every one of them has ``when:``.
+
+    A new entry has none, so there it would be the only one for every machine.
+
+    Examples
+    --------
+    >>> flask = {"repo": "u", "when": {"username": "ana"}}
+    >>> all_conditional({"flask": flask}), all_conditional({"flask": flask, "jq": "u"})
+    (True, False)
+    >>> all_conditional({}), all_conditional(None)
+    (False, False)
+    """
+    entries = section.values() if isinstance(section, dict) else ()
+    return bool(entries) and all(isinstance(e, dict) and "when" in e for e in entries)
 
 
 def build_repo_entry(
@@ -3799,6 +4035,21 @@ def _alias_fate(kept: object, dropped: object, *, key: str = "") -> str:
     return f"; {held}, alias '{dropped_alias}' dropped"
 
 
+def _when_fate(kept: object, dropped: object) -> str:
+    """Say how to keep both definitions, if a condition was meant to choose.
+
+    Examples
+    --------
+    >>> _when_fate("u", {"repo": "v", "when": {"username": "ana"}})
+    "; for 'when:' to choose between two definitions, put them in two files"
+    >>> _when_fate("u", {"repo": "v"})
+    ''
+    """
+    if any(isinstance(entry, dict) and "when" in entry for entry in (kept, dropped)):
+        return "; for 'when:' to choose between two definitions, put them in two files"
+    return ""
+
+
 def duplicate_alias_drops(
     occurrences: Sequence[object],
 ) -> list[tuple[str, object, Mapping[str, object]]]:
@@ -3880,6 +4131,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{label}': pinned entry for '{repo_name}'"
                         f" displaced earlier definition{suffix}"
                         f"{_alias_fate(repo_config, displaced, key=repo_name)}"
+                        f"{_when_fate(repo_config, displaced)}"
                     )
                 else:  # KEEP_EXISTING
                     reason = get_pin_reason(merged[repo_name])
@@ -3893,6 +4145,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{label}': keeping {qualifier}entry for "
                         f"'{repo_name}'{suffix}"
                         f"{_alias_fate(merged[repo_name], repo_config, key=repo_name)}"
+                        f"{_when_fate(merged[repo_name], repo_config)}"
                     )
 
     return merged, conflicts, change_count
@@ -4052,16 +4305,11 @@ def normalize_workspace_roots(
                         existing_value[repo_name] = copy.deepcopy(repo_config)
                         change_count += 1
                     elif existing_value[repo_name] != repo_config:
-                        conflict_message = (
-                            f"Workspace root '{label}' contains conflicting "
-                            "definitions for repository '{repo}'. Keeping the existing "
-                            "entry."
-                        )
                         conflicts.append(
-                            conflict_message.format(
-                                label=normalized_label,
-                                repo=repo_name,
-                            ),
+                            f"Workspace root '{label}' contains conflicting "
+                            f"definitions for repository '{repo_name}'. Keeping the "
+                            "existing entry"
+                            f"{_when_fate(existing_value[repo_name], repo_config)}."
                         )
             elif existing_value != value:
                 conflict_message = (

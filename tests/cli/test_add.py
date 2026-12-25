@@ -2710,7 +2710,7 @@ ATTACH_REFUSAL_CASES: list[AttachRefusalCase] = [
         "dash-f-unread-while-stack-defines-entry",
         "unread_f_with_stack",
         [],
-        "is not a file it reads for this directory",
+        "is not a file vcspull reads for this directory",
     ),
     AttachRefusalCase(
         "project-only-without-dash-f",

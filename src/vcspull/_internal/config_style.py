@@ -398,7 +398,7 @@ def restyle_repo_entry(
     if style is ConfigStyle.CONCISE:
         if isinstance(repo_data, collections.abc.Mapping):
             stripped_concise = _strip_redundant_style_keys(repo_data)
-            if set(stripped_concise) == {"repo", "alias"}:
+            if {"repo"} < set(stripped_concise) <= {"repo", "alias", "when"}:
                 return dict(stripped_concise), warnings
         if _has_extra_keys(repo_data):
             warnings.append(

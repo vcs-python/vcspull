@@ -356,6 +356,23 @@ class RemoteURLsDict(t.TypedDict):
     """Address used for pushes, independent of the fetch address."""
 
 
+class WhenDict(t.TypedDict, total=False):
+    """Conditions the current machine must meet; every key given must match.
+
+    A value is one pattern or a list of them, any of which may match. Patterns
+    are the globs of Python's ``fnmatch`` module and cover the whole value.
+    """
+
+    env: dict[str, str | list[str]]
+    """Environment variables and their values. An unset variable never matches."""
+    hostname: str | list[str]
+    """Name of the machine, compared without regard to case."""
+    username: str | list[str]
+    """Name of the user running vcspull."""
+    unix_group: str | list[str]
+    """Unix group the user belongs to. Never matches on Windows."""
+
+
 class RepoEntryDict(t.TypedDict, total=False):
     """Serialized repository entry; either ``repo`` or ``url`` is required.
 
@@ -381,6 +398,8 @@ class RepoEntryDict(t.TypedDict, total=False):
     characters. Never changes the checkout directory or the name. An alias equal
     to the entry's own name is ignored.
     """
+    when: WhenDict
+    """Where the entry applies. Elsewhere vcspull reports it and leaves it alone."""
     path: str
     """Override the default checkout path computed from the workspace and name."""
     workspace_root: str
@@ -473,6 +492,11 @@ class _ConfigDictOptional(t.TypedDict, total=False):
     """Optional fields for resolved vcspull configuration entries."""
 
     alias: str
+    when: WhenDict
+    skip_reason: str
+    """Why the entry does not apply here; absent when it does."""
+    skipped_worktrees: list[pathlib.Path]
+    """Worktrees that definitions skipped here name, which prune keeps."""
     rev: str | None
     shallow: bool | None
     depth: int | None

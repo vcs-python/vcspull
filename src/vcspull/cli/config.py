@@ -14,20 +14,26 @@ from vcspull._internal import scopes
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    _project_limit,
     _project_skip_reason,
     _project_symlink_escapes,
+    _Skip,
     extract_repos,
     handle_notices,
     holder_lines,
+    mark_skipped_repos,
     merge_duplicate_workspace_roots,
     warn_repeated_keys,
 )
-from vcspull.validator import is_valid_config
+from vcspull.validator import is_valid_config, misplaced_when
 
-from ._output import OutputFormatter
+from ._output import OutputFormatter, repo_label
 
 if t.TYPE_CHECKING:
     import argparse
+
+    from vcspull._internal.machine import Machine
+    from vcspull.types import ConfigDict
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +77,13 @@ def _plural(count: int, singular: str, plural: str | None = None) -> str:
     return f"{count} {singular if count == 1 else plural or singular + 's'}"
 
 
-def _note(declared: int, effective: int, *, skip_reason: str | None = None) -> str:
+def _note(
+    declared: int,
+    effective: int,
+    *,
+    skipped: int = 0,
+    skip_reason: str | None = None,
+) -> str:
     """Return the parenthetical explaining why a file's count is not its whole.
 
     Examples
@@ -80,38 +92,41 @@ def _note(declared: int, effective: int, *, skip_reason: str | None = None) -> s
     ''
     >>> _note(2, 1)
     ' (1 overridden)'
+    >>> _note(4, 1, skipped=2)
+    ' (1 overridden, 2 skipped here)'
     >>> _note(2, 0, skip_reason="outside directory")
     ' (outside directory, skipped)'
     """
     if skip_reason:
         return f" ({skip_reason}, skipped)"
-    overridden = declared - effective
-    return f" ({overridden} overridden)" if overridden else ""
+    counts = {
+        "overridden": declared - effective - skipped,
+        "skipped here": skipped,
+    }
+    parts = [f"{count} {label}" for label, count in counts.items() if count]
+    return f" ({', '.join(parts)})" if parts else ""
 
 
 def _declared_repos(
     path: pathlib.Path,
     cwd: pathlib.Path,
     unknown_homes: list[str],
-) -> list[pathlib.Path]:
-    """Return the destination of every repository a single file declares.
+) -> list[ConfigDict]:
+    """Return every repository a single file declares.
 
     A workspace root in the home of an unknown user is added to *unknown_homes*.
     """
     try:
-        content, duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
+        content, duplicates, items = DuplicateAwareConfigReader.load_with_duplicates(
             path,
         )
         if duplicates and isinstance(content, dict):
             content, *_ = merge_duplicate_workspace_roots(content, duplicates)
-        if not is_valid_config(content):
+        if misplaced_when(items or content.items()) or not is_valid_config(content):
             log.warning("could not read %s", PrivatePath(path))
             return []
         warn_repeated_keys(path)
-        return [
-            pathlib.Path(repo["path"]).parent / str(repo["name"])
-            for repo in extract_repos(content, cwd=cwd)
-        ]
+        return extract_repos(content, cwd=cwd)
     except exc.UnknownHomeError as error:
         unknown_homes.append(f"{PrivatePath(path)}: {error}")
         log.warning("could not read %s", PrivatePath(path))
@@ -149,6 +164,7 @@ def _print_handle_audit(
     *,
     cwd: pathlib.Path,
     skipped_paths: set[pathlib.Path],
+    machine: Machine | None,
 ) -> None:
     """Print every handle notice of the merge, grouped by kind."""
     try:
@@ -157,6 +173,7 @@ def _print_handle_audit(
             cwd=cwd,
             gate=lambda path, _repos: path not in skipped_paths,
             scope_labels={source.path: source.scope for source in sources},
+            machine=machine,
         )
     except (OSError, TypeError, ValueError, yaml.YAMLError, exc.VCSPullError) as error:
         emit_text(f"\nhandles not checked: {' '.join(str(error).split())}")
@@ -205,49 +222,68 @@ def config_ls(
         emit_text("no configuration files found")
         return
 
-    rows: list[tuple[str, str, int, str | None]] = []
+    rows: list[tuple[str, str, int, int, _Skip | None]] = []
+    skipped_here: dict[tuple[str, str], list[str]] = {}
     winner: dict[pathlib.Path, int] = {}
     skipped_paths: set[pathlib.Path] = set()
     unknown_homes: list[str] = []
+    machine: Machine | None = None
 
     for index, source in enumerate(sources):
-        skip_reason = _project_skip_reason(source, cwd=cwd)
+        skip = _project_skip_reason(source, cwd=cwd)
         declared = (
             []
             if _project_symlink_escapes(source)
             else _declared_repos(source.path, cwd, unknown_homes)
         )
+        declared, machine = mark_skipped_repos(declared, machine)
+        here = [repo for repo in declared if "skip_reason" not in repo]
+        path = str(PrivatePath(source.path))
         rows.append(
-            (source.scope, str(PrivatePath(source.path)), len(declared), skip_reason),
+            (
+                source.scope,
+                path,
+                len(declared),
+                len(declared) - len(here),
+                skip,
+            ),
         )
-        if skip_reason is not None:
+        if skip is not None:
             skipped_paths.add(source.path)
             continue
-        for key in declared:
-            winner[key] = index
+        for repo in here:
+            winner[pathlib.Path(repo["path"]).parent / repo["name"]] = index
+        for repo in declared:
+            if "skip_reason" in repo:
+                skipped_here.setdefault((path, repo["skip_reason"]), []).append(
+                    repo_label(str(PrivatePath(repo["path"])), repo.get("alias"))
+                )
 
     scope_width = max(len(scope) for scope, *_ in rows)
     path_width = max(len(path) for _, path, *_ in rows)
 
-    for index, (scope, path, declared_count, skip_reason) in enumerate(rows):
+    for index, (scope, path, declared_count, skipped, skip) in enumerate(rows):
         effective = sum(1 for owner in winner.values() if owner == index)
         count = _plural(declared_count, "repo") + _note(
             declared_count,
             effective,
-            skip_reason=skip_reason,
+            skipped=skipped,
+            skip_reason=skip.reason if skip else None,
         )
         emit_text(f"{scope:<{scope_width}}  {path:<{path_width}}  {count}")
 
     emit_text(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
-    _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths)
-    if any(reason == "outside directory" for *_, reason in rows):
+    if skipped_here:
         emit_text(
-            "Skipped project configs target paths outside their directory; "
-            "pass '-f FILE' or link them in user config."
+            "\ndefinitions skipped here (one that applies is used, if there is one):"
         )
-    if any(reason == "hg command option" for *_, reason in rows):
+    for (path, reason), names in skipped_here.items():
+        emit_text(f"  {', '.join(names)} in {path}: {reason}")
+    _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths, machine=machine)
+    for reason in dict.fromkeys(skip.reason for *_, skip in rows if skip):
+        verb, what = _project_limit(_Skip(reason))
         emit_text(
-            "Skipped project configs set hg.ssh or hg.remote_cmd; "
+            f"Skipped project configs {verb} {what}; "
             "pass '-f FILE' or link them in user config."
         )
     if unknown_homes:
