@@ -233,7 +233,8 @@ $ vcspull status --ndjson flask tiktoken
 Process line-by-line:
 
 ```console
-$ vcspull status --ndjson | grep '"exists":false' | jq -r '.name'
+$ vcspull status --ndjson \
+    | jq -r 'select(.reason == "status" and .exists == false) | .name'
 ```
 
 ## Use cases
