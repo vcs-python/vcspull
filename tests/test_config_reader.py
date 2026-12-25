@@ -133,6 +133,32 @@ def test_duplicate_aware_reader_preserves_top_level_item_order(
     }
 
 
+def test_duplicate_aware_reader_keeps_lists_inside_entries(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Sections handed to the writers hold the lists the file does."""
+    worktrees = [{"dir": "../tmux-3.6", "tag": "3.6"}]
+    config_path = _write(
+        tmp_path,
+        "worktrees.yaml",
+        textwrap.dedent(
+            """\
+            ~/study/c/:
+              tmux:
+                repo: git+https://github.com/tmux/tmux.git
+                worktrees: [{dir: ../tmux-3.6, tag: "3.6"}]
+            ~/study/c/:
+              git: git+https://github.com/git/git.git
+            """,
+        ),
+    )
+
+    _, duplicates, items = DuplicateAwareConfigReader.load_with_duplicates(config_path)
+
+    assert duplicates["~/study/c/"][0]["tmux"]["worktrees"] == worktrees
+    assert items[0][1]["tmux"]["worktrees"] == worktrees
+
+
 def test_duplicate_aware_reader_ignores_nested_list_mappings(
     tmp_path: pathlib.Path,
 ) -> None:

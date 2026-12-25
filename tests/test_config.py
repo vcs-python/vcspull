@@ -132,6 +132,40 @@ def test_load_rejects_invalid_backend_entry_at_source(
         assert part in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("filename", "content", "problem"),
+    [
+        (
+            "repos.yaml",
+            "~/code/:\n  flask: https://github.com/pallets/flask.git\n    git: {}\n",
+            (
+                "invalid YAML at line 3, column 8: "
+                "mapping values are not allowed here\n        git: {}\n           ^"
+            ),
+        ),
+        (
+            "repos.json",
+            '{"~/code/": }',
+            "invalid JSON: Expecting value: line 1 column 13 (char 12)",
+        ),
+    ],
+    ids=["yaml", "json"],
+)
+def test_load_names_a_file_it_cannot_parse(
+    filename: str,
+    content: str,
+    problem: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """With several files loaded, a line number alone does not say which to fix."""
+    path = write_config(tmp_path / filename, content)
+
+    with pytest.raises(VCSPullError) as error:
+        config.load_configs([path])
+
+    assert str(error.value) == f"{path}: {problem}"
+
+
 def test_load_retains_nullable_shell_hook(tmp_path: pathlib.Path) -> None:
     """An explicitly disabled post-sync hook remains valid entry metadata."""
     path = tmp_path / "config.yaml"

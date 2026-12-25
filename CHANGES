@@ -38,6 +38,29 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### `vcspull migrate` keeps `worktrees:` and other lists (#628)
+
+{ref}`cli-migrate` and {ref}`cli-add` `--no-merge` wrote `[]` in place of every
+list inside an entry, such as `worktrees:` and `shell_command_after:`. So did
+{ref}`cli-fmt`, {ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` on a
+file that repeats a workspace root. The lists are now kept, and such a file
+loads with them.
+
+#### Rewriting a file with YAML anchors no longer breaks it (#639)
+
+{ref}`cli-migrate` and {ref}`cli-add` `--no-merge` numbered anchors afresh for
+each workspace root. If entries under two roots shared values through anchors,
+the new file used one name twice, and vcspull could not load it. These commands
+now write each shared value out in full.
+
+#### A file that cannot be parsed is named (#640)
+
+A YAML or JSON syntax error printed a traceback that did not say which file it
+was in. {ref}`cli-sync` and the commands that read configuration now print the
+file, the line, and the reason.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

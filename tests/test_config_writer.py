@@ -7,6 +7,7 @@ import typing as t
 
 import pytest
 
+from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull.config import (
     _atomic_write,
     save_config,
@@ -60,6 +61,30 @@ def test_save_config_yaml_with_items_preserves_duplicate_sections(
 
     yaml_text = config_path.read_text(encoding="utf-8")
     assert yaml_text == expected_yaml
+
+
+def test_sections_that_share_values_load_again(tmp_path: pathlib.Path) -> None:
+    """Anchors in two sections do not end up with the same name."""
+    config_path = tmp_path / ".vcspull.yaml"
+    config_path.write_text(
+        textwrap.dedent(
+            """\
+            ~/study/python/:
+              mypy: {repo: git+https://github.com/python/mypy.git, git: &a {depth: 1}}
+              flask: {repo: git+https://github.com/pallets/flask.git, git: *a}
+            ~/study/c/:
+              git: {repo: git+https://github.com/git/git.git, git: &b {depth: 2}}
+              tmux: {repo: git+https://github.com/tmux/tmux.git, git: *b}
+            """,
+        ),
+        encoding="utf-8",
+    )
+    _, _, items = DuplicateAwareConfigReader.load_with_duplicates(config_path)
+
+    save_config_yaml_with_items(config_path, items)
+
+    _, _, written = DuplicateAwareConfigReader.load_with_duplicates(config_path)
+    assert written == items
 
 
 def test_save_config_yaml_atomic_write(

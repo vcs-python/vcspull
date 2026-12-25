@@ -224,17 +224,27 @@ class ConfigReader:
         content: RawConfigData,
         indent: int = 2,
         sort_keys: bool = True,
+        anchors: bool = True,
         **kwargs: t.Any,
     ) -> str:
         r"""Dump directly.
 
         YAML sorts mapping keys unless ``sort_keys=False``; JSON never does.
+        ``anchors=False`` writes a value that YAML would share out in full each
+        time, for text that is joined with other text.
 
         >>> ConfigReader._dump("yaml", { "session_name": "my session" })
         'session_name: my session\n'
 
         >>> ConfigReader._dump("yaml", {"b": 1, "a": 2}, sort_keys=False)
         'b: 1\na: 2\n'
+
+        >>> worktrees = [{"dir": "../tmux-3.6", "tag": "3.6"}]
+        >>> tmux = {"tmux": worktrees, "tmux-docs": worktrees}
+        >>> "&id001" in ConfigReader._dump("yaml", tmux)
+        True
+        >>> "&id001" in ConfigReader._dump("yaml", tmux, anchors=False)
+        False
 
         >>> ConfigReader._dump("json", { "session_name": "my session" })
         '{\n  "session_name": "my session"\n}'
@@ -245,7 +255,7 @@ class ConfigReader:
                 indent=2,
                 default_flow_style=False,
                 sort_keys=sort_keys,
-                Dumper=yaml.SafeDumper,
+                Dumper=yaml.SafeDumper if anchors else _NoAnchorDumper,
             )
         if fmt == "json":
             return json.dumps(
@@ -270,6 +280,14 @@ class ConfigReader:
             indent=indent,
             **kwargs,
         )
+
+
+class _NoAnchorDumper(yaml.SafeDumper):
+    """SafeDumper that never writes anchors or aliases."""
+
+    def ignore_aliases(self, data: object) -> bool:
+        """Treat every value as if it appeared once."""
+        return True
 
 
 class _DuplicateTrackingSafeLoader(yaml.SafeLoader):
@@ -312,9 +330,10 @@ def _duplicate_tracking_construct_mapping(
 
         # Only track keys that are direct children of the root mapping
         if node is loader._root_mapping_node:
-            duplicated_value = copy.deepcopy(value)
-            loader.top_level_key_values.setdefault(key, []).append(duplicated_value)
-            loader.top_level_items.append((copy.deepcopy(key), duplicated_value))
+            # Copied once loading ends: PyYAML fills nested lists last, and a
+            # copy made here would keep them empty.
+            loader.top_level_key_values.setdefault(key, []).append(value)
+            loader.top_level_items.append((key, value))
 
         mapping[key] = value
 
@@ -372,7 +391,7 @@ class DuplicateAwareConfigReader(ConfigReader):
             loaded = t.cast("dict[str, t.Any]", data)
 
         duplicate_sections = {
-            t.cast("str", key): values
+            t.cast("str", key): [copy.deepcopy(value) for value in values]
             for key, values in loader.top_level_key_values.items()
             if len(values) > 1
         }
