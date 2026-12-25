@@ -63,10 +63,10 @@ $ vcspull list --group maintained
    [profiles](https://docs.docker.com/compose/how-tos/profiles/) in Docker
    Compose, only a list is accepted, and nothing has to guess what a comma
    means.
-2. Any other value stops the commands that select repositories. `add`, `fmt`,
-   and `migrate` change a file without checking entry values, as they do today.
-   The message names the file, the entry, and the fix. With a bare name in
-   `invalid.yaml`:
+2. Any other value stops the commands that select repositories. `add`,
+   `discover`, `fmt`, and `migrate` change a file without checking entry values,
+   as they do today. The message names the file, the entry, and the fix. With a
+   bare name in `invalid.yaml`:
 
    ```yaml
    ~/code/python/:
@@ -87,9 +87,7 @@ $ vcspull list --group maintained
    everything when `--group` is left out, and `sync` asks for `--all` to do so.
    The cost is that a name misspelled on an entry starts a group of its own,
    without a warning. The error in rule 8 lists the names in effect, and the
-   JSON output of `list` has them per entry. A listing in `vcspull config ls`
-   was tried and removed: it said how many entries a stray name has and not
-   which, and nobody looks there who does not already suspect a typo.
+   JSON output of `list` has them per entry.
 
 ### Selecting
 
@@ -112,16 +110,11 @@ $ vcspull list --group maintained
    never falls back to a wider selection. A term that matches nothing only
    prints a message, as before: it may be a glob or a URL, where no match is
    ordinary. A group name is exact, so no match is a mistake. Ansible's `--tags`
-   accepts an unknown name without a word. With
-   [pytest](https://docs.pytest.org/en/stable/how-to/mark.html) and `-m`, only
-   the exit status says that no test was left, unless markers are strict. Here
-   the error is the default, because a script that syncs nothing looks like one
-   that had nothing to do:
-
-   ```vcspull-console
-   $ vcspull sync --group wbe
-   vcspull: no repository is in the group 'wbe'; groups in effect: maintained, web
-   ```
+   accepts an unknown name without a word.
+   [pytest](https://docs.pytest.org/en/stable/how-to/mark.html) with `-m`
+   reports `0 selected` and exits with a status of its own, but it says that the
+   name is unknown only if markers are strict. Here the error is the default,
+   because a script that syncs nothing looks like one that had nothing to do.
 
 9. Repository rows in the JSON output of `list` and `search` carry `groups`,
    `[]` when unset. `status`, `sync`, and `worktree` rows do not: they report a
@@ -130,10 +123,14 @@ $ vcspull list --group maintained
 
 ### When two definitions meet
 
-10. When two of your own files define an entry, the stronger one replaces it,
-    as it does today. If the stronger entry leaves `groups:` out, it keeps the
+10. When two of your own files define an entry, the stronger one replaces it, as
+    it does today. If the stronger entry leaves `groups:` out, it keeps the
     groups it had. If it states `groups:`, that list is the whole answer, and
-    `groups: []` takes the entry out of every group.
+    `groups: []` takes the entry out of every group. The weaker file still says
+    that the entry is in a group it lost, so `--group` with that name prints one
+    line that names the entry, and `vcspull config ls` lists the files. The line
+    appears on every run, also when the change was meant. Only `groups: []` is
+    not reported, because it cannot mean anything else.
 11. A project file can add an entry to a group and never take one out, whatever
     it states. Aliases have the same protection.
 12. When one YAML file has two sections for the same workspace root, the groups
@@ -167,7 +164,8 @@ It has five costs:
 - Membership is stated name by name. A glob such as `pytest*` in a central
   mapping would also cover repositories added later.
 - An entry redefined in a stronger file states either all of its groups or none.
-  Adding one there means repeating the others.
+  Adding one there means repeating the others, and rule 10 reports the ones left
+  out.
 - No single place in the file lists a group. `vcspull list --group NAME` does.
 - The commands that write configuration needed a fix to keep a list inside an
   entry; see Consequences.
@@ -231,8 +229,7 @@ its own.
 With Ansible's `--limit` and pytest's `-m` the last flag wins, which would drop
 the first group without a word. Ansible also splits `--tags web,docs` at the
 comma. `--group` follows Compose and takes one name, so a name in an error
-message is always the text that was typed, and the message for a name with a
-comma says to repeat the flag.
+message is always the text that was typed.
 
 Otherwise Compose works differently. There, a service without a
 profile is always enabled, and naming a service overrides its profile. Here,
@@ -251,8 +248,9 @@ it matches nothing. A lost membership only makes the result shorter.
 
 The opposite rule: every file adds, and none removes. Docker Compose
 [merges](https://docs.docker.com/reference/compose-file/merge/) the `profiles`
-of a service that way, and so did a prototype. Rejected, because `groups: [archive]` in the stronger file then left the
-entry in `web`, and `groups: []` did nothing.
+of a service that way, and so did a prototype. Rejected, because
+`groups: [archive]` in the stronger file then left the entry in `web`, and
+`groups: []` did nothing.
 
 ## Consequences
 
