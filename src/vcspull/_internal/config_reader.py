@@ -312,9 +312,10 @@ def _duplicate_tracking_construct_mapping(
 
         # Only track keys that are direct children of the root mapping
         if node is loader._root_mapping_node:
-            duplicated_value = copy.deepcopy(value)
-            loader.top_level_key_values.setdefault(key, []).append(duplicated_value)
-            loader.top_level_items.append((copy.deepcopy(key), duplicated_value))
+            # Copied once loading ends: PyYAML fills nested lists last, and a
+            # copy made here would keep them empty.
+            loader.top_level_key_values.setdefault(key, []).append(value)
+            loader.top_level_items.append((key, value))
 
         mapping[key] = value
 
@@ -372,7 +373,7 @@ class DuplicateAwareConfigReader(ConfigReader):
             loaded = t.cast("dict[str, t.Any]", data)
 
         duplicate_sections = {
-            t.cast("str", key): values
+            t.cast("str", key): [copy.deepcopy(value) for value in values]
             for key, values in loader.top_level_key_values.items()
             if len(values) > 1
         }

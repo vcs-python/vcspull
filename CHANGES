@@ -38,6 +38,16 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### `vcspull migrate` keeps `worktrees:` and other lists (#628)
+
+{ref}`cli-migrate` and {ref}`cli-add` `--no-merge` wrote `[]` in place of every
+list inside an entry, such as `worktrees:` and `shell_command_after:`. So did
+{ref}`cli-fmt`, {ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` on a
+file that repeats a workspace root. The lists are now kept, and such a file
+loads with them.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`
