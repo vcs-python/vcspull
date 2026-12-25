@@ -1,0 +1,789 @@
+"""Tests for repository groups: selection, scopes, and configuration writers."""
+
+from __future__ import annotations
+
+import json
+import logging
+import pathlib
+import re
+import shlex
+import subprocess
+import typing as t
+
+import jsonschema
+import pytest
+import yaml
+
+from tests.helpers import write_config
+from vcspull import exc
+from vcspull._internal.remotes import ImportOptions, RemoteRepo
+from vcspull.cli import cli
+from vcspull.cli.import_cmd._common import _run_import
+from vcspull.config import load_configs, load_scoped_configs
+
+FLASK = "git+https://github.com/pallets/flask.git"
+DJANGO = "git+https://github.com/django/django.git"
+RIPGREP = "git+https://github.com/BurntSushi/ripgrep.git"
+ROOT = pathlib.Path(__file__).parents[1]
+SCHEMA = jsonschema.Draft202012Validator(
+    json.loads((ROOT / "docs/_static/schemas/vcspull.schema.json").read_text())
+)
+
+
+@pytest.fixture
+def home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Return a home of its own whose two user files share the group ``web``."""
+    home = tmp_path / "home"
+    (home / ".config" / "vcspull").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
+    monkeypatch.chdir(home)
+    write_config(
+        home / ".config" / "vcspull" / "web.yaml",
+        """\
+~/code/web/:
+  caddy:
+    repo: git+https://github.com/caddyserver/caddy.git
+    groups: [web]
+    worktrees: [{dir: ../../tags/caddy, tag: v2.10.0}]
+""",
+    )
+    write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/python/:
+  django:
+    repo: {DJANGO}
+    groups: [web]
+    worktrees: [{{dir: ../../tags/django, tag: '6.0'}}]
+  flask:
+    repo: {FLASK}
+    groups: [maintained, maintained]
+    worktrees: [{{dir: ../../tags/flask, tag: 3.1.0}}]
+  requests: git+https://github.com/psf/requests.git
+""",
+    )
+    return home
+
+
+class Command(t.NamedTuple):
+    """Arguments for one ``vcspull`` command."""
+
+    test_id: str
+    arguments: list[str]
+
+
+GROUP_COMMANDS = [
+    Command("list", ["list", "--json"]),
+    Command("status", ["status", "--json"]),
+    Command("search", ["search", "--json", "github"]),
+    Command("sync", ["sync", "--dry-run", "--json"]),
+    Command("worktree-list", ["worktree", "list", "--json"]),
+    Command("worktree-sync", ["worktree", "sync", "--dry-run", "--json"]),
+    Command("worktree-prune", ["worktree", "prune", "--dry-run", "--json"]),
+]
+
+
+def _selected(output: str) -> set[str]:
+    """Return the repositories in a JSON payload, by name or worktree directory."""
+    return set(re.findall(r'"(?:name": "|worktree_path": "~/tags/)([\w-]+)"', output))
+
+
+@pytest.mark.parametrize(
+    list(Command._fields),
+    [command for command in GROUP_COMMANDS if command.test_id != "worktree-prune"],
+    ids=[c.test_id for c in GROUP_COMMANDS if c.test_id != "worktree-prune"],
+)
+def test_one_group_spans_workspace_roots_and_files(
+    test_id: str,
+    arguments: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--group web`` selects from both roots and both files, and nothing else."""
+    cli([*arguments, "--group", "web"])
+
+    assert _selected(capsys.readouterr().out) == {"caddy", "django"}
+
+
+@pytest.mark.parametrize(
+    list(Command._fields),
+    GROUP_COMMANDS,
+    ids=[command.test_id for command in GROUP_COMMANDS],
+)
+def test_unknown_group_stops_every_command(
+    test_id: str,
+    arguments: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A group no entry is in is an error, even beside one that exists."""
+    with pytest.raises(SystemExit) as stopped:
+        cli([*arguments, "--group", "web", "--group", "wbe"])
+
+    captured = capsys.readouterr()
+    assert stopped.value.code == 1
+    assert captured.err == (
+        "vcspull: no repository is in the group 'wbe'; "
+        "groups in effect: maintained, web\n"
+    )
+    assert _selected(captured.out) == set()
+
+
+@pytest.mark.parametrize(
+    list(Command._fields),
+    GROUP_COMMANDS,
+    ids=[command.test_id for command in GROUP_COMMANDS],
+)
+def test_group_without_members_in_a_workspace_is_not_unknown(
+    test_id: str,
+    arguments: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``maintained`` exists under another root, so the result is only empty."""
+    cli([*arguments, "--group", "maintained", "--workspace", "~/code/web/"])
+
+    assert _selected(capsys.readouterr().out) == set()
+
+
+def test_group_stays_on_its_entry_when_a_name_repeats(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Two entries called ``docs`` are two repositories."""
+    path = write_config(
+        home / "docs.yaml",
+        f"""\
+~/code/python/: {{docs: {{repo: {FLASK}, groups: [maintained]}}}}
+~/code/web/: {{docs: {DJANGO}}}
+""",
+    )
+    cli(["list", "--file", str(path), "--group", "maintained"])
+
+    assert capsys.readouterr().out == "• docs → ~/code/python/docs\n"
+
+
+@pytest.mark.parametrize("name", ["we*", "Web", "web,maintained", "all"])
+def test_group_name_is_exact(
+    name: str,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A name is no glob, no list, and nothing built in, and it keeps its case."""
+    with pytest.raises(SystemExit):
+        cli(["list", "--group", name])
+
+    error = capsys.readouterr().err
+    assert f"no repository is in the group '{name}'" in error
+    assert ("(repeat --group for each name)" in error) == ("," in name)
+
+
+@pytest.mark.parametrize("name", ["maintained", "w*"])
+def test_unknown_group_without_any_group_says_where_to_look(
+    name: str,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``maintained`` exists in a file that ``--file`` leaves out."""
+    path = write_config(home / "other.yaml", f"~/code/: {{flask: {FLASK}}}\n")
+
+    with pytest.raises(SystemExit):
+        cli(["list", "--file", str(path), "--group", name])
+
+    example = "web" if name == "w*" else name  # a legal name, whatever was typed
+    assert capsys.readouterr().err == (
+        f"vcspull: no repository is in the group '{name}'; no entry in effect has "
+        f"groups; add 'groups: [{example}]' next to a 'repo:' key, or check "
+        "--file and --no-project\n"
+    )
+
+
+class Selection(t.NamedTuple):
+    """Flags after ``list`` or ``sync``, and the repositories they select."""
+
+    test_id: str
+    arguments: list[str]
+    expected: set[str]
+
+
+SELECTIONS = [
+    Selection(
+        "repeat-widens",
+        ["list", "--json", "--group", "maintained", "--group", "web"],
+        {"caddy", "django", "flask"},
+    ),
+    Selection(
+        "all-stays-inside-the-group",
+        ["sync", "--dry-run", "--json", "--all", "--group", "maintained"],
+        {"flask"},
+    ),
+    Selection(
+        "sync-term-narrows",
+        ["sync", "--dry-run", "--json", "--group", "web", "caddy", "flask"],
+        {"caddy"},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(Selection._fields),
+    SELECTIONS,
+    ids=[case.test_id for case in SELECTIONS],
+)
+def test_group_combines_with_other_selectors(
+    test_id: str,
+    arguments: list[str],
+    expected: set[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Repeating ``--group`` widens; everything else selects within the groups."""
+    cli(arguments)
+
+    assert _selected(capsys.readouterr().out) == expected
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [["--workspace", "~/code/python/"], ["django", "flask"]],
+    ids=["workspace", "terms"],
+)
+@pytest.mark.parametrize(
+    list(Command._fields),
+    [command for command in GROUP_COMMANDS if command.test_id != "worktree-prune"],
+    ids=[c.test_id for c in GROUP_COMMANDS if c.test_id != "worktree-prune"],
+)
+def test_other_selectors_stay_inside_the_group(
+    test_id: str,
+    arguments: list[str],
+    selector: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``flask`` matches each selector and is in another group."""
+    if test_id == "search" and selector[0] == "django":
+        arguments = ["search", "--json", "--any"]  # else every term has to match
+
+    cli([*arguments, *selector, "--group", "web"])
+
+    assert _selected(capsys.readouterr().out) == {"django"}
+
+
+def test_sync_all_with_a_group_still_refuses_terms(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--all`` and a term contradict each other inside a group too."""
+    with pytest.raises(SystemExit) as stopped:
+        cli(["sync", "--all", "--group", "web", "django"])
+
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert "--all cannot be combined with positional patterns" in error
+
+
+def test_sync_says_that_it_looked_inside_the_group(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``requests`` is configured, so "not found" alone would be puzzling."""
+    cli(["sync", "--group", "web", "requests"])
+
+    assert (
+        'No repo found in config(s) for "requests" in the group web'
+        in capsys.readouterr().out
+    )
+
+
+def test_example_commands_select_what_their_comments_say(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every command in ``examples/groups.yaml`` selects the entries beside it."""
+    example = ROOT / "examples" / "groups.yaml"
+    assert SCHEMA.is_valid(yaml.safe_load(example.read_text()))
+    commands = re.findall(r"(?m)^#   vcspull (.+?) +-> (.+)$", example.read_text())
+    assert commands
+
+    for command, names in commands:
+        cli([*shlex.split(command), "--dry-run", "--json", "--file", str(example)])
+        assert _selected(capsys.readouterr().out) == set(names.split(", ")), command
+
+
+def test_json_rows_carry_groups(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Rows of ``list`` and ``search`` name an entry's groups, each once."""
+    for arguments in (
+        ["list", "--json"],
+        ["list", "--tree", "--json"],
+        ["search", "--json", "github"],
+    ):
+        cli(arguments)
+        rows = json.loads(capsys.readouterr().out)
+        assert {row["name"]: row["groups"] for row in rows} == {
+            "caddy": ["web"],
+            "django": ["web"],
+            "flask": ["maintained"],
+            "requests": [],
+        }
+
+
+def test_rows_about_a_checkout_and_search_terms_ignore_groups(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A group is no part of a checkout's identity, and no text to search in."""
+    for arguments in (["status", "--json"], ["sync", "--dry-run", "--json", "--all"]):
+        cli([*arguments, "--group", "web"])
+        assert '"groups"' not in capsys.readouterr().out
+
+    cli(["search", "--json", "--group", "maintained", "maintained"])
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def _git(directory: pathlib.Path, *arguments: str) -> None:
+    subprocess.run(["git", "-C", str(directory), *arguments], check=True)
+
+
+def test_group_limits_what_sync_clones_and_prune_deletes(
+    tmp_path: pathlib.Path,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The commands that change the disk leave every other group alone."""
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    _git(remote, "init", "--quiet")
+    _git(remote, "commit", "--quiet", "--allow-empty", "--message", "first")
+    path = home / "disk.yaml"
+    worktree = "worktrees: [{dir: ../kept, branch: kept}]"
+    write_config(
+        path,
+        f"""\
+~/code/:
+  flask: {{repo: git+file://{remote}, groups: [maintained], {worktree}}}
+  django: {{repo: git+file://{remote}, groups: [web], {worktree}}}
+""",
+    )
+
+    cli(["sync", "--file", str(path), "--group", "web"])
+    assert [p.name for p in (home / "code").iterdir()] == ["django"]
+
+    cli(["sync", "--file", str(path), "--all"])
+    capsys.readouterr()
+    cli(["sync", "--file", str(path), "--all", "--group", "web", "--dry-run"])
+    assert "✓ django" in capsys.readouterr().out
+
+    def add_orphan(name: str) -> None:
+        orphan = str(home / f"{name}-orphan")
+        _git(home / "code" / name, "worktree", "add", "--quiet", "--detach", orphan)
+
+    add_orphan("flask")
+    for selector in ([], ["--workspace", "~/code/"], ["django", "flask"]):
+        add_orphan("django")
+        cli(["worktree", "prune", "--file", str(path), "--group", "web", *selector])
+        assert [p.name for p in home.glob("*-orphan")] == ["flask-orphan"], selector
+
+
+class Redefinition(t.NamedTuple):
+    """Groups of ``flask`` after a file redefines the one in ``[maintained]``."""
+
+    test_id: str
+    stated: str
+    from_user: list[str]
+    from_project: list[str]
+
+
+REDEFINITIONS = [
+    Redefinition("left-out", "", ["maintained"], ["maintained"]),
+    Redefinition("stated", "groups: [docs]", ["docs"], ["maintained", "docs"]),
+    Redefinition("emptied", "groups: []", [], ["maintained"]),
+]
+
+
+@pytest.mark.parametrize(
+    list(Redefinition._fields),
+    REDEFINITIONS,
+    ids=[case.test_id for case in REDEFINITIONS],
+)
+def test_redefined_entry_settles_its_groups(
+    test_id: str,
+    stated: str,
+    from_user: list[str],
+    from_project: list[str],
+    home: pathlib.Path,
+) -> None:
+    """Your own file replaces stated groups; a project file only adds."""
+    weaker = home / ".config" / "vcspull" / "web.yaml"
+    stronger = home / ".vcspull.yaml"
+    project = home / "code" / "python"
+    project.mkdir(parents=True)
+    write_config(
+        weaker,
+        f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: [maintained]}}\n",
+    )
+    entry = f"flask: {{repo: {FLASK}, {stated}}}"
+
+    write_config(stronger, f"~/code/python/:\n  {entry}\n")
+    (flask,) = load_scoped_configs(cwd=home)
+    assert flask.get("groups", []) == from_user
+
+    stronger.unlink()
+    write_config(project / ".vcspull.yaml", f"./:\n  {entry}\n")
+    (flask,) = load_scoped_configs(cwd=project)
+    assert flask.get("groups", []) == from_project
+    (flask,) = load_scoped_configs(cwd=project, include_project=False)
+    assert flask.get("groups", []) == ["maintained"]
+
+
+class BadGroups(t.NamedTuple):
+    """An invalid ``groups`` value and the message after the entry's name."""
+
+    test_id: str
+    value: str
+    message: str
+
+
+BAD_GROUPS = [
+    BadGroups(
+        "bare-name",
+        "maintained",
+        "expected a list of group names, for example groups: [maintained]",
+    ),
+    BadGroups(
+        "mapping",
+        "{web: true}",
+        "expected a list of group names, for example groups: [web]",
+    ),
+    BadGroups(
+        "number",
+        "[web, 2026]",
+        "item 2 was read as 2026, not as text; put the name in quotes",
+    ),
+    BadGroups(
+        "date",
+        "[2026-12-25]",
+        "item 1 was read as 2026-12-25, not as text; put the name in quotes",
+    ),
+    BadGroups(
+        "nothing",
+        "[null]",
+        "item 1 is not a name; expected a list of group names",
+    ),
+    BadGroups(
+        "phrase",
+        "web apps",
+        "expected a list of group names, for example groups: [web]",
+    ),
+    BadGroups(
+        "nested",
+        "[[web]]",
+        "item 1 is not a name; "
+        "expected a list of group names, for example groups: [web]",
+    ),
+    BadGroups(
+        "empty",
+        "['']",
+        "'' is not a group name; "
+        "a group must start with a letter, digit, or underscore",
+    ),
+    BadGroups("null", "", "expected a list of group names, for example"),
+    BadGroups("dot", "[.web]", "'.web' is not a group name; a group must start"),
+    BadGroups("glob", "['web*']", "'web*' is not a group name; a group must"),
+    BadGroups("comma", "['a,b']", "'a,b' is not a group name; a group must"),
+    BadGroups("long", f"[{'a' * 256}]", f"'{'a' * 256}' is not a group name"),
+    BadGroups(
+        "space",
+        "[web apps]",
+        "'web apps' is not a group name; "
+        "a group must start with a letter, digit, or underscore",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(BadGroups._fields),
+    BAD_GROUPS,
+    ids=[case.test_id for case in BAD_GROUPS],
+)
+def test_bad_groups_name_the_file_the_entry_and_the_fix(
+    test_id: str,
+    value: str,
+    message: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """A bad value stops the load, and the published schema rejects it too."""
+    path = write_config(
+        tmp_path / "invalid.yaml",
+        f"~/code/:\n  flask:\n    repo: {FLASK}\n    groups: {value}\n",
+    )
+    with pytest.raises(exc.VCSPullError) as error:
+        load_configs([path])
+
+    expected = f"{path}: '~/code/' -> 'flask'.groups: {message}"
+    assert str(error.value).startswith(expected)
+    assert not SCHEMA.is_valid(yaml.safe_load(path.read_text()))
+
+
+@pytest.mark.parametrize(
+    ("content", "place"),
+    [
+        ("groups: {{maintained: [flask]}}\n~/code/: {{flask: {url}}}\n", "'groups'"),
+        ("groups: [web]\n~/code/: {{flask: {url}}}\n", "'groups'"),
+        ("~/code/: {{groups: [web], flask: {url}}}\n", "'~/code/' -> 'groups'"),
+        (
+            "~/code/: {{flask: {url}}}\n~/code/: {{groups: [web]}}\n",
+            "'~/code/' -> 'groups'",
+        ),
+    ],
+    ids=["mapping", "file", "workspace-root", "repeated-root"],
+)
+def test_groups_outside_an_entry_say_where_they_go(
+    content: str,
+    place: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """The file did not load before either, but the message named no place."""
+    path = write_config(tmp_path / "invalid.yaml", content.format(url=FLASK))
+    with pytest.raises(exc.VCSPullError) as error:
+        load_configs([path])
+
+    assert str(error.value) == (
+        f"{path}: {place}: groups go on each entry, next to 'repo'"
+    )
+    assert not SCHEMA.is_valid(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def _groups_in(path: pathlib.Path) -> dict[str, list[str]]:
+    """Return the groups each entry of one file has when it is loaded."""
+    return {
+        repo["name"]: repo["groups"]
+        for repo in load_configs([path], warn_legacy_options=False)
+        if "groups" in repo
+    }
+
+
+WRITERS = [
+    Command("fmt", ["fmt", "--write"]),
+    Command("fmt-concise", ["fmt", "--write", "--style", "concise"]),
+    Command("fmt-standard", ["fmt", "--write", "--style", "standard"]),
+    Command("fmt-verbose", ["fmt", "--write", "--style", "verbose"]),
+    Command("migrate", ["migrate", "--write"]),
+    Command("add", ["add", "~/code/ripgrep", "--url", RIPGREP, "--yes"]),
+    Command(
+        "add-no-merge",
+        ["add", "~/code/ripgrep", "--url", RIPGREP, "--yes", "--no-merge"],
+    ),
+    Command("add-alias", ["add", "~/code/django", "--alias", "dj", "--yes"]),
+    Command("discover", ["discover", "~/code", "--yes"]),
+]
+
+
+@pytest.mark.parametrize(
+    list(Command._fields),
+    WRITERS,
+    ids=[case.test_id for case in WRITERS],
+)
+def test_writers_keep_groups(
+    test_id: str,
+    arguments: list[str],
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Every rewrite keeps each entry's groups, in order."""
+    caplog.set_level(logging.INFO)
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{repo: {FLASK}, groups: [web, maintained], rev: main}}
+  django: {{repo: {DJANGO}, groups: [web]}}
+""",
+    )
+    before = path.read_text(encoding="utf-8")
+    checkout = str(home / "code" / "ripgrep")
+    url = RIPGREP.removeprefix("git+")
+    subprocess.run(["git", "init", "--quiet", checkout], check=True)
+    subprocess.run(
+        ["git", "-C", checkout, "remote", "add", "origin", url],
+        check=True,
+    )
+
+    cli(arguments)
+
+    assert path.read_text(encoding="utf-8") != before
+    assert _groups_in(path) == {"flask": ["web", "maintained"], "django": ["web"]}
+    # `flask` has `rev:` too, which the concise style does warn about.
+    assert not [message for message in caplog.messages if "'django' has" in message]
+
+
+def test_import_keeps_groups(home: pathlib.Path) -> None:
+    """``import --sync`` updates a URL and leaves the entry's groups alone."""
+
+    class Forge:
+        """Importer that lists one repository without a network."""
+
+        service_name = "GitHub"
+
+        def fetch_repos(self, options: ImportOptions) -> t.Iterator[RemoteRepo]:
+            """Yield ``flask`` under its current URL."""
+            yield RemoteRepo(
+                name="flask",
+                clone_url="https://github.com/pallets/flask.git",
+                ssh_url="git@github.com:pallets/flask.git",
+                html_url="https://github.com/pallets/flask",
+                description=None,
+                language=None,
+                topics=(),
+                stars=0,
+                is_fork=False,
+                is_archived=False,
+                default_branch="main",
+                owner="pallets",
+            )
+
+    path = write_config(
+        home / ".vcspull.yaml",
+        "~/code/:\n  flask:\n    repo: git+https://github.com/mitsuhiko/flask.git\n"
+        "    groups: [web]\n",
+    )
+    _run_import(
+        Forge(),
+        service_name="github",
+        target="pallets",
+        workspace="~/code/",
+        mode="org",
+        language=None,
+        topics=None,
+        min_stars=0,
+        include_archived=False,
+        include_forks=False,
+        limit=100,
+        config_path_str=str(path),
+        dry_run=False,
+        yes=True,
+        output_json=False,
+        output_ndjson=False,
+        color="never",
+        sync=True,
+    )
+
+    assert "pallets" in path.read_text(encoding="utf-8")
+    assert _groups_in(path) == {"flask": ["web"]}
+
+
+def _flask_groups() -> list[str] | None:
+    """Return the groups ``flask`` has once every file is merged."""
+    [flask] = [repo for repo in load_scoped_configs() if repo["name"] == "flask"]
+    return flask.get("groups")
+
+
+@pytest.mark.parametrize("second_root", ["~/code/", "~/code", "$HOME/code/"])
+def test_sections_for_one_workspace_root_add_their_groups(
+    second_root: str,
+    home: pathlib.Path,
+) -> None:
+    """Neither section is stronger, so loading and formatting keep both lists."""
+    write_config(
+        home / ".config" / "vcspull" / "work.yaml",
+        f"~/code/:\n  flask: {{repo: {FLASK}, groups: [docs]}}\n",
+    )
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{repo: {FLASK}, groups: [web]}}
+{second_root}:
+  flask: {{repo: {FLASK}, groups: [maintained, web]}}
+  django: {{repo: {DJANGO}, groups: [web]}}
+""",
+    )
+    expected = {"flask": ["web", "maintained"], "django": ["web"]}
+    assert _groups_in(path) == expected
+    assert _flask_groups() == ["web", "maintained"]
+
+    cli(["fmt", "--write"])
+
+    [entries] = yaml.safe_load(path.read_text(encoding="utf-8")).values()
+    assert {name: entry["groups"] for name, entry in entries.items()} == expected
+    assert _flask_groups() == ["web", "maintained"]
+
+
+def test_pinned_section_keeps_the_groups_it_displaces(home: pathlib.Path) -> None:
+    """A later pinned entry wins, and its silence about groups removes none."""
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{repo: {FLASK}, groups: [web]}}
+~/code/:
+  flask: {{repo: {FLASK}, options: {{pin: true}}}}
+""",
+    )
+    assert _groups_in(path) == {"flask": ["web"]}
+
+    cli(["fmt", "--write"])
+
+    assert _groups_in(path) == {"flask": ["web"]}
+    assert "pin: true" in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("second_root", ["~/code/", "$HOME/code/"])
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("", ", groups: []"),
+        (", groups: []", ""),
+        ("", ", groups: [docs]"),
+        (", groups: [docs]", ""),
+    ],
+    ids=["empty-last", "empty-first", "stated-last", "stated-first"],
+)
+def test_groups_stated_in_one_section_replace_a_weaker_file(
+    first: str,
+    second: str,
+    second_root: str,
+    home: pathlib.Path,
+) -> None:
+    """The order of the sections and the spelling of the root do not matter."""
+    write_config(
+        home / ".config" / "vcspull" / "work.yaml",
+        f"~/code/:\n  flask: {{repo: {FLASK}, groups: [web]}}\n",
+    )
+    write_config(
+        home / ".vcspull.yaml",
+        f"~/code/:\n  flask: {{repo: {FLASK}{first}}}\n"
+        f"{second_root}:\n  flask: {{repo: {FLASK}{second}}}\n",
+    )
+    expected = ["docs"] if "docs" in first + second else []
+
+    assert _flask_groups() == expected
+
+    cli(["fmt", "--write"])
+
+    assert _flask_groups() == expected
+
+
+@pytest.mark.parametrize(("first", "second"), [("web", "[docs]"), ("[docs]", "web")])
+def test_fmt_keeps_groups_of_a_section_it_cannot_read(
+    first: str,
+    second: str,
+    home: pathlib.Path,
+) -> None:
+    """``fmt`` does not validate, so a name written without a list survives."""
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{repo: {FLASK}, groups: {first}}}
+~/code/:
+  flask: {{repo: {FLASK}, groups: {second}}}
+""",
+    )
+    cli(["fmt", "--write"])
+
+    assert sorted(_groups_in(path)["flask"]) == ["docs", "web"]

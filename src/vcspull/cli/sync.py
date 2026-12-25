@@ -52,6 +52,7 @@ from vcspull._internal.worktree_sync import (
 from vcspull.config import (
     check_entry_homes,
     expand_dir,
+    filter_by_group,
     filter_repos,
     load_scoped_configs,
     migrate_repo_entry,
@@ -77,7 +78,7 @@ from ._output import (
     repo_label,
 )
 from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
-from ._workspaces import filter_by_workspace
+from ._workspaces import add_group_argument, filter_by_workspace
 from .status import StatusResult, check_repo_status
 from .worktree import _emit_worktree_entry
 
@@ -696,6 +697,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         metavar="DIR",
         help="filter by workspace root directory",
     )
+    add_group_argument(parser)
     parser.add_argument(
         "repo_patterns",
         metavar="term",
@@ -792,7 +794,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         "-a",
         action="store_true",
         dest="sync_all",
-        help="sync all configured repositories",
+        help="sync all configured repositories, or all in the given --group",
     )
     parser.add_argument(
         "--include-worktrees",
@@ -1527,6 +1529,7 @@ def sync(
     jobs: int | None = None,
     yes: bool = False,
     include_project: bool = True,
+    groups: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Entry point for ``vcspull sync``."""
     # Prevent git from blocking on credential prompts during batch sync
@@ -1584,6 +1587,7 @@ def sync(
             jobs=resolved_jobs,
             yes=yes,
             include_project=include_project,
+            groups=groups,
         )
     except KeyboardInterrupt as err:
         # Catch Ctrl-C from ANY phase of the sync -- the repo loop (where
@@ -1639,14 +1643,15 @@ def _sync_impl(
     jobs: int = 1,
     yes: bool = False,
     include_project: bool = True,
+    groups: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Run the core body of :func:`sync`.
 
     Kept separate so log-file teardown runs through ``finally`` regardless of
     where the caller exits the sync.
     """
-    # Show help if no patterns and --all not specified
-    if not repo_patterns and not sync_all:
+    # Show help if nothing is selected
+    if not repo_patterns and not sync_all and not groups:
         if parser is not None:
             if workspace_root:
                 parser.error("--workspace needs --all or a repository pattern")
@@ -1664,7 +1669,7 @@ def _sync_impl(
     verbosity_level = clamp(verbosity, 0, 2)
     render_options = PlanRenderOptions(
         show_unchanged=show_unchanged,
-        has_explicit_patterns=not sync_all and bool(repo_patterns),
+        has_explicit_patterns=bool(groups) or (not sync_all and bool(repo_patterns)),
         summary_only=summary_only,
         long=long_view,
         verbosity=verbosity_level,
@@ -1688,17 +1693,19 @@ def _sync_impl(
         report=not (output_json or output_ndjson),
         terms=name_terms,
     )
+    configs = filter_by_group(configs, groups)
+    within = f" in the group {' or '.join(groups)}" if groups else ""
     found_repos: list[ConfigDict] = []
     unmatched_count = 0
 
-    if sync_all:
-        if repo_patterns:
-            msg = "--all cannot be combined with positional patterns"
-            if parser is not None:
-                parser.error(msg)
-            else:
-                raise SystemExit(msg)
-        # Load all repos when --all is specified
+    if sync_all and repo_patterns:
+        msg = "--all cannot be combined with positional patterns"
+        if parser is not None:
+            parser.error(msg)
+        else:
+            raise SystemExit(msg)
+    if not repo_patterns:
+        # --all, or a group on its own
         found_repos = list(configs)
     else:
         for repo_pattern in repo_patterns:
@@ -1717,7 +1724,7 @@ def _sync_impl(
                 if not summary_only:
                     formatter.emit_text(
                         f"{colors.error('✗')} "
-                        f"{NO_REPOS_FOR_TERM_MSG.format(name=search_term)}",
+                        f"{NO_REPOS_FOR_TERM_MSG.format(name=search_term)}{within}",
                     )
                 unmatched_count += 1
             found_repos.extend(found)

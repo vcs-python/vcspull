@@ -381,6 +381,13 @@ class RepoEntryDict(t.TypedDict, total=False):
     characters. Never changes the checkout directory or the name. An alias equal
     to the entry's own name is ignored.
     """
+    groups: list[str]
+    """Names of the sets this entry belongs to, selected with ``--group``.
+
+    Each name follows the character rule of ``alias`` and is case-sensitive.
+    In a stronger file, leaving the key out keeps the groups of a weaker one, and
+    stating it replaces them. A project file only adds.
+    """
     path: str
     """Override the default checkout path computed from the workspace and name."""
     workspace_root: str
@@ -473,6 +480,7 @@ class _ConfigDictOptional(t.TypedDict, total=False):
     """Optional fields for resolved vcspull configuration entries."""
 
     alias: str
+    groups: list[str]
     rev: str | None
     shallow: bool | None
     depth: int | None

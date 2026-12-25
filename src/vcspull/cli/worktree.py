@@ -22,6 +22,7 @@ from vcspull._internal.worktree_sync import (
 from vcspull.config import (
     check_entry_homes,
     expand_dir,
+    filter_by_group,
     filter_repos,
     load_scoped_configs,
     unique_repos,
@@ -30,7 +31,7 @@ from vcspull.util import write_stderr
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, repo_label
-from ._workspaces import filter_by_workspace
+from ._workspaces import add_group_argument, filter_by_workspace
 
 if t.TYPE_CHECKING:
     from vcspull.types import ConfigDict
@@ -130,6 +131,7 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help="filter by workspace root directory",
     )
+    add_group_argument(parser)
     parser.add_argument(
         "repo_patterns",
         metavar="term",
@@ -181,6 +183,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         ),
         terms=args.repo_patterns or (),
     )
+    configs = filter_by_group(configs, args.groups)
 
     # Filter by patterns
     if args.repo_patterns:

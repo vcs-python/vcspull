@@ -22,6 +22,7 @@ from libvcs.cmd.git_filter import Combine, parse_filter
 from libvcs.sync.git import GitRemote
 
 from vcspull.validator import (
+    alias_problem,
     is_valid_config,
     match_vcs_url,
     validate_legacy_options,
@@ -627,8 +628,9 @@ def load_configs(
     *files* are ordered weakest to strongest. Repositories with distinct
     destinations all contribute, even when a name repeats. When two files
     configure the same destination (same parent directory and name), the
-    stronger file's entry replaces the weaker one whole, except that a project
-    file never removes or replaces an alias declared outside the project scope.
+    stronger file's entry replaces the weaker one whole, with two exceptions: it
+    inherits ``groups`` it does not state, and a project file never removes or
+    replaces an alias or a group declared outside the project scope.
 
     Parameters
     ----------
@@ -1038,6 +1040,25 @@ def check_workspace_roots(
             raise exc.VCSPullError(msg) from error
 
 
+def _shape_problem(config: object) -> str:
+    """Return what is wrong with a *config* that is no mapping of roots to entries.
+
+    Examples
+    --------
+    >>> _shape_problem({"~/code/": {"groups": ["web"]}})
+    "'~/code/' -> 'groups': groups go on each entry, next to 'repo'"
+    >>> _shape_problem({"~/code/": ["flask"]})
+    'expected workspace mappings with repository URLs or entries'
+    """
+    advice = "groups go on each entry, next to 'repo'"
+    for root, entries in config.items() if isinstance(config, dict) else ():
+        if root == "groups" and not is_valid_config({root: entries}):
+            return f"'groups': {advice}"
+        if isinstance(entries, dict) and isinstance(entries.get("groups"), list):
+            return f"{root!r} -> 'groups': {advice}"
+    return "expected workspace mappings with repository URLs or entries"
+
+
 def _load_file_repos(
     file: pathlib.Path,
     cwd: pathlib.Path,
@@ -1103,10 +1124,7 @@ def _load_file_repos(
         )
         for root_label, occurrence in sections_to_validate:
             if not is_valid_config({root_label: occurrence}):
-                invalid_message = (
-                    f"{file}: expected workspace mappings with repository URLs "
-                    "or entries"
-                )
+                invalid_message = f"{file}: {_shape_problem({root_label: occurrence})}"
                 raise exc.VCSPullError(invalid_message)
             try:
                 extract_repos({root_label: occurrence}, cwd=cwd)
@@ -1168,9 +1186,7 @@ def _load_file_repos(
             )
 
     if not is_valid_config(config_content):
-        invalid_message = (
-            f"{file}: expected workspace mappings with repository URLs or entries"
-        )
+        invalid_message = f"{file}: {_shape_problem(config_content)}"
         raise exc.VCSPullError(invalid_message)
     try:
         repos = extract_repos(config_content, cwd=cwd)
@@ -1286,7 +1302,7 @@ def _merge_files(
 
         is_project = labels.get(file) == "project"
 
-        for repo in repos:
+        for repo in _add_up_groups(repos):
             key = _identity(repo)
             displaced = merged.get(key)
             if displaced is not None and _entries_diverge(displaced, repo):
@@ -1308,6 +1324,7 @@ def _merge_files(
                     notices=notices,
                     cwd=cwd,
                 )
+                repo = _settle_groups(repo, displaced, adds=is_project)
             if not is_project:
                 if repo.get("alias"):
                     outside[key] = (repo["alias"], file, repo)
@@ -1326,6 +1343,62 @@ def _merge_files(
 
     notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
     return _Merged(merged, origins, alias_origins, notices)
+
+
+def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
+    """Return the *repos* of one file, each with every group the file gives it.
+
+    Two sections for one workspace root have no stronger side.
+
+    Examples
+    --------
+    >>> flask = {"name": "flask", "path": pathlib.Path("flask")}
+    >>> repos = [{**flask, "groups": ["web"]}, flask, {**flask, "groups": ["docs"]}]
+    >>> [repo["groups"] for repo in _add_up_groups(repos)]
+    [['web', 'docs'], ['web', 'docs'], ['web', 'docs']]
+    """
+    stated: dict[pathlib.Path, list[str]] = {}
+    for repo in repos:
+        if "groups" in repo:
+            stated.setdefault(_identity(repo), []).extend(repo["groups"])
+    summed: list[ConfigDict] = []
+    for repo in repos:
+        if (groups := stated.get(_identity(repo))) is not None:
+            repo = copy.copy(repo)
+            repo["groups"] = list(dict.fromkeys(groups))
+        summed.append(repo)
+    return summed
+
+
+def _settle_groups(
+    repo: ConfigDict,
+    displaced: ConfigDict,
+    *,
+    adds: bool,
+) -> ConfigDict:
+    """Return *repo* with the groups it has once it replaces *displaced*.
+
+    An entry that states no groups inherits them. One that does replaces them,
+    unless it only *adds*, as an entry in a project file does.
+
+    Examples
+    --------
+    >>> weaker = {"name": "flask", "groups": ["web"]}
+    >>> _settle_groups({"name": "flask"}, weaker, adds=False)["groups"]
+    ['web']
+    >>> stated = {"name": "flask", "groups": ["docs"]}
+    >>> _settle_groups(stated, weaker, adds=False)["groups"]
+    ['docs']
+    >>> _settle_groups(stated, weaker, adds=True)["groups"]
+    ['web', 'docs']
+    """
+    if "groups" not in displaced or ("groups" in repo and not adds):
+        return repo
+    settled = copy.copy(repo)
+    settled["groups"] = list(
+        dict.fromkeys([*displaced["groups"], *repo.get("groups", [])])
+    )
+    return settled
 
 
 def _settle_alias(
@@ -2825,6 +2898,68 @@ def filter_repos(
     return repo_list
 
 
+def filter_by_group(
+    repos: list[ConfigDict],
+    groups: list[str] | tuple[str, ...],
+) -> list[ConfigDict]:
+    """Return the *repos* in at least one of *groups*, in their original order.
+
+    Names are exact and case-sensitive. Without *groups*, every repo is returned.
+
+    Parameters
+    ----------
+    repos : list[ConfigDict]
+        Expanded entries of the whole configuration, so that a group whose
+        members are filtered out elsewhere is not mistaken for an unknown one.
+    groups : list[str] | tuple[str, ...]
+        Group names to select. Not any sequence, since a bare string is one.
+
+    Returns
+    -------
+    list[ConfigDict]
+        Selected entries.
+
+    Raises
+    ------
+    vcspull.exc.VCSPullError
+        When no entry in *repos* belongs to one of the *groups*.
+
+    Examples
+    --------
+    >>> repos = [
+    ...     {"name": "django"},
+    ...     {"name": "flask", "groups": ["maintained", "web"]},
+    ...     {"name": "ripgrep", "groups": ["maintained"]},
+    ... ]
+    >>> [repo["name"] for repo in filter_by_group(repos, ["web", "maintained"])]
+    ['flask', 'ripgrep']
+    >>> filter_by_group(repos, ["wbe"])
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: no repository is in the group 'wbe'; groups in
+    effect: maintained, web
+    """
+    if not groups:
+        return repos
+    known = {group for repo in repos for group in repo.get("groups", [])}
+    for group in groups:
+        if group in known:
+            continue
+        example = group if alias_problem(group) is None else "web"
+        remedy = (
+            f"groups in effect: {', '.join(sorted(known))}"
+            if known
+            else f"no entry in effect has groups; add 'groups: [{example}]' next "
+            "to a 'repo:' key, or check --file and --no-project"
+        )
+        if "," in group:
+            remedy += " (repeat --group for each name)"
+        msg = f"no repository is in the group {group!r}; {remedy}"
+        raise exc.VCSPullError(msg)
+    wanted = set(groups)
+    return [repo for repo in repos if not wanted.isdisjoint(repo.get("groups", []))]
+
+
 def is_config_file(
     filename: str,
     extensions: list[str] | str | None = None,
@@ -3799,6 +3934,30 @@ def _alias_fate(kept: object, dropped: object, *, key: str = "") -> str:
     return f"; {held}, alias '{dropped_alias}' dropped"
 
 
+def _keep_groups(kept: object, dropped: object) -> object:
+    """Return the raw *kept* entry with the groups of the *dropped* one added.
+
+    Examples
+    --------
+    >>> url = "git+https://github.com/pallets/flask.git"
+    >>> _keep_groups(url, {"repo": url, "groups": ["web"]})["groups"]
+    ['web']
+    >>> _keep_groups({"repo": url, "groups": ["web"]}, {"groups": ["docs"]})["groups"]
+    ['web', 'docs']
+    >>> _keep_groups(url, url) == url
+    True
+    """
+    if not isinstance(dropped, Mapping) or "groups" not in dropped:
+        return kept
+    entry = dict(kept) if isinstance(kept, Mapping) else {"repo": kept}
+    groups: list[object] = []
+    # Writers merge without validating: carry a value that is not a list along.
+    for stated in (entry.get("groups", []), dropped["groups"]):
+        names = stated if isinstance(stated, list) else [stated]
+        groups.extend(name for name in names if name not in groups)
+    return {**entry, "groups": groups}
+
+
 def duplicate_alias_drops(
     occurrences: Sequence[object],
 ) -> list[tuple[str, object, Mapping[str, object]]]:
@@ -3873,7 +4032,9 @@ def merge_duplicate_workspace_root_entries(
                 action = _classify_merge_action(merged[repo_name], repo_config)
                 if action == MergeAction.KEEP_INCOMING:
                     displaced = merged[repo_name]
-                    merged[repo_name] = copy.deepcopy(repo_config)
+                    merged[repo_name] = _keep_groups(
+                        copy.deepcopy(repo_config), displaced
+                    )
                     reason = get_pin_reason(repo_config)
                     suffix = f" ({reason})" if reason else ""
                     conflicts.append(
@@ -3894,6 +4055,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{repo_name}'{suffix}"
                         f"{_alias_fate(merged[repo_name], repo_config, key=repo_name)}"
                     )
+                    merged[repo_name] = _keep_groups(merged[repo_name], repo_config)
 
     return merged, conflicts, change_count
 
@@ -4052,6 +4214,9 @@ def normalize_workspace_roots(
                         existing_value[repo_name] = copy.deepcopy(repo_config)
                         change_count += 1
                     elif existing_value[repo_name] != repo_config:
+                        existing_value[repo_name] = _keep_groups(
+                            existing_value[repo_name], repo_config
+                        )
                         conflict_message = (
                             f"Workspace root '{label}' contains conflicting "
                             "definitions for repository '{repo}'. Keeping the existing "
