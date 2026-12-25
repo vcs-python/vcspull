@@ -553,9 +553,12 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
     With no explicit path and no config in the home directory, ``add`` falls
     back to creating one in the current directory:
 
-    >>> resolution = _resolve_config_file(None)
-    >>> resolution.path.name
-    '.vcspull.yaml'
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.chdir(tmp_path)
+    ...     resolution = _resolve_config_file(None)
+    >>> resolution.path == tmp_path / ".vcspull.yaml"
+    True
     >>> resolution.creates_new_default
     True
     """
