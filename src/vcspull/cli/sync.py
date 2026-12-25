@@ -22,16 +22,18 @@ import threading
 import time
 import typing as t
 
-from libvcs import SyncResult
+from libvcs import SyncResult, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
 
 from vcspull import exc
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import (
+    RemoteChange,
     SyncExecution,
     checkout_settings,
     create_sync_project,
     format_recovery_lines,
+    remote_changes,
     require_discard_authorization,
     sync_result_data,
 )
@@ -334,6 +336,43 @@ def _determine_plan_action(
     return PlanAction.UPDATE, "remote state unknown; use --fetch"
 
 
+def _planned_remote_changes(repo: ConfigDict) -> list[RemoteChange]:
+    """Return the remote URLs that the drift policy lets ``sync`` write."""
+    try:
+        _, policy = checkout_settings(repo.get("working_copy"))
+        return remote_changes(repo) if policy.drift == "follow" else []
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        NotImplementedError,
+        vcs_exc.LibVCSException,
+    ):
+        return []  # check_repo_status reports the same failure
+
+
+def _add_remote_changes(
+    status: StatusResult,
+    action: PlanAction,
+    detail: str | None,
+    changes: list[RemoteChange],
+) -> tuple[PlanAction, str | None]:
+    """Plan an update for *changes* where ``sync`` gets as far as writing them.
+
+    ``sync`` writes remotes after it reads the checkout and rejects local
+    changes, and before it fetches and compares the target.
+    """
+    failed = {error["step"] for error in status["errors"]} - {"target"}
+    if failed or (action is PlanAction.BLOCKED and status["clean"] is False):
+        return action, detail
+    notes = [str(change) for change in changes]
+    if action is PlanAction.ERROR:
+        notes.append("target unknown until fetched")
+    elif action is not PlanAction.UNCHANGED and detail:
+        notes.append(detail)
+    return PlanAction.UPDATE, "; ".join(notes)
+
+
 def _update_summary(summary: PlanSummary, action: PlanAction) -> None:
     """Update summary counters for the given plan action."""
     if action is PlanAction.CLONE:
@@ -357,9 +396,12 @@ def _build_plan_entry(
     repo_path = _get_repo_path(repo)
     workspace_root = str(repo.get("workspace_root", ""))
 
+    changes = _planned_remote_changes(repo)
     fetch_ok = True
     fetch_error: str | None = None
-    if repo_path.exists() and (repo_path / ".git").exists():
+    # A URL that sync replaces may be dead, and its refs say nothing of the new one.
+    replaced = any(change.old and not change.push for change in changes)
+    if (repo_path / ".git").exists() and not replaced:
         fetch_ok, fetch_error = _maybe_fetch(repo_path, config=config)
 
     status = check_repo_status(repo, detailed=True)
@@ -371,6 +413,8 @@ def _build_plan_entry(
         detail = fetch_error or "failed to refresh remotes"
     else:
         action, detail = _determine_plan_action(status, config=config)
+        if changes:
+            action, detail = _add_remote_changes(status, action, detail, changes)
 
     position = status.get("position")
     target_position = status.get("target_position")

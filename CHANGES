@@ -108,6 +108,14 @@ script could not tell that nothing was synced. {ref}`cli-sync` now asks for
 `--all` or a repository pattern, {ref}`cli-search` asks for a query, and both
 exit 2. Without any selector they still print help and exit 0.
 
+#### `vcspull sync --dry-run` plans remote URL changes (#637)
+
+After the URL of an entry changed, the preview counted the checkout as unchanged
+while {ref}`cli-sync` rewrote its `origin`. The plan is now an update that shows
+the old and the new URL, in text and in JSON. It also names remotes that
+`remotes:` adds or changes. `drift: keep` and `drift: warn` still plan nothing,
+because `sync` leaves the remotes alone there.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

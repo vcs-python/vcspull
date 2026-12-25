@@ -281,9 +281,21 @@ combine `--all` with `--show-unchanged` when you want every repository listed:
 $ vcspull sync --dry-run --all --show-unchanged
 ```
 
+When the configured URL or `remotes:` differ from the checkout, the plan is an
+update that names each remote `sync` will write:
+
+```vcspull-console
+$ vcspull sync --dry-run flask
+Plan: 0 to clone (+), 1 to update (~), 0 unchanged (✓), 0 blocked (⚠), 0 errors (✗)
+~/code/
+  ~ flask  ~/code/flask  change origin from https://github.com/mitsuhiko/flask.git to https://github.com/pallets/flask.git
+Tip: run without --dry-run to apply.
+```
+
 Additional `--dry-run` plan options:
 
 - `--fetch`: fetch remote tracking refs before computing ahead/behind counts.
+  A checkout whose remote URL is about to change is not fetched.
 - `--offline`: skip all network queries while planning (overrides `--fetch`).
 - `--summary-only`: print only the `Plan:` summary line.
 - `--long`: show extended `url`, `ahead/behind`, and `error` lines beneath each
