@@ -150,6 +150,8 @@ Restrict candidate repositories to a workspace root before matching queries with
 $ vcspull search --workspace '~/study/*' tiktoken
 ```
 
+The filter needs a query. Without one, `search` says so and exits 2.
+
 ## Color output
 
 Matched substrings are highlighted when color is enabled. Control color mode

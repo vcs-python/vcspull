@@ -33,6 +33,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_workspace_roots,
     effective_entries,
     entry_directory,
     expand_dir,
@@ -54,6 +55,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     scope_of_file,
     shorten_reason,
+    warn_repeated_keys,
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
@@ -551,9 +553,12 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
     With no explicit path and no config in the home directory, ``add`` falls
     back to creating one in the current directory:
 
-    >>> resolution = _resolve_config_file(None)
-    >>> resolution.path.name
-    '.vcspull.yaml'
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.chdir(tmp_path)
+    ...     resolution = _resolve_config_file(None)
+    >>> resolution.path == tmp_path / ".vcspull.yaml"
+    True
     >>> resolution.creates_new_default
     True
     """
@@ -990,7 +995,7 @@ def _definitions_of(
         repo = expand_single_entry(label, key, value, cwd=cwd)
         if repo is None:
             continue
-        where = entry_directory(repo, cwd)
+        where = entry_directory(repo, cwd, file=file)
         if where != target_checkout:
             continue
         section = items[index][1]
@@ -1262,7 +1267,7 @@ def _find_key_collision(
             continue
         try:
             in_workspace = canonicalize_workspace_path(label, cwd=cwd) == workspace_path
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, VCSPullError):
             in_workspace = False
         if in_workspace and name in section:
             found = _Located(label, section, name, section[name], workspace_path / name)
@@ -2602,6 +2607,7 @@ def add_repo(
             PrivatePath(config_file_path),
         )
     display_config_path = str(PrivatePath(config_file_path))
+    warn_repeated_keys(config_file_path)
 
     if attaching_existing and preflight is not None and preflight.located is not None:
         attach_file = preflight.plan.target or config_file_path
@@ -2661,6 +2667,8 @@ def add_repo(
             "Config file %s not found. A new one will be created.",
             display_config_path,
         )
+
+    check_workspace_roots(config_file_path, raw_config, cwd=cwd)
 
     explicit_dot = workspace_root_path in {".", "./"}
 

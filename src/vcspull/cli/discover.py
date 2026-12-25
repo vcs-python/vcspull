@@ -22,6 +22,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_workspace_roots,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -34,6 +35,8 @@ from vcspull.config import (
     project_handle_warning,
     resolve_clone_depth,
     save_config,
+    save_config_yaml_with_items,
+    warn_repeated_keys,
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
@@ -209,7 +212,7 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help=(
             "Workspace root directory in config (e.g., '~/projects/'). "
-            "If not specified, uses the scan directory. "
+            "If not specified, uses the directory that holds each repo. "
             "Applies the workspace root to all discovered repos."
         ),
     )
@@ -302,6 +305,29 @@ def _resolve_workspace_path(
     if repo_path_str:
         return expand_dir(pathlib.Path(repo_path_str), cwd)
     return cwd
+
+
+def _add_to_last_section(
+    sections: list[tuple[str, object]],
+    label: str,
+    name: str,
+    entry: object,
+) -> None:
+    """Add *entry* to the last section named *label*, or to a new one.
+
+    Examples
+    --------
+    >>> sections = [("~/c/", {"a": "u"}), ("~/c/", {"b": "v"})]
+    >>> _add_to_last_section(sections, "~/c/", "c", "w")
+    >>> _add_to_last_section(sections, "~/d/", "d", "x")
+    >>> sections
+    [('~/c/', {'a': 'u'}), ('~/c/', {'b': 'v', 'c': 'w'}), ('~/d/', {'d': 'x'})]
+    """
+    for section_label, section in reversed(sections):
+        if section_label == label and isinstance(section, dict):
+            section[name] = entry
+            return
+    sections.append((label, {name: entry}))
 
 
 def discover_repos(
@@ -400,12 +426,13 @@ def discover_repos(
 
     raw_config: dict[str, object]
     duplicate_root_occurrences: dict[str, list[object]]
+    top_level_items: list[tuple[str, object]] = []
     if config_file_path.exists() and config_file_path.is_file():
         try:
             (
                 raw_config,
                 duplicate_root_occurrences,
-                _top_level_items,
+                top_level_items,
             ) = DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
         except TypeError:
             log.exception(
@@ -429,6 +456,8 @@ def discover_repos(
                 display_config_path,
             )
             return
+        warn_repeated_keys(config_file_path)
+        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
     else:
         raw_config = {}
         duplicate_root_occurrences = {}
@@ -444,6 +473,8 @@ def discover_repos(
     duplicate_merge_conflicts: list[str] = []
     duplicate_merge_changes = 0
     duplicate_merge_details: list[tuple[str, int]] = []
+    # --no-merge writes every section that shares a workspace root back.
+    repeated_sections: list[tuple[str, object]] = []
 
     if merge_duplicates:
         (
@@ -469,6 +500,10 @@ def discover_repos(
                     Style.RESET_ALL,
                 )
     elif duplicate_root_occurrences:
+        repeated_sections = top_level_items
+        raw_config, *_ = merge_duplicate_workspace_roots(
+            raw_config, duplicate_root_occurrences
+        )
         duplicate_merge_details = [
             (label, len(values)) for label, values in duplicate_root_occurrences.items()
         ]
@@ -555,7 +590,7 @@ def discover_repos(
                     )
                     continue
 
-                workspace_path = override_workspace_path or scan_dir
+                workspace_path = override_workspace_path or repo_path.parent
                 repo_shallow, repo_depth = resolve_clone_depth(
                     repo_path,
                     explicit_shallow=shallow,
@@ -650,7 +685,6 @@ def discover_repos(
                 preserve_cwd_label=preserve_cwd_label,
             )
             workspace_map[workspace_path] = workspace_label
-            raw_config.setdefault(workspace_label, {})
 
         checkout_dir = pathlib.Path(os.path.normpath(workspace_path / name))
         target_section = raw_config.get(workspace_label, {})
@@ -658,7 +692,9 @@ def discover_repos(
             target_section.get(name) if isinstance(target_section, dict) else None
         )
         if existing_entry is None:
-            located_raw = find_raw_entry_at_checkout(raw_config, checkout_dir, cwd=cwd)
+            located_raw = find_raw_entry_at_checkout(
+                raw_config, checkout_dir, cwd=cwd, file=config_file_path
+            )
             if located_raw is not None:
                 existing_entry = located_raw[2]
         if (
@@ -894,7 +930,7 @@ def discover_repos(
         workspace_section = t.cast("dict[str, object]", raw_config[workspace_label])
         if repo_name not in workspace_section:
             try:
-                workspace_section[repo_name] = build_repo_entry(
+                new_entry = build_repo_entry(
                     repo_url,
                     rev=rev,
                     shallow=repo_shallow,
@@ -903,6 +939,11 @@ def discover_repos(
             except VCSPullError as error:
                 log.error("%s: %s", repo_name, error)  # noqa: TRY400
                 return
+            workspace_section[repo_name] = new_entry
+            if repeated_sections:
+                _add_to_last_section(
+                    repeated_sections, workspace_label, repo_name, new_entry
+                )
             log.info(
                 "%s+%s Importing %s'%s'%s (%s%s%s) under '%s%s%s'.",
                 Fore.GREEN,
@@ -921,7 +962,10 @@ def discover_repos(
 
     if changes_made:
         try:
-            save_config(config_file_path, raw_config)
+            if repeated_sections:
+                save_config_yaml_with_items(config_file_path, repeated_sections)
+            else:
+                save_config(config_file_path, raw_config)
             log.info(
                 "%s✓%s Successfully updated %s%s%s.",
                 Fore.GREEN,

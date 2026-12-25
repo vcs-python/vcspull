@@ -20,6 +20,7 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     ScopeLabel,
     canonicalize_workspace_path,
+    check_workspace_roots,
     duplicate_alias_drops,
     file_handle_notices,
     file_scope,
@@ -31,7 +32,10 @@ from vcspull.config import (
     normalize_workspace_roots,
     project_config_contained,
     save_config,
+    save_config_yaml_with_items,
+    warn_repeated_keys,
 )
+from vcspull.exc import VCSPullError
 from vcspull.types import ConfigStyle
 
 log = logging.getLogger(__name__)
@@ -389,6 +393,50 @@ def format_config(
     return formatted, changes
 
 
+def format_sections(
+    sections: collections.abc.Sequence[tuple[str, object]],
+    style: ConfigStyle | None = None,
+    *,
+    base_dirs: collections.abc.Mapping[str, pathlib.Path] | None = None,
+) -> tuple[list[tuple[str, object]], int]:
+    """Format workspace sections one by one, keeping those that share a root.
+
+    Parameters
+    ----------
+    sections : Sequence[tuple[str, object]]
+        ``(workspace label, section)`` pairs in file order.
+    style : ConfigStyle | None
+        Passed to :func:`format_config`.
+    base_dirs : Mapping[str, pathlib.Path] | None
+        Passed to :func:`format_config`.
+
+    Returns
+    -------
+    tuple[list[tuple[str, object]], int]
+        Formatted sections sorted by label, and count of changes made.
+
+    Examples
+    --------
+    >>> formatted, changes = format_sections(
+    ...     [("~/c/", {"a": "u"}), ("~/c/", {"b": "v"})]
+    ... )
+    >>> formatted
+    [('~/c/', {'a': {'repo': 'u'}}), ('~/c/', {'b': {'repo': 'v'}})]
+    >>> changes
+    2
+    """
+    formatted: list[tuple[str, object]] = []
+    ordered = sorted(sections, key=lambda item: item[0])
+    changes = int([label for label, _ in sections] != [label for label, _ in ordered])
+    for label, section in ordered:
+        config, section_changes = format_config(
+            {label: section}, style=style, base_dirs=base_dirs
+        )
+        formatted.append((label, config[label]))
+        changes += section_changes
+    return formatted, changes
+
+
 def format_single_config(
     config_file_path: pathlib.Path,
     write: bool,
@@ -441,7 +489,7 @@ def format_single_config(
 
     # Load existing config
     try:
-        raw_config, duplicate_root_occurrences, _top_level_items = (
+        raw_config, duplicate_root_occurrences, top_level_items = (
             DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
         )
     except TypeError:
@@ -459,9 +507,16 @@ def format_single_config(
             traceback.print_exc()
         return False
 
+    warn_repeated_keys(config_file_path)
+
     # Format the configuration
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
+    try:
+        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+    except VCSPullError as error:
+        log.error("%s", error)  # noqa: TRY400
+        return False
 
     duplicate_merge_conflicts: list[str] = []
     duplicate_merge_changes = 0
@@ -509,7 +564,10 @@ def format_single_config(
         ) = normalization_result
         base_dirs = {label: path for path, label in workspace_map.items()}
     else:
-        normalized_config = working_config
+        # What the file loads as; the sections themselves are formatted apart.
+        normalized_config, *_ = merge_duplicate_workspace_roots(
+            working_config, duplicate_root_occurrences
+        )
         merge_conflicts = []
         normalization_changes = 0
         base_dirs = {
@@ -522,13 +580,20 @@ def format_single_config(
     for message in duplicate_merge_conflicts:
         log.warning(message)
 
+    # --no-merge keeps every section that shares a workspace root.
+    repeated_sections = (
+        top_level_items if duplicate_root_occurrences and not merge_roots else []
+    )
+    sections: list[tuple[str, object]] = repeated_sections or list(
+        normalized_config.items()
+    )
     try:
-        formatted_config, change_count = format_config(
-            normalized_config,
+        formatted_sections, change_count = format_sections(
+            sections,
             style=style,
             base_dirs=base_dirs,
         )
-    except ValueError as error:
+    except (ValueError, VCSPullError) as error:
         log.error("%s: %s", display_config_path, error)  # noqa: TRY400
         return False
     change_count += normalization_changes + duplicate_merge_changes
@@ -548,7 +613,8 @@ def format_single_config(
         notes.extend(
             f"Redundant alias '{alias}' on '{name}' stays: the entry is pinned, "
             "and a pin protects it from every writer, fmt --write included"
-            for name, alias in _redundant_aliases(normalized_config, pinned=True)
+            for label, section in sections
+            for name, alias in _redundant_aliases({label: section}, pinned=True)
         )
         if not notes:
             return
@@ -608,7 +674,12 @@ def format_single_config(
                 _dropped_alias_note(duplicate_root_occurrences.get(label, [])),
             )
 
-    for name, alias in _redundant_aliases(normalized_config):
+    redundant = [
+        pair
+        for label, section in sections
+        for pair in _redundant_aliases({label: section})
+    ]
+    for name, alias in redundant:
         log.info(
             "  %s•%s Redundant alias '%s' on '%s' will be removed",
             Fore.BLUE,
@@ -620,7 +691,7 @@ def format_single_config(
     compact_to_verbose = 0
     url_to_repo = 0
 
-    for repos in normalized_config.values():
+    for _label, repos in sections:
         if isinstance(repos, dict):
             for repo_data in repos.values():
                 if style is not ConfigStyle.CONCISE and isinstance(repo_data, str):
@@ -650,7 +721,8 @@ def format_single_config(
             "repository" if url_to_repo == 1 else "repositories",
         )
 
-    if list(normalized_config.keys()) != sorted(normalized_config.keys()):
+    labels = [label for label, _section in sections]
+    if labels != sorted(labels):
         log.info(
             "  %s•%s Directories will be sorted alphabetically",
             Fore.BLUE,
@@ -658,7 +730,7 @@ def format_single_config(
         )
 
     # Check if any repos need sorting
-    for directory, repos in normalized_config.items():
+    for directory, repos in sections:
         if isinstance(repos, dict) and list(repos.keys()) != sorted(repos.keys()):
             log.info(
                 "  %s•%s Repositories in %s%s%s will be sorted alphabetically",
@@ -675,7 +747,10 @@ def format_single_config(
     if write:
         # Save formatted config
         try:
-            save_config(config_file_path, formatted_config)
+            if repeated_sections:
+                save_config_yaml_with_items(config_file_path, formatted_sections)
+            else:
+                save_config(config_file_path, dict(formatted_sections))
             log.info(
                 "%s✓%s Successfully formatted %s%s%s",
                 Fore.GREEN,

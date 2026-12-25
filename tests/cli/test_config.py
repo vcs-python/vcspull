@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import textwrap
 import typing as t
 
@@ -488,3 +489,355 @@ def test_config_ls_in_dotfiles_repo_lists_symlinked_user_config_once(
     cli(["config", "ls"])
     out = capsys.readouterr().out
     assert out == "user  ~/.vcspull.yaml  1 repo\n\n1 repository in effect.\n"
+
+
+_REPEATED_YAML = """\
+~/code/:
+  flask: git+https://github.com/pallets/flask.git
+  flask: git+https://github.com/other/flask.git
+  tmux:
+    repo: git+https://github.com/tmux/tmux.git
+    repo: git+https://github.com/other/tmux.git
+~/code/:
+  click: git+https://github.com/pallets/click.git
+"""
+_REPEATED_JSON = """\
+{
+  "~/code/": {"flask": "git+https://github.com/pallets/flask.git"},
+  "~/code/": {"click": "git+https://github.com/pallets/click.git"}
+}
+"""
+_REPEATED_KEYS = {
+    "repos.yaml": ["'~/code/' -> 'flask'", "'~/code/' -> 'tmux' -> 'repo'"],
+    "repos.json": ["'~/code/'"],
+}
+
+
+@pytest.fixture(params=list(_REPEATED_KEYS))
+def repeated_config(
+    request: pytest.FixtureRequest,
+    scoped_cli: pathlib.Path,
+) -> pathlib.Path:
+    """Return a config that repeats keys, next to a checkout to add."""
+    checkout = pathlib.Path.home() / "new" / "ruff"
+    for args in (
+        ["init", "--quiet", str(checkout)],
+        ["-C", str(checkout), "remote", "add", "origin", "https://e.com/ruff.git"],
+    ):
+        subprocess.run(["git", *args], check=True)
+    content = _REPEATED_YAML if request.param == "repos.yaml" else _REPEATED_JSON
+    return write_config(scoped_cli / request.param, content)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list",
+        "status",
+        "search click",
+        "sync --all --dry-run",
+        "worktree list",
+        "fmt",
+        "fmt --write",
+        "fmt --write --no-merge",
+        "migrate --write",
+        "discover ~/new --yes",
+        "add ~/new/ruff --yes",
+        "add ~/new/ruff --yes --no-merge",
+        "add ~/new/ruff --yes --alias lint",
+    ],
+)
+def test_repeated_keys_are_reported_once(
+    command: str,
+    repeated_config: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A key whose earlier value is lost is named, also before a file is saved."""
+    cli([*command.split(), "--file", str(repeated_config)])
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if "is repeated" in record.getMessage()
+    ]
+    assert messages == [
+        f"~/work/proj/{repeated_config.name}: {key} is repeated; "
+        "only its last value is used"
+        for key in _REPEATED_KEYS[repeated_config.name]
+    ]
+
+
+@pytest.mark.parametrize("output", ["--json", "--ndjson"])
+@pytest.mark.parametrize(
+    "command",
+    ["list", "status", "search click", "sync --all --dry-run", "worktree list"],
+)
+def test_repeated_keys_stay_out_of_machine_output(
+    command: str,
+    output: str,
+    repeated_config: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--json`` and ``--ndjson`` print no warning about repeated keys."""
+    cli([*command.split(), output, "--file", str(repeated_config)])
+
+    captured = capsys.readouterr()
+    assert "is repeated" not in caplog.text + captured.out + captured.err
+
+
+def test_config_ls_reports_repeated_keys(
+    scoped_cli: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``config ls`` names the repeated key of a file in the stack."""
+    write_config(
+        scoped_cli / ".vcspull.yaml",
+        "./vendor/:\n"
+        "  flask: git+https://github.com/pallets/flask.git\n"
+        "  flask: git+https://github.com/myfork/flask.git\n",
+    )
+
+    cli(["config", "ls"])
+
+    assert "\n".join(caplog.messages) == (
+        "~/work/proj/.vcspull.yaml: './vendor/' -> 'flask' is repeated; "
+        "only its last value is used"
+    )
+
+
+def _exit_status(args: list[str]) -> object:
+    """Run *args* and return the exit status, or the exception that escaped."""
+    try:
+        cli(args)
+    except SystemExit as error:
+        return error.code
+    except (OSError, RuntimeError) as error:
+        return error
+    return 0
+
+
+_UNKNOWN_HOME = """\
+~nosuchuser/code/:
+  flask: git+https://github.com/pallets/flask.git
+"""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list",
+        "list --json",
+        "status",
+        "search flask",
+        "sync --all --dry-run",
+        "worktree list",
+        "fmt",
+        "fmt --write --no-merge",
+        "discover . --yes",
+        "add ~/work/proj --yes",
+        "add ~/work/proj --yes --alias here",
+    ],
+)
+def test_unknown_home_names_the_file_and_the_workspace_root(
+    command: str,
+    scoped_cli: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A workspace root under ``~user`` needs that user; say so in one line."""
+    for args in (
+        ["init", "--quiet"],
+        ["remote", "add", "origin", "https://e.com/proj.git"],
+    ):
+        subprocess.run(["git", *args], cwd=scoped_cli, check=True)
+    config_file = write_config(scoped_cli / "repos.yaml", _UNKNOWN_HOME)
+
+    status = _exit_status([*command.split(), "--file", str(config_file)])
+
+    assert status == 1
+    logged = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    [message] = capsys.readouterr().err.splitlines() or logged
+    assert message.endswith("repos.yaml: no home directory for '~nosuchuser/code'")
+    assert config_file.read_text(encoding="utf-8") == _UNKNOWN_HOME
+
+
+def test_config_ls_reports_before_failing_on_an_unknown_home(
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``config ls`` prints every row, then fails for the file it could not use."""
+    write_config(pathlib.Path.home() / ".vcspull.yaml", _UNKNOWN_HOME)
+
+    status = _exit_status(["config", "ls"])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert "user     ~/.vcspull.yaml            0 repos" in captured.out
+    assert "project  ~/work/proj/.vcspull.yaml  1 repo" in captured.out
+    assert captured.err == (
+        "vcspull: ~/.vcspull.yaml: no home directory for '~nosuchuser/code'\n"
+    )
+
+
+_UNKNOWN_PATH = """\
+~/code/:
+  tmuxp: git+file:///nonexistent/tmuxp.git
+  tmux:
+    repo: git+file:///nonexistent/tmux.git
+    path: ~nosuchuser/tmux
+    worktrees:
+    - {dir: ../tmux-3.5, tag: '3.5'}
+"""
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["file", "stack"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sync tmux* --dry-run",
+        "sync tmux* --dry-run --json",
+        "sync tmux*",
+        "worktree list",
+        "worktree sync",
+        "discover ~/work --yes",
+        "add ~/work/proj --yes --alias here",
+        "fmt --style verbose",
+    ],
+)
+def test_unknown_home_in_a_path_names_the_entry(
+    command: str,
+    explicit: bool,
+    scoped_cli: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Commands that need the directory of an entry fail before they write."""
+    for args in (
+        ["init", "--quiet"],
+        ["remote", "add", "origin", "https://e.com/proj.git"],
+    ):
+        subprocess.run(["git", *args], cwd=scoped_cli, check=True)
+    config_file = write_config(pathlib.Path.home() / ".vcspull.yaml", _UNKNOWN_PATH)
+    file_args = ["--file", str(config_file)] if explicit else []
+
+    status = _exit_status([*command.split(), *file_args])
+
+    assert status == 1
+    logged = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    messages = capsys.readouterr().err.splitlines() or logged
+    expected = (
+        "~/.vcspull.yaml: '~/code/' -> 'tmux' -> path: "
+        "no home directory for '~nosuchuser/tmux'"
+    )
+    assert [message[message.find("~/") :] for message in messages] == [expected]
+    assert config_file.read_text(encoding="utf-8") == _UNKNOWN_PATH
+    assert not (pathlib.Path.home() / "code").exists()
+
+
+@pytest.mark.parametrize("command", ["list", "status", "search tmux", "fmt"])
+def test_unknown_home_in_a_path_still_loads(
+    command: str,
+    scoped_cli: pathlib.Path,
+) -> None:
+    """Commands that do not need the directory accept the file."""
+    config_file = write_config(scoped_cli / "repos.yaml", _UNKNOWN_PATH)
+
+    assert _exit_status([*command.split(), "--file", str(config_file)]) == 0
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["file", "stack"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "worktree list",
+        "worktree sync --dry-run",
+        "worktree prune --dry-run",
+        "sync --all --dry-run --include-worktrees",
+    ],
+)
+def test_unknown_home_in_a_worktree_dir_names_the_entry(
+    command: str,
+    explicit: bool,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Commands that use worktrees fail before they change any of them."""
+    config_file = write_config(
+        pathlib.Path.home() / ".vcspull.yaml",
+        "~/code/:\n"
+        "  tmux:\n"
+        "    repo: git+https://github.com/tmux/tmux.git\n"
+        "    worktrees:\n"
+        "    - {dir: ../tmux-3.5, tag: '3.5'}\n"
+        "    - {dir: ~nosuchuser/tmux-3.6, tag: '3.6'}\n",
+    )
+    file_args = ["--file", str(config_file)] if explicit else []
+
+    status = _exit_status([*command.split(), *file_args])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert captured.err == (
+        "vcspull: ~/.vcspull.yaml: '~/code/' -> 'tmux' -> worktrees[1].dir: "
+        "no home directory for '~nosuchuser/tmux-3.6'\n"
+    )
+    assert _exit_status(["list", *file_args]) == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list --workspace ~nosuchuser/x",
+        "status --workspace ~nosuchuser/x",
+        "search flask --workspace ~nosuchuser/x",
+        "sync --all --dry-run --workspace ~nosuchuser/x",
+        "worktree list --workspace ~nosuchuser/x",
+        "import github someone --yes --workspace ~nosuchuser/x",
+        "discover . --yes --workspace ~nosuchuser/x",
+        "discover ~nosuchuser/x --yes",
+        "add ~nosuchuser/x --yes",
+        "add ~nosuchuser/x --yes --alias y",
+        "add https://e.com/z.git --yes --workspace ~nosuchuser/x",
+        "list --file ~nosuchuser/x",
+        "list --json --file ~nosuchuser/x",
+        "status --file ~nosuchuser/x",
+        "search flask --file ~nosuchuser/x",
+        "sync --all --file ~nosuchuser/x",
+        "sync --all --dry-run --file ~nosuchuser/x",
+        "worktree list --file ~nosuchuser/x",
+        "fmt --file ~nosuchuser/x",
+        "migrate --file ~nosuchuser/x",
+        "discover . --yes --file ~nosuchuser/x",
+        "add . --yes --file ~nosuchuser/x",
+    ],
+)
+def test_unknown_home_in_an_argument_is_one_line(
+    command: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A path given on the command line fails as briefly as one in a file."""
+    status = _exit_status(command.split())
+
+    assert status == 1
+    assert capsys.readouterr().err == (
+        "vcspull: no home directory for '~nosuchuser/x'\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["list", "status", "search flask", "sync --all --dry-run", "worktree list"],
+)
+def test_file_argument_expands_the_home_directory(
+    command: str,
+    scoped_cli: pathlib.Path,
+) -> None:
+    """A shell leaves the ``~`` in ``--file=~/repos.yaml`` for vcspull to expand."""
+    write_config(
+        pathlib.Path.home() / "repos.yaml",
+        "~/code/:\n  flask: git+https://github.com/pallets/flask.git\n",
+    )
+
+    assert _exit_status([*command.split(), "--file=~/repos.yaml"]) == 0

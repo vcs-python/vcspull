@@ -61,6 +61,8 @@ def test_status_reports_native_mercurial_state(
     assert status["drifted"] is False
     assert status["errors"] == []
     (hg_repo.path / "unknown").unlink()
+    # A clone stores file:// as a plain path; sync writes the configured URL.
+    hg_repo.set_remotes(overwrite=True)
     plan = _build_plan_entry(repo, config=SyncPlanConfig(fetch=False, offline=True))
     assert plan.action is PlanAction.UNCHANGED
     repo.pop("working_copy")

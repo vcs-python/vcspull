@@ -39,7 +39,7 @@ from ._internal.config_reader import (
 )
 from ._internal.private_path import PrivatePath
 from .types import ConfigDict, WorktreeConfigDict
-from .util import get_config_dir
+from .util import expand_user, get_config_dir
 
 log = logging.getLogger(__name__)
 
@@ -73,8 +73,13 @@ def expand_dir(
     -------
     pathlib.Path
         Absolute directory path
+
+    Raises
+    ------
+    exc.UnknownHomeError
+        When the path starts with ``~user`` and that user does not exist.
     """
-    dir_ = pathlib.Path(os.path.expandvars(str(dir_))).expanduser()
+    dir_ = expand_user(pathlib.Path(os.path.expandvars(str(dir_))))
     cwd = _resolve_cwd(cwd)
 
     if not dir_.is_absolute():
@@ -90,9 +95,24 @@ HandleNoticeKind: t.TypeAlias = t.Literal[
 ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
 
 
+def _unknown_home_in_entry(
+    error: exc.UnknownHomeError,
+    file: pathlib.Path,
+    repo: ConfigDict | Mapping[str, object],
+    field: str,
+) -> exc.VCSPullError:
+    """Return *error* with the file, the entry, and the field it came from."""
+    return exc.VCSPullError(
+        f"{PrivatePath(file)}: {repo['workspace_root']!r} -> {repo['name']!r} -> "
+        f"{field}: {error}"
+    )
+
+
 def entry_directory(
     repo: ConfigDict | Mapping[str, object],
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
+    *,
+    file: pathlib.Path | None = None,
 ) -> pathlib.Path:
     """Return the resolved checkout directory for an expanded entry.
 
@@ -102,11 +122,18 @@ def entry_directory(
         Expanded repository entry containing ``path``.
     cwd : pathlib.Path | Callable[[], pathlib.Path]
         Working directory used to expand relative paths.
+    file : pathlib.Path, optional
+        Configuration file that defines the entry, for the error message.
 
     Returns
     -------
     pathlib.Path
         Normalized absolute checkout directory.
+
+    Raises
+    ------
+    exc.VCSPullError
+        When ``path`` is in the home of an unknown user.
 
     Examples
     --------
@@ -115,9 +142,13 @@ def entry_directory(
     >>> entry_directory({"path": "docs"}, pathlib.Path("/c"))
     PosixPath('/c/docs')
     """
-    return pathlib.Path(
-        os.path.normpath(expand_dir(pathlib.Path(str(repo["path"])), cwd))
-    )
+    try:
+        path = expand_dir(pathlib.Path(str(repo["path"])), cwd)
+    except exc.UnknownHomeError as error:
+        if file is None:
+            raise
+        raise _unknown_home_in_entry(error, file, repo, "path") from error
+    return pathlib.Path(os.path.normpath(path))
 
 
 def expand_single_entry(
@@ -180,7 +211,7 @@ def normalize_config_file_path(
     ... )  # doctest: +ELLIPSIS
     PosixPath('.../configs/vcspull.yaml')
     """
-    path = pathlib.Path(os.path.expandvars(str(path))).expanduser()
+    path = expand_user(pathlib.Path(os.path.expandvars(str(path))))
     cwd = _resolve_cwd(cwd)
 
     if not path.is_absolute():
@@ -954,6 +985,54 @@ def _syntax_problem(error: yaml.YAMLError | json.JSONDecodeError) -> str:
     )
 
 
+_REPEATED_KEY_MSG = "%s: %s is repeated; only its last value is used"
+
+
+def warn_repeated_keys(file: pathlib.Path) -> None:
+    r"""Log every key that *file* repeats, for commands that rewrite it.
+
+    A rewrite keeps the last value and deletes the others, so call this before
+    saving. A file that cannot be read is left to the caller to report.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "repeated.yaml"
+    >>> _ = config_file.write_text("~/a/:\n  x: u\n  x: v\n", encoding="utf-8")
+    >>> warn_repeated_keys(config_file)
+    """
+    try:
+        repeated_keys = DuplicateAwareConfigReader.from_file(file).repeated_keys
+    except (OSError, TypeError, ValueError, NotImplementedError, yaml.YAMLError):
+        return
+    for location in repeated_keys:
+        log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
+
+
+def check_workspace_roots(
+    file: pathlib.Path,
+    labels: Iterable[str],
+    *,
+    cwd: pathlib.Path,
+) -> None:
+    """Raise if a workspace root of *file* is in the home of an unknown user.
+
+    Examples
+    --------
+    >>> check_workspace_roots(
+    ...     pathlib.Path("/repos.yaml"), ["~nosuchuser/c"], cwd=pathlib.Path("/")
+    ... )
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: no home directory for '~nosuchuser/c'
+    """
+    for label in labels:
+        try:
+            canonicalize_workspace_path(label, cwd=cwd)
+        except exc.UnknownHomeError as error:
+            msg = f"{PrivatePath(file)}: {error}"
+            raise exc.VCSPullError(msg) from error
+
+
 def _load_file_repos(
     file: pathlib.Path,
     cwd: pathlib.Path,
@@ -970,9 +1049,11 @@ def _load_file_repos(
     fmt = config_format_from_path(file)
     try:
         if text is None:
-            config_content, duplicate_roots, _top_level_items = (
-                DuplicateAwareConfigReader.load_with_duplicates(file)
-            )
+            reader = DuplicateAwareConfigReader.from_file(file)
+            config_content = reader.content
+            duplicate_roots = reader.duplicate_sections
+            for location in reader.repeated_keys:
+                warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
         else:
             if fmt is None:
                 msg = f"{file.suffix} not supported in {file}"
@@ -1107,7 +1188,9 @@ def _dropped_notice(
     repo = expand_single_entry(label, key, kept, cwd=cwd)
     name = repo["name"] if repo is not None else key
     where = (
-        entry_directory(repo, cwd) if repo is not None else pathlib.Path(label) / key
+        entry_directory(repo, cwd, file=file)
+        if repo is not None
+        else pathlib.Path(label) / key
     )
     dropped_alias = str(dropped["alias"])
     kept_raw = kept.get("alias") if isinstance(kept, Mapping) else None
@@ -1354,7 +1437,7 @@ def _holder_of(
 ) -> Holder:
     """Return the :class:`Holder` for an expanded entry."""
     return Holder(
-        entry_directory(repo, cwd),
+        entry_directory(repo, cwd, file=file),
         kind,
         file,
         scope,
@@ -1526,8 +1609,11 @@ def find_raw_entry_at_checkout(
     checkout: pathlib.Path,
     *,
     cwd: pathlib.Path,
+    file: pathlib.Path | None = None,
 ) -> tuple[str, str, str | dict[str, t.Any]] | None:
     """Return ``(section_label, entry_key, entry_value)`` reaching *checkout*.
+
+    *file* is where *raw_config* comes from, for error messages.
 
     Examples
     --------
@@ -1545,7 +1631,7 @@ def find_raw_entry_at_checkout(
             if not isinstance(key, str) or not isinstance(value, (str, dict)):
                 continue
             repo = expand_single_entry(label, key, value, cwd=cwd)
-            if repo is not None and entry_directory(repo, cwd) == target:
+            if repo is not None and entry_directory(repo, cwd, file=file) == target:
                 return label, key, value
     return None
 
@@ -1717,7 +1803,8 @@ def load_scoped_configs(
     Parameters
     ----------
     config_path : pathlib.Path, optional
-        Explicit configuration file from ``-f``/``--file``.
+        Explicit configuration file from ``-f``/``--file``. A leading ``~`` is
+        expanded.
     cwd : pathlib.Path, optional
         Working directory the project walk starts from.
     include_project : bool
@@ -1736,6 +1823,7 @@ def load_scoped_configs(
     cwd = cwd or pathlib.Path.cwd()
 
     if config_path is not None:
+        config_path = expand_user(config_path)
         return load_configs(
             [config_path],
             cwd=cwd,
@@ -1960,7 +2048,7 @@ def _load_known_entries(
             alias=repo.get("alias"),
             file=merged.origins[key],
             scope=scope_by_path[merged.origins[key]],
-            checkout=entry_directory(repo, cwd),
+            checkout=entry_directory(repo, cwd, file=merged.origins[key]),
             alias_file=merged.alias_origins.get(key),
             alias_scope=(
                 scope_by_path[merged.alias_origins[key]]
@@ -2008,7 +2096,7 @@ def _known_from_raw(
             alias=repo.get("alias"),
             file=file,
             scope=scope,
-            checkout=entry_directory(repo, cwd),
+            checkout=entry_directory(repo, cwd, file=file),
         )
         for repo in repos
     ]
@@ -2236,6 +2324,59 @@ def known_entries_for_writer(
         expanded=expanded,
         problems=problems,
     )
+
+
+def check_entry_homes(
+    repos: Iterable[ConfigDict],
+    config_path: pathlib.Path | None = None,
+    *,
+    worktrees: bool,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+) -> None:
+    """Raise if a checkout of *repos* is in the home of an unknown user.
+
+    Call this before a command writes checkouts, so that none is changed when
+    another cannot be. *worktrees* also checks where their worktrees go.
+    *config_path* and *include_project* are what *repos* were loaded with; the
+    error names the file that defines the entry.
+
+    Examples
+    --------
+    >>> repo = {
+    ...     "name": "flask", "path": pathlib.Path("/c/flask"), "workspace_root": "/c/",
+    ...     "worktrees": [{"dir": "~nosuchuser/flask", "tag": "v1"}],
+    ... }
+    >>> check_entry_homes([repo], pathlib.Path("/repos.yaml"), worktrees=False)
+    >>> check_entry_homes([repo], pathlib.Path("/repos.yaml"), worktrees=True)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: '/c/' -> 'flask' -> worktrees[0].dir: no
+    home directory for '~nosuchuser/flask'
+    """
+    for repo in repos:
+        fields = {"path": str(repo["path"])}
+        if worktrees:
+            for index, worktree in enumerate(repo.get("worktrees") or ()):
+                fields[f"worktrees[{index}].dir"] = worktree["dir"]
+        for field, directory in fields.items():
+            try:
+                expand_user(pathlib.Path(directory))
+            except exc.UnknownHomeError as error:
+                file = config_path
+                if file is None:
+                    cwd = cwd or pathlib.Path.cwd()
+                    stack = active_scope_files(cwd=cwd, include_project=include_project)
+                    file = _merge_files(
+                        [path for path, _scope in stack],
+                        cwd,
+                        merge_duplicates=True,
+                        warn_legacy_options=False,
+                        gate=None,
+                        scope_labels=dict(stack),
+                        report=False,
+                    ).origins[_identity(repo)]
+                raise _unknown_home_in_entry(error, file, repo, field) from error
 
 
 def _worktree_destinations(

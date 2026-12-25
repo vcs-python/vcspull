@@ -61,6 +61,61 @@ A YAML or JSON syntax error printed a traceback that did not say which file it
 was in. {ref}`cli-sync` and the commands that read configuration now print the
 file, the line, and the reason.
 
+#### `--no-merge` keeps every repeated section (#630)
+
+{ref}`cli-fmt` and {ref}`cli-discover` with `--no-merge` wrote back only the
+last of several sections that share a workspace root, which deleted the
+repositories in the others. Both now write every section back.
+
+#### `vcspull discover --recursive` records where a checkout is (#631)
+
+{ref}`cli-discover` `--recursive` added every repository under the scanned
+directory, so `~/code/python/flask` was recorded as `~/code/flask`, even when it
+was already configured. Each repository now goes under the directory that holds
+it, and one that is already configured there is skipped. Pass `--workspace` to
+put them all under one workspace root.
+
+#### Repeated configuration keys are reported (#632)
+
+A repository listed twice under one workspace root, a setting repeated inside an
+entry, or a workspace root repeated in a JSON file lost every value but the
+last, without a word. vcspull still uses the last value, and now prints a
+warning that names the file and the key. {ref}`cli-fmt` `--write` and other
+commands that rewrite a file print it before the earlier values are deleted.
+
+#### An unknown `~user` is named instead of ending in a traceback (#633)
+
+A workspace root such as `~nosuchuser/code/` stopped every command that needed
+its path with `Could not determine home directory.` The error now takes one line
+and names the file and the workspace root. The same goes for the `path` of an
+entry, a worktree `dir`, `--workspace`, `--file`, and the path given to
+{ref}`cli-add` or {ref}`cli-discover`. Every command now expands `~` in
+`--file=~/repos.yaml`. {ref}`cli-config` still prints its report, then exits 1.
+{ref}`cli-sync` stops before it writes anything when an entry it would sync has
+such a `path`; it used to create a folder named `~nosuchuser`.
+
+#### `search --json` prints `workspace_root` as `list` does (#636)
+
+{ref}`cli-search` dropped the trailing slash and rewrote the path, so its rows
+did not join with those of {ref}`cli-list` on `workspace_root`. Both now print
+the workspace root as the configuration file spells it, in `--json` and
+`--ndjson` output.
+
+#### `--workspace` alone says what is missing (#634)
+
+`vcspull sync --workspace ~/code/` printed the full help text and exited 0, so a
+script could not tell that nothing was synced. {ref}`cli-sync` now asks for
+`--all` or a repository pattern, {ref}`cli-search` asks for a query, and both
+exit 2. Without any selector they still print help and exit 0.
+
+#### `vcspull sync --dry-run` plans remote URL changes (#637)
+
+After the URL of an entry changed, the preview counted the checkout as unchanged
+while {ref}`cli-sync` rewrote its `origin`. The plan is now an update that shows
+the old and the new URL, in text and in JSON. It also names remotes that
+`remotes:` adds or changes. `drift: keep` and `drift: warn` still plan nothing,
+because `sync` leaves the remotes alone there.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

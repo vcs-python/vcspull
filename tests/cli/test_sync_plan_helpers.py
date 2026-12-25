@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import collections.abc as cabc
+import json
 import os
 import subprocess
 import typing as t
 
 import pytest
+from libvcs.pytest_plugin import (
+    hg_remote_repo_single_commit_post_init,
+    skip_if_hg_missing,
+)
 
+from vcspull.cli import cli
 from vcspull.cli._output import PlanAction
 from vcspull.cli.sync import SyncPlanConfig, _determine_plan_action, _maybe_fetch, sync
 
 if t.TYPE_CHECKING:
     import pathlib
+
+    from libvcs.pytest_plugin import CreateRepoFn
 
     from vcspull.cli.status import StatusResult
 
@@ -404,3 +412,250 @@ def test_sync_sets_git_terminal_prompt(
     )
 
     assert os.environ.get("GIT_TERMINAL_PROMPT") == "0"
+
+
+class RemoteChangeFixture(t.NamedTuple):
+    """A checkout of ``old`` and the entry it is previewed with."""
+
+    test_id: str
+    entry: str
+    prepare: list[list[str]]
+    preview: list[str]
+    action: str
+    detail: str
+    changes_remotes: bool
+
+
+_KEEP = "{branch: main, sync: {drift: keep}}"
+_WARN = "{branch: main, sync: {drift: warn}}"
+_PRESERVE = "{branch: main, sync: {dirty: preserve}}"
+
+REMOTE_CHANGE_FIXTURES = [
+    RemoteChangeFixture(
+        test_id="same-url",
+        entry="{repo: 'git+OLD'}",
+        prepare=[],
+        preview=[],
+        action="unchanged",
+        detail="configured target matches",
+        changes_remotes=False,
+    ),
+    RemoteChangeFixture(
+        test_id="new-url",
+        entry="{repo: 'git+NEW'}",
+        prepare=[],
+        preview=[],
+        action="update",
+        detail="change origin from OLD to NEW",
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="old-url-is-dead",
+        entry="{repo: 'git+NEW'}",
+        prepare=[["remote", "set-url", "origin", "file:///nonexistent"]],
+        preview=["--fetch"],
+        action="update",
+        detail=(
+            "change origin from file:///nonexistent to NEW; "
+            "change push URL of origin from OLD to NEW"
+        ),
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="added-remote",
+        entry="{repo: 'git+OLD', remotes: {fork: 'git+NEW'}}",
+        prepare=[],
+        preview=[],
+        action="update",
+        detail="add remote fork NEW",
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="target-on-added-remote",
+        entry=(
+            "{repo: 'git+OLD', remotes: {fork: 'git+NEW'}, "
+            "working_copy: {remote: fork, branch: topic}}"
+        ),
+        prepare=[],
+        preview=[],
+        action="update",
+        detail="add remote fork NEW; target unknown until fetched",
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="push-url",
+        entry=(
+            "{repo: 'git+OLD', "
+            "remotes: {origin: {fetch_url: 'git+OLD', push_url: 'git+NEW'}}}"
+        ),
+        prepare=[],
+        preview=[],
+        action="update",
+        detail="change push URL of origin from OLD to NEW",
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="stored-before-insteadof",
+        entry="{repo: 'git+OLD'}",
+        prepare=[["config", "url.ssh://mirror/.insteadOf", "file:///"]],
+        preview=[],
+        action="unchanged",
+        detail="configured target matches",
+        changes_remotes=False,
+    ),
+    RemoteChangeFixture(
+        test_id="ahead",
+        entry="{repo: 'git+NEW'}",
+        prepare=[["commit", "--allow-empty", "--message", "local"]],
+        preview=[],
+        action="update",
+        detail="change origin from OLD to NEW; ahead by 1",
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="preserve-local-changes",
+        entry=f"{{repo: 'git+NEW', working_copy: {_PRESERVE}}}",
+        prepare=[["rm", "--cached", "--quiet", "file"]],
+        preview=[],
+        action="update",
+        detail=("change origin from OLD to NEW; preserve local changes during update"),
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="abort-on-local-changes",
+        entry="{repo: 'git+NEW'}",
+        prepare=[["rm", "--cached", "--quiet", "file"]],
+        preview=[],
+        action="blocked",
+        detail="working tree has local changes",
+        changes_remotes=False,
+    ),
+    RemoteChangeFixture(
+        test_id="drift-keep",
+        entry=f"{{repo: 'git+NEW', working_copy: {_KEEP}}}",
+        prepare=[],
+        preview=[],
+        action="unchanged",
+        detail="policy leaves checkout unchanged",
+        changes_remotes=False,
+    ),
+    RemoteChangeFixture(
+        test_id="drift-warn",
+        entry=f"{{repo: 'git+NEW', working_copy: {_WARN}}}",
+        prepare=[],
+        preview=[],
+        action="unchanged",
+        detail="policy leaves checkout unchanged",
+        changes_remotes=False,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(RemoteChangeFixture._fields),
+    REMOTE_CHANGE_FIXTURES,
+    ids=[fixture.test_id for fixture in REMOTE_CHANGE_FIXTURES],
+)
+def test_dry_run_plans_the_remotes_that_sync_changes(
+    test_id: str,
+    entry: str,
+    prepare: list[list[str]],
+    preview: list[str],
+    action: str,
+    detail: str,
+    changes_remotes: bool,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview names each remote URL that the real run then writes."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    checkout = tmp_path / "code" / "flask"
+    identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+
+    def git(path: pathlib.Path, *args: str) -> str:
+        command = ["git", "-C", str(path), *identity, *args]
+        return subprocess.run(
+            command, check=True, capture_output=True, text=True
+        ).stdout
+
+    def remote_urls() -> dict[str, str]:
+        lines = git(checkout, "config", "--get-regexp", r"^remote\..*url$")
+        urls = dict(line.split(" ", 1) for line in lines.splitlines())
+        return {
+            key: url
+            for name in {key.rpartition(".")[0] for key in urls}
+            for key, url in (
+                (f"{name}.url", urls[f"{name}.url"]),
+                (f"{name}.pushurl", urls.get(f"{name}.pushurl", urls[f"{name}.url"])),
+            )
+        }
+
+    def with_urls(text: str) -> str:
+        return text.replace("OLD", old.as_uri()).replace("NEW", new.as_uri())
+
+    old.mkdir()
+    git(old, "init", "--quiet", "--initial-branch=main")
+    (old / "file").write_text("content\n", encoding="utf-8")
+    git(old, "add", "file")
+    git(old, "commit", "--quiet", "--message", "first")
+    git(tmp_path, "clone", "--quiet", old.as_uri(), str(new))
+    git(new, "branch", "topic")
+    config = tmp_path / "repos.yaml"
+
+    def configure(entry: str) -> list[str]:
+        config.write_text(
+            f"{checkout.parent}/:\n  flask: {with_urls(entry)}\n", encoding="utf-8"
+        )
+        return ["sync", "--all", "--file", str(config)]
+
+    cli(configure("{repo: 'git+OLD'}"))
+    for args in prepare:
+        git(checkout, *args)
+    before = remote_urls()
+    command = configure(entry)
+    capsys.readouterr()
+
+    cli([*command, "--dry-run", "--show-unchanged", "--json", *preview])
+    plan = json.loads(capsys.readouterr().out)[0]
+    assert (plan["action"], plan["detail"]) == (action, with_urls(detail))
+    cli([*command, "--dry-run", "--show-unchanged", *preview])
+    assert with_urls(detail) in capsys.readouterr().out
+    assert remote_urls() == before
+
+    cli(command)
+    assert (remote_urls() != before) is changes_remotes
+
+
+@skip_if_hg_missing
+def test_dry_run_plans_a_new_mercurial_url(
+    create_hg_remote_repo: CreateRepoFn,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Mercurial calls its main remote ``default``, and ``sync`` rewrites it too."""
+    old = create_hg_remote_repo(
+        remote_repos_path=tmp_path,
+        remote_repo_name="old",
+        remote_repo_post_init=hg_remote_repo_single_commit_post_init,
+    )
+    new = tmp_path / "new"
+    subprocess.run(["hg", "clone", "--quiet", str(old), str(new)], check=True)
+    config = tmp_path / "repos.yaml"
+    command = ["sync", "--all", "--file", str(config)]
+
+    config.write_text(
+        f"{tmp_path}/code/:\n  docs: hg+{old.as_uri()}\n", encoding="utf-8"
+    )
+    cli(command)
+    cli([*command, "--dry-run"])
+    assert "All repositories are up to date." in capsys.readouterr().out
+
+    config.write_text(
+        f"{tmp_path}/code/:\n  docs: hg+{new.as_uri()}\n", encoding="utf-8"
+    )
+    cli([*command, "--dry-run"])
+    change = f"change default from {old.as_uri()} to {new.as_uri()}"
+    assert change in capsys.readouterr().out
+    cli(command)
+    cli([*command, "--dry-run"])
+    assert "All repositories are up to date." in capsys.readouterr().out

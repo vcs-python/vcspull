@@ -7,6 +7,7 @@ import pathlib
 import typing as t
 
 from vcspull.config import canonicalize_workspace_path, workspace_root_label
+from vcspull.util import expand_user
 
 if t.TYPE_CHECKING:
     from vcspull.types import ConfigDict
@@ -32,7 +33,7 @@ def _repo_workspace_label(
     if raw_label:
         return _normalize_workspace_label(str(raw_label), cwd=cwd, home=home)
 
-    repo_path = pathlib.Path(repo["path"]).expanduser()
+    repo_path = expand_user(pathlib.Path(repo["path"]))
     return workspace_root_label(repo_path.parent, cwd=cwd, home=home)
 
 

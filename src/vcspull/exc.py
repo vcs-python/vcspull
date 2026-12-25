@@ -13,6 +13,13 @@ class MultipleConfigError(VCSPullError):
     message = "Multiple configs found in home directory use only one. .yaml, .json."
 
 
+class UnknownHomeError(VCSPullError):
+    """A path starts with ``~`` or ``~user``, and no home directory is known for it."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(f"no home directory for {path!r}")
+
+
 class WorktreeError(VCSPullError):
     """Base exception for worktree operations."""
 

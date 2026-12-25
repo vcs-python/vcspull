@@ -87,6 +87,12 @@ Add its directive at the top of your YAML file:
 
 The loader validates settings independently before sync starts.
 
+Write each repository name and setting once. When a file repeats a key, vcspull
+uses the last value and prints a warning that names the file and the key. A
+command that rewrites the file, such as {ref}`vcspull fmt <cli-fmt>` `--write`,
+prints the same warning first, because saving deletes the earlier values. A
+workspace root that a YAML file repeats is merged instead.
+
 Integer configuration fields use the exact JSON integer range through
 `9007199254740991`. Native Git filter strings retain the full uint64 range;
 for example, `filter: "tree:18446744073709551615"`.

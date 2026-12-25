@@ -20,7 +20,13 @@ from vcspull._internal.worktree_sync import (
     prune_worktrees,
     sync_all_worktrees,
 )
-from vcspull.config import expand_dir, filter_repos, load_scoped_configs, unique_repos
+from vcspull.config import (
+    check_entry_homes,
+    expand_dir,
+    filter_repos,
+    load_scoped_configs,
+    unique_repos,
+)
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, repo_label
@@ -193,6 +199,13 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
 
     # Filter to only repos with worktrees configured
     repos_with_worktrees = [repo for repo in found_repos if repo.get("worktrees")]
+
+    check_entry_homes(
+        repos_with_worktrees,
+        config_path,
+        worktrees=True,
+        include_project=not getattr(args, "no_project", False),
+    )
 
     output_mode = get_output_mode(args.output_json, args.output_ndjson)
     formatter = OutputFormatter(output_mode)

@@ -49,7 +49,9 @@ $ vcspull discover ~/code --recursive
 ```
 
 This scans all subdirectories for Git repositories, such as workspaces grouped
-by language (`~/code/python/`, `~/code/rust/`) or organization.
+by language (`~/code/python/`, `~/code/rust/`) or organization. Each repository
+goes under the directory that holds it: `~/code/python/flask` is added as
+`flask` under `~/code/python/`.
 
 ## Unattended mode
 
@@ -132,8 +134,8 @@ Force all discovered repositories to use a specific workspace root with
 $ vcspull discover ~/company/projects --workspace ~/work/ --yes
 ```
 
-By default, vcspull records the scan directory as the workspace root. Override
-it when consolidating checkouts or standardizing workspace labels:
+By default, the workspace root is the directory that holds each checkout.
+Override it when consolidating checkouts or standardizing workspace labels:
 
 ```console
 $ vcspull discover ~ --recursive --workspace ~/code/ --yes

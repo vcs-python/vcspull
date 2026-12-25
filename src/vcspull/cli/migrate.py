@@ -24,6 +24,7 @@ from vcspull.config import (
     project_config_contained,
     save_config,
     save_config_yaml_with_items,
+    warn_repeated_keys,
 )
 
 log = logging.getLogger(__name__)
@@ -177,6 +178,8 @@ def migrate_single_config(
         if log.isEnabledFor(logging.DEBUG):
             traceback.print_exc()
         return False
+
+    warn_repeated_keys(config_file_path)
 
     items = top_level_items or list(raw_config.items())
     migrated_items: list[tuple[str, t.Any]] = []

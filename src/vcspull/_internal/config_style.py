@@ -8,12 +8,14 @@ import pathlib
 import subprocess
 import typing as t
 
+from vcspull.exc import UnknownHomeError, VCSPullError
 from vcspull.types import (
     ConfigStyle,
     RawRepoEntry,
     RemoteURLsDict,
     YamlValue,
 )
+from vcspull.util import expand_user
 
 log = logging.getLogger(__name__)
 
@@ -529,7 +531,11 @@ def apply_config_style(
             if isinstance(repo_data, collections.abc.Mapping):
                 raw_path = repo_data.get("path")
                 if isinstance(raw_path, (str, pathlib.Path)):
-                    repo_path = pathlib.Path(raw_path).expanduser()
+                    try:
+                        repo_path = expand_user(pathlib.Path(raw_path))
+                    except UnknownHomeError as error:
+                        msg = f"{workspace_label!r} -> {repo_name!r} -> path: {error}"
+                        raise VCSPullError(msg) from error
             if repo_path is None and base_dirs and workspace_label in base_dirs:
                 target_name = repo_name
                 if isinstance(repo_data, collections.abc.Mapping):

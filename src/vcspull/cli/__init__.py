@@ -686,6 +686,8 @@ def _run(_args: builtins.list[str] | None) -> None:
         )
     elif args.subparser_name == "search":
         if not args.query_terms:
+            if getattr(args, "workspace_root", None):
+                search_parser.error("--workspace needs a query to search for")
             search_parser.print_help()
             return
         search_repos(

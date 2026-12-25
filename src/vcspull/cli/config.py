@@ -20,6 +20,7 @@ from vcspull.config import (
     handle_notices,
     holder_lines,
     merge_duplicate_workspace_roots,
+    warn_repeated_keys,
 )
 from vcspull.validator import is_valid_config
 
@@ -84,8 +85,15 @@ def _note(declared: int, effective: int, *, skip_reason: str | None = None) -> s
     return f" ({overridden} overridden)" if overridden else ""
 
 
-def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]:
-    """Return the destination of every repository a single file declares."""
+def _declared_repos(
+    path: pathlib.Path,
+    cwd: pathlib.Path,
+    unknown_homes: list[str],
+) -> list[pathlib.Path]:
+    """Return the destination of every repository a single file declares.
+
+    A workspace root in the home of an unknown user is added to *unknown_homes*.
+    """
     try:
         content, duplicates, _items = DuplicateAwareConfigReader.load_with_duplicates(
             path,
@@ -95,10 +103,15 @@ def _declared_repos(path: pathlib.Path, cwd: pathlib.Path) -> list[pathlib.Path]
         if not is_valid_config(content):
             log.warning("could not read %s", PrivatePath(path))
             return []
+        warn_repeated_keys(path)
         return [
             pathlib.Path(repo["path"]).parent / str(repo["name"])
             for repo in extract_repos(content, cwd=cwd)
         ]
+    except exc.UnknownHomeError as error:
+        unknown_homes.append(f"{PrivatePath(path)}: {error}")
+        log.warning("could not read %s", PrivatePath(path))
+        return []
     except (
         OSError,
         RuntimeError,
@@ -174,6 +187,12 @@ def config_ls(
         Set ``False`` to show the stack as ``--no-project`` resolves it.
     cwd : pathlib.Path, optional
         Working directory. Defaults to :meth:`pathlib.Path.cwd`.
+
+    Raises
+    ------
+    vcspull.exc.VCSPullError
+        After the report, when a file has a workspace root in the home of an
+        unknown user.
     """
     cwd = cwd or pathlib.Path.cwd()
     sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
@@ -185,13 +204,14 @@ def config_ls(
     rows: list[tuple[str, str, int, str | None]] = []
     winner: dict[pathlib.Path, int] = {}
     skipped_paths: set[pathlib.Path] = set()
+    unknown_homes: list[str] = []
 
     for index, source in enumerate(sources):
         skip_reason = _project_skip_reason(source, cwd=cwd)
         declared = (
             []
             if _project_symlink_escapes(source)
-            else _declared_repos(source.path, cwd)
+            else _declared_repos(source.path, cwd, unknown_homes)
         )
         rows.append(
             (source.scope, str(PrivatePath(source.path)), len(declared), skip_reason),
@@ -226,3 +246,5 @@ def config_ls(
             "Skipped project configs set hg.ssh or hg.remote_cmd; "
             "pass '-f FILE' or link them in user config."
         )
+    if unknown_homes:
+        raise exc.VCSPullError("; ".join(unknown_homes))
