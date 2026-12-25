@@ -11,8 +11,10 @@ import typing as t
 import pytest
 import yaml
 
+from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import ConfigScope, classify_scope
+from vcspull.cli import cli
 from vcspull.cli.discover import discover_repos
 from vcspull.config import save_config_yaml
 
@@ -537,6 +539,39 @@ def test_discover_repos(
                 entry.get("git", {}).get("depth") == depth
                 for entry in persisted_entries
             )
+
+
+def test_discover_no_merge_keeps_every_repeated_section(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """``discover --no-merge`` adds a repository without dropping a section."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    for name in ("first", "last", "new"):
+        init_git_repo(tmp_path / "code" / name, f"git+https://example.com/{name}.git")
+    config_file = tmp_path / ".vcspull.yaml"
+    config_file.write_text(
+        """~/code/:
+  first: git+https://example.com/first.git
+~/code/:
+  last: git+https://example.com/last.git
+""",
+        encoding="utf-8",
+    )
+
+    cli(["discover", "code", "--file", str(config_file), "--yes", "--no-merge"])
+
+    assert DuplicateAwareConfigReader.load_items(config_file) == [
+        ("~/code/", {"first": "git+https://example.com/first.git"}),
+        (
+            "~/code/",
+            {
+                "last": "git+https://example.com/last.git",
+                "new": {"repo": "git+https://example.com/new.git"},
+            },
+        ),
+    ]
 
 
 def test_discover_detects_shallow_clone(

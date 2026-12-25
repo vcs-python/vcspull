@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from tests.helpers import write_config
+from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull.cli import cli
 from vcspull.cli.fmt import format_config, format_config_file, normalize_repo_config
@@ -487,6 +488,31 @@ def test_format_config_no_merge_flag_skips_duplicate_merge(
     assert "skipping merge" in text
     yaml_text = config_file.read_text(encoding="utf-8")
     assert yaml_text == snapshot_yaml
+
+
+def test_fmt_no_merge_keeps_every_repeated_section(tmp_path: pathlib.Path) -> None:
+    """``fmt --write --no-merge`` formats repeated sections without dropping any."""
+    config_file = tmp_path / ".vcspull.yaml"
+    config_file.write_text(
+        """~/study/c/:
+  zlib: url-z
+  bash: url-b
+~/study/a/:
+  awk: url-a
+~/study/c/:
+  zlib: url-other
+  tmux: url-t
+""",
+        encoding="utf-8",
+    )
+
+    cli(["fmt", "--file", str(config_file), "--write", "--no-merge"])
+
+    assert DuplicateAwareConfigReader.load_items(config_file) == [
+        ("~/study/a/", {"awk": {"repo": "url-a"}}),
+        ("~/study/c/", {"bash": {"repo": "url-b"}, "zlib": {"repo": "url-z"}}),
+        ("~/study/c/", {"tmux": {"repo": "url-t"}, "zlib": {"repo": "url-other"}}),
+    ]
 
 
 def test_format_config_merges_duplicate_roots_when_writing(

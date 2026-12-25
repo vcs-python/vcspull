@@ -61,6 +61,12 @@ A YAML or JSON syntax error printed a traceback that did not say which file it
 was in. {ref}`cli-sync` and the commands that read configuration now print the
 file, the line, and the reason.
 
+#### `--no-merge` keeps every repeated section (#630)
+
+{ref}`cli-fmt` and {ref}`cli-discover` with `--no-merge` wrote back only the
+last of several sections that share a workspace root, which deleted the
+repositories in the others. Both now write every section back.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`
