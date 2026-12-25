@@ -94,6 +94,13 @@ entry, a worktree `dir`, `--workspace`, `--file`, and the path given to
 {ref}`cli-sync` stops before it writes anything when an entry it would sync has
 such a `path`; it used to create a folder named `~nosuchuser`.
 
+#### `search --json` prints `workspace_root` as `list` does (#636)
+
+{ref}`cli-search` dropped the trailing slash and rewrote the path, so its rows
+did not join with those of {ref}`cli-list` on `workspace_root`. Both now print
+the workspace root as the configuration file spells it, in `--json` and
+`--ndjson` output.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

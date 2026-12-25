@@ -8,6 +8,7 @@ import typing as t
 
 import pytest
 
+from vcspull.cli import cli
 from vcspull.cli._colors import ColorMode, Colors
 from vcspull.cli.search import (
     compile_search_patterns,
@@ -873,3 +874,37 @@ def test_search_matches_alias_prefix_field_and_warns_on_shared_handle(
     by_path = {row["path"]: row for row in json_rows}
     assert by_path["~/work/libtmux/docs"]["alias"] == "libtmux-docs"
     assert by_path["~/study/python/docs"]["alias"] is None
+
+
+@pytest.mark.parametrize("output", ["--json", "--ndjson"])
+def test_search_prints_workspace_root_as_list_does(
+    output: str,
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Rows of ``search`` and ``list`` join on ``workspace_root``."""
+    config_file = user_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {
+            "~/code/": {"flask": "git+https://github.com/pallets/flask.git"},
+            f"{user_path}/study/": {
+                "click": "git+https://github.com/pallets/click.git"
+            },
+            "./vendor/": {"jinja": "git+https://github.com/pallets/jinja.git"},
+        },
+    )
+
+    def workspace_roots(*command: str) -> dict[str, str]:
+        cli([*command, output, "--file", str(config_file)])
+        out = capsys.readouterr().out
+        rows = (
+            json.loads(out)
+            if output == "--json"
+            else [json.loads(line) for line in out.splitlines()]
+        )
+        return {row["name"]: row["workspace_root"] for row in rows}
+
+    roots = workspace_roots("search", "pallets")
+    assert roots == workspace_roots("list")
+    assert roots["flask"] == "~/code/"

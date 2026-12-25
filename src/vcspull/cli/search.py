@@ -490,7 +490,8 @@ def find_search_matches(
                 "alias": alias or None,
                 "path": str(path_value),
                 "url": url,
-                "workspace_root": workspace,
+                "workspace": workspace,
+                "workspace_root": str(workspace_raw or ""),
                 "matched_fields": matched_fields,
                 "matches": matches_by_field,
             },
@@ -828,7 +829,7 @@ def search_repos(
             formatter.emit_text(f"  {colors.muted('url:')} {url_display}")
         if "workspace" in matched_fields:
             workspace_display = highlight_text(
-                result["workspace_root"],
+                result["workspace"],
                 patterns_by_field.get("workspace", []),
                 colors=colors,
             )
