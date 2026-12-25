@@ -711,6 +711,8 @@ def _run(_args: builtins.list[str] | None) -> None:
         if not args.query_terms:
             if getattr(args, "workspace_root", None):
                 search_parser.error("--workspace needs a query to search for")
+            if args.groups:
+                search_parser.error("--group needs a query to search for")
             search_parser.print_help()
             return
         search_repos(

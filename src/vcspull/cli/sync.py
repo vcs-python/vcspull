@@ -1654,7 +1654,9 @@ def _sync_impl(
     if not repo_patterns and not sync_all and not groups:
         if parser is not None:
             if workspace_root:
-                parser.error("--workspace needs --all or a repository pattern")
+                parser.error(
+                    "--workspace needs --all, --group, or a repository pattern"
+                )
             parser.print_help()
         else:
             log.warning(

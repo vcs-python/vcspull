@@ -57,6 +57,9 @@ group, add `--group`:
 $ vcspull search --group web url:github
 ```
 
+The group needs a query. To see everything in it, use
+{ref}`vcspull list --group <cli-list>`.
+
 Limit unscoped query terms to specific fields with `--field` (repeatable or
 comma-separated):
 
