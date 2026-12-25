@@ -630,8 +630,8 @@ def load_configs(
     destinations all contribute, even when a name repeats. When two files
     configure the same destination (same parent directory and name), the
     stronger file's entry replaces the weaker one whole, with two exceptions: it
-    inherits ``groups`` it does not state, and a project file never removes or
-    replaces an alias or a group declared outside the project scope.
+    inherits ``groups`` it does not state, and a project file never removes a
+    group, nor an alias declared outside the project scope.
 
     Parameters
     ----------

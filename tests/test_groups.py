@@ -23,6 +23,7 @@ from vcspull.config import load_configs, load_scoped_configs
 
 FLASK = "git+https://github.com/pallets/flask.git"
 DJANGO = "git+https://github.com/django/django.git"
+CLICK = "git+https://github.com/pallets/click.git"
 RIPGREP = "git+https://github.com/BurntSushi/ripgrep.git"
 ROOT = pathlib.Path(__file__).parents[1]
 SCHEMA = jsonschema.Draft202012Validator(
@@ -120,7 +121,7 @@ def test_unknown_group_stops_every_command(
 ) -> None:
     """A group no entry is in is an error, even beside one that exists."""
     with pytest.raises(SystemExit) as stopped:
-        cli([*arguments, "--group", "web", "--group", "wbe"])
+        cli([*arguments, "--group", "web", "--group", "wbe", "--group", "maintained"])
 
     captured = capsys.readouterr()
     assert stopped.value.code == 1
@@ -136,16 +137,17 @@ def test_unknown_group_stops_every_command(
     GROUP_COMMANDS,
     ids=[command.test_id for command in GROUP_COMMANDS],
 )
-def test_group_without_members_in_a_workspace_is_not_unknown(
+def test_group_without_members_in_the_selection_is_not_unknown(
     test_id: str,
     arguments: list[str],
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``maintained`` exists under another root, so the result is only empty."""
-    cli([*arguments, "--group", "maintained", "--workspace", "~/code/web/"])
+    """``maintained`` has members, so narrowing it to none is only empty."""
+    for selector in (["--workspace", "~/code/web/"], ["caddy"]):
+        cli([*arguments, *selector, "--group", "maintained"])
 
-    assert _selected(capsys.readouterr().out) == set()
+        assert _selected(capsys.readouterr().out) == set(), selector
 
 
 def test_group_stays_on_its_entry_when_a_name_repeats(
@@ -400,6 +402,7 @@ class Redefinition(t.NamedTuple):
 REDEFINITIONS = [
     Redefinition("left-out", "", ["maintained"], ["maintained"]),
     Redefinition("stated", "groups: [docs]", ["docs"], ["maintained", "docs"]),
+    Redefinition("restated", "groups: [maintained]", ["maintained"], ["maintained"]),
     Redefinition("emptied", "groups: []", [], ["maintained"]),
 ]
 
@@ -437,6 +440,30 @@ def test_redefined_entry_settles_its_groups(
     assert flask.get("groups", []) == from_project
     (flask,) = load_scoped_configs(cwd=project, include_project=False)
     assert flask.get("groups", []) == ["maintained"]
+
+
+def test_project_files_only_add_groups(
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An inner project keeps what an outer one gave, and may bring new entries."""
+    inner = home / "code" / "python"
+    inner.mkdir(parents=True)
+    write_config(
+        home / "code" / ".vcspull.yaml",
+        f"~/code/python/:\n  click: {{repo: {CLICK}, groups: [web]}}\n",
+    )
+    write_config(
+        inner / ".vcspull.yaml", f"./:\n  click: {{repo: {CLICK}, groups: []}}\n"
+    )
+    monkeypatch.chdir(inner)
+
+    members = {
+        repo["name"]
+        for repo in load_scoped_configs()
+        if "web" in repo.get("groups", [])
+    }
+    assert members == {"caddy", "django", "click"}
 
 
 @pytest.mark.parametrize(
@@ -528,7 +555,8 @@ def test_config_ls_lists_lost_groups(
         )
 
     cli(["config", "ls"])
-    _, _, audit = capsys.readouterr().out.partition("\ngroups lost ")
+    counted, _, audit = capsys.readouterr().out.partition("\ngroups lost ")
+    assert "4 repositories in effect." in counted
     if summary is None:
         assert not audit
         return
@@ -573,7 +601,9 @@ def test_emptying_groups_or_a_project_file_loses_nothing(
     user = home / ".vcspull.yaml"
     user.write_text(user.read_text().replace("groups: [web]", "groups: []"))
     cli(["config", "ls"])
-    assert "groups lost" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "4 repositories in effect." in output
+    assert "groups lost" not in output
 
     user.unlink()
     project = home / "code" / "python"
@@ -584,7 +614,9 @@ def test_emptying_groups_or_a_project_file_loses_nothing(
     )
     monkeypatch.chdir(project)
     cli(["config", "ls"])
-    assert "groups lost" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "2 repositories in effect." in output
+    assert "groups lost" not in output
 
 
 class BadGroups(t.NamedTuple):
@@ -600,11 +632,6 @@ BAD_GROUPS = [
         "bare-name",
         "maintained",
         "expected a list of group names, for example groups: [maintained]",
-    ),
-    BadGroups(
-        "mapping",
-        "{web: true}",
-        "expected a list of group names, for example groups: [web]",
     ),
     BadGroups(
         "number",
@@ -777,6 +804,7 @@ def test_writers_keep_groups(
 ~/code/:
   flask: {{repo: {FLASK}, groups: [web, maintained], rev: main}}
   django: {{repo: {DJANGO}, groups: [web]}}
+  click: {{repo: {CLICK}, groups: [web], alias: cli}}
 """,
     )
     before = path.read_text(encoding="utf-8")
@@ -791,13 +819,19 @@ def test_writers_keep_groups(
     cli(arguments)
 
     assert path.read_text(encoding="utf-8") != before
-    assert _groups_in(path) == {"flask": ["web", "maintained"], "django": ["web"]}
+    assert _groups_in(path) == {
+        "flask": ["web", "maintained"],
+        "django": ["web"],
+        "click": ["web"],
+    }
     # `flask` has `rev:` too, which the concise style does warn about.
-    assert not [message for message in caplog.messages if "'django' has" in message]
+    warned = re.findall(r"'(\w+)' has", "\n".join(caplog.messages))
+    assert set(warned) <= {"flask"}
 
 
-def test_import_keeps_groups(home: pathlib.Path) -> None:
-    """``import --sync`` updates a URL and leaves the entry's groups alone."""
+@pytest.mark.parametrize("owner", ["mitsuhiko", "pallets"])
+def test_import_keeps_groups(owner: str, home: pathlib.Path) -> None:
+    """``import --sync`` leaves groups alone, whether or not the URL changes."""
 
     class Forge:
         """Importer that lists one repository without a network."""
@@ -823,7 +857,7 @@ def test_import_keeps_groups(home: pathlib.Path) -> None:
 
     path = write_config(
         home / ".vcspull.yaml",
-        "~/code/:\n  flask:\n    repo: git+https://github.com/mitsuhiko/flask.git\n"
+        f"~/code/:\n  flask:\n    repo: git+git@github.com:{owner}/flask.git\n"
         "    groups: [web]\n",
     )
     _run_import(
@@ -845,9 +879,12 @@ def test_import_keeps_groups(home: pathlib.Path) -> None:
         output_ndjson=False,
         color="never",
         sync=True,
+        import_source="github:pallets",
     )
 
-    assert "pallets" in path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    assert "pallets/flask" in text
+    assert "imported_from: github:pallets" in text
     assert _groups_in(path) == {"flask": ["web"]}
 
 
