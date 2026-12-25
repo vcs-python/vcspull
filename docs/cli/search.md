@@ -50,6 +50,13 @@ $ vcspull search alias:libtmux
 • assets (alias libtmux-assets) → ~/work/libtmux/assets
 ```
 
+Terms do not match {ref}`repository groups <config-groups>`. To search inside a
+group, add `--group`:
+
+```console
+$ vcspull search --group web url:github
+```
+
 Limit unscoped query terms to specific fields with `--field` (repeatable or
 comma-separated):
 
@@ -118,7 +125,14 @@ Output format:
     "url": "git+https://github.com/django/django.git",
     "path": "~/code/django",
     "workspace_root": "~/code/",
-    "matched_fields": ["name", "url"]
+    "groups": [
+      "web"
+    ],
+    "matched_fields": [
+      "name",
+      "path",
+      "url"
+    ]
   }
 ]
 ```

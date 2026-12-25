@@ -118,10 +118,10 @@ and `error`).
 
 ## Filtering repos
 
-Running `vcspull sync` with no patterns and without `--all` syncs nothing and
-prints the help text. Select repositories explicitly with `--all` (`-a`) or one
-or more `fnmatch(3)` patterns (`--all` cannot be combined with positional
-patterns).
+Running `vcspull sync` with no patterns and without `--all` or `--group` syncs
+nothing and prints the help text. Select repositories explicitly with `--all`
+(`-a`), `--group`, or one or more `fnmatch(3)` patterns (`--all` cannot be
+combined with positional patterns).
 
 ### Sync all repos
 
@@ -138,6 +138,23 @@ A quoted `'*'` pattern matches every repository name as well, though in
 ```console
 $ vcspull sync '*'
 ```
+
+### Groups
+
+Sync every entry in a {ref}`repository group <config-groups>` with `--group`:
+
+```console
+$ vcspull sync --group web
+```
+
+Patterns select within the group:
+
+```console
+$ vcspull sync --group web 'd*'
+```
+
+A group that no entry is in stops the command with exit status 1, with or
+without `--exit-on-error`.
 
 ### Name, path, and URL patterns
 
@@ -274,8 +291,9 @@ Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.
 
 `--dry-run --all` hides unchanged (`✓`) repositories so large workspaces show
 only pending work. Passing explicit repository patterns (such as
-`vcspull sync --dry-run 'django-*'`) includes unchanged rows automatically;
-combine `--all` with `--show-unchanged` when you want every repository listed:
+`vcspull sync --dry-run 'django-*'`) includes unchanged rows automatically, and
+so does `--group`, with or without `--all`. Combine `--all` with
+`--show-unchanged` when you want every repository listed:
 
 ```console
 $ vcspull sync --dry-run --all --show-unchanged
@@ -401,7 +419,8 @@ closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
 
 With `--dry-run`, `--json` and `--ndjson` emit `"type": "operation"` entries
 followed by a `"type": "summary"` object (`--all` omits `"unchanged"` entries
-unless `--show-unchanged` is passed, whereas explicit patterns include them):
+unless `--show-unchanged` is passed, whereas explicit patterns and `--group`
+include them):
 
 ```console
 $ vcspull sync --dry-run --json --all

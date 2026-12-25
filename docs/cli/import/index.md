@@ -247,6 +247,7 @@ When syncing, vcspull replaces only the `repo` URL (migrating any legacy
 `options` fields to the canonical layout). All other settings are preserved:
 
 - `alias`
+- `groups`
 - `working_copy`
 - `git`, `hg`, and `svn` backend blocks
 - `pin`, `pin_reason`, and `allow_overwrite`

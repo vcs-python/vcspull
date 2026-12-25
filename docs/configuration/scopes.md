@@ -102,6 +102,10 @@ guard for the project tier: a project `.vcspull.*` file never removes or
 replaces an alias declared in a user or system file, so your personal handle
 keeps working inside a project that redefines the entry.
 
+{ref}`Repository groups <config-groups-scopes>` are the exception to whole-entry
+replacement: an entry that leaves `groups:` out keeps the groups a weaker file
+gave it.
+
 ## Project containment
 
 A configuration is a set of destination paths, so an unchecked `.vcspull.yaml`

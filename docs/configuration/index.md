@@ -14,7 +14,7 @@ Most users can start with one `~/.vcspull.yaml` file:
     repo: git+https://github.com/pallets/flask.git
 ```
 
-::::{grid} 1 1 3 3
+::::{grid} 1 1 2 2
 :gutter: 2 2 3 3
 
 :::{grid-item-card} Configuration scopes
@@ -27,6 +27,12 @@ Where vcspull looks, in what order, and how project configs stay contained.
 :link: aliases
 :link-type: doc
 Give repeated directory names like `docs` a distinct command-line handle.
+:::
+
+:::{grid-item-card} Repository groups
+:link: groups
+:link-type: doc
+Name a set of repositories and select it from the command line.
 :::
 
 :::{grid-item-card} Config Generation
@@ -125,6 +131,21 @@ Select the `libtmux` documentation entry without matching `~/study/python/docs`:
 
 ```console
 $ vcspull sync libtmux-docs
+```
+
+````
+
+````{tab} Groups
+
+```{literalinclude} ../../examples/groups.yaml
+:language: yaml
+
+```
+
+Sync the entries in the `web` group, from every workspace root:
+
+```console
+$ vcspull sync --group web
 ```
 
 ````
@@ -494,5 +515,6 @@ git+ssh://git@github.com/tony/kaptan.git
 
 scopes
 aliases
+groups
 generation
 ```

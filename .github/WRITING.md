@@ -242,7 +242,10 @@ argparse rejects it:
 
 This catches a renamed flag or a typo'd subcommand. It does **not** run the
 command or check its output — a `vcspull sync --dry-run "*"` example that
-parses fine can still show output that no longer matches a real run.
+parses fine can still show output that no longer matches a real run. The
+exception is a page listed in `tests/docs/test_page_examples.py`, which runs the
+page's `vcspull-console` blocks and compares what they print. A YAML block there
+is the content of the file named in the paragraph before it.
 
 **`README.md` examples are checked by neither mechanism.** `README.md` lives
 outside `docs/`, so the harvesters above never see it, and it is not in
