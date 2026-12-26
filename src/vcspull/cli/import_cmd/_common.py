@@ -1087,9 +1087,10 @@ def _run_import(
 
     # Load existing config or create new
     raw_config: dict[str, t.Any]
+    top_level_items: list[tuple[str, object]] = []
     if config_file_path.exists():
         try:
-            raw_config, duplicate_roots, _top_level_items = (
+            raw_config, duplicate_roots, top_level_items = (
                 DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
             )
             raw_config = raw_config or {}
@@ -1143,7 +1144,9 @@ def _run_import(
 
         if is_human:
             warn_repeated_keys(config_file_path)
-        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+        check_workspace_roots(
+            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+        )
 
         # Merge duplicate workspace root sections so repos from all
         # occurrences are preserved (PyYAML only keeps the last key).

@@ -656,6 +656,7 @@ def _declared_workspace_labels(config_file_path: pathlib.Path) -> list[str]:
         return []
 
     source = top_level_items or list(raw_config.items())
+    check_workspace_roots(config_file_path, source, cwd=pathlib.Path.cwd())
     labels: list[str] = []
     seen: set[str] = set()
     for label, section in source:
@@ -2718,7 +2719,9 @@ def add_repo(
             display_config_path,
         )
 
-    check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+    check_workspace_roots(
+        config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+    )
 
     explicit_dot = workspace_root_path in {".", "./"}
 

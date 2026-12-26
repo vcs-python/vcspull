@@ -37,7 +37,6 @@ from vcspull.config import (
 )
 from vcspull.exc import MultipleConfigError, VCSPullError
 from vcspull.types import ConfigStyle
-from vcspull.validator import misplaced_conditions
 
 log = logging.getLogger(__name__)
 
@@ -521,17 +520,15 @@ def format_single_config(
         if log.isEnabledFor(logging.DEBUG):
             traceback.print_exc()
         return False
-    if problem := misplaced_conditions(top_level_items or raw_config.items()):
-        log.error("%s: %s", PrivatePath(config_file_path), problem)
-        return False
-
     warn_repeated_keys(config_file_path)
 
     # Format the configuration
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
     try:
-        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+        check_workspace_roots(
+            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+        )
     except VCSPullError as error:
         log.error("%s", error)  # noqa: TRY400
         return False
