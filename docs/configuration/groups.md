@@ -181,9 +181,10 @@ can put entries checked out under the project's directory into your groups, and
 it cannot take any out. To sync a group without the project's additions, pass
 `--no-project`.
 
-When one YAML file has two sections for the same workspace root, however each
-spells it, the groups of an entry defined in both add up. Its URL and alias
-still come from one of the two sections.
+When one YAML file has two sections for the same workspace root, such as
+`~/code/` and `$HOME/code/`, the groups of an entry defined in both add up. Its
+URL and alias still come from one of the two sections. A path that contains `..`
+or goes through a symlink counts as a different workspace root.
 
 (config-groups-writing)=
 
