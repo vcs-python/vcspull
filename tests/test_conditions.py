@@ -1577,9 +1577,10 @@ def test_import_keeps_conditions(home: pathlib.Path) -> None:
         ["add", "~/code/flask", "--yes", "--no-merge"],
         ["add", FLASK, "--workspace", "~/code/", "--yes"],
         ["discover", "~/code", "--yes"],
+        ["discover", "~/code/flask/..", "--yes"],
         ["import"],
     ],
-    ids=["add", "add-no-merge", "add-url", "discover", "import"],
+    ids=["add", "add-no-merge", "add-url", "discover", "discover-dots", "import"],
 )
 @pytest.mark.parametrize("hidden", [False, True], ids=["in-use", "replaced-here"])
 def test_writers_do_not_lift_a_condition_in_another_file(

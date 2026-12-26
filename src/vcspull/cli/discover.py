@@ -681,8 +681,7 @@ def discover_repos(
     )
 
     repos_to_add: list[_FoundRepo] = []
-    existing_repos: list[_FoundRepo] = []
-    configured_in: dict[pathlib.Path, pathlib.Path] = {}
+    existing_repos: list[tuple[_FoundRepo, pathlib.Path]] = []
 
     expanded: dict[str, list[ConfigDict]] = {}
     known = known_entries_for_writer(
@@ -710,6 +709,7 @@ def discover_repos(
             workspace_map[workspace_path] = workspace_label
 
         checkout_dir = pathlib.Path(os.path.normpath(workspace_path / name))
+        configured_in = config_file_path
         target_section = raw_config.get(workspace_label, {})
         existing_entry: object = (
             target_section.get(name) if isinstance(target_section, dict) else None
@@ -731,7 +731,7 @@ def discover_repos(
             )
             if other_file is not None:
                 existing_entry = {"repo": url}
-                configured_in[checkout_dir] = other_file
+                configured_in = other_file
         discover_action = _classify_discover_action(existing_entry)
         if discover_action in {
             DiscoverAction.SKIP_EXISTING,
@@ -744,7 +744,7 @@ def discover_repos(
                     name,
                     f" ({reason})" if reason else "",
                 )
-            existing_repos.append(found)
+            existing_repos.append((found, configured_in))
         elif conflict := check_alias_conflict(
             raw_config,
             name,
@@ -785,7 +785,7 @@ def discover_repos(
                 colors.warning("!"),
                 colors.info(str(len(existing_repos))),
             )
-            for name, url, workspace_path, _shallow, _depth in existing_repos:
+            for (name, url, workspace_path, _shallow, _depth), file in existing_repos:
                 workspace_label = workspace_map.get(workspace_path)
                 if workspace_label is None:
                     workspace_label = workspace_root_label(
@@ -796,7 +796,6 @@ def discover_repos(
                     )
                     workspace_map[workspace_path] = workspace_label
                     raw_config.setdefault(workspace_label, {})
-                file = configured_in.get(workspace_path / name, config_file_path)
                 log.info(
                     "  %s %s (%s) at %s in %s",
                     colors.muted("•"),
