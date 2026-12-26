@@ -1460,28 +1460,34 @@ def _lost_group_notices(
         return []
     kept = repo.get("groups", [])
     lost = {
-        group: origin
-        for origin, definition in weaker
+        group
+        for _, definition in weaker
         for group in definition["groups"]
         if group not in kept
     }
     if not lost:
         return []
-    summary = f"'{repo['name']}' is not in {', '.join(sorted(lost))}"
-    holders = tuple(
-        _holder_of(
-            definition,
-            "name",
-            origin,
-            scope_labels.get(origin),
-            cwd,
-            allow_unknown_home=True,
+    holders = []
+    for origin, definition in definitions:
+        if origin != file and lost.isdisjoint(definition["groups"]):
+            continue
+        try:
+            checkout = entry_directory(definition, cwd)
+        except exc.UnknownHomeError:
+            checkout = pathlib.Path(definition["path"])
+        holders.append(
+            Holder(
+                checkout,
+                "name",
+                origin,
+                scope_labels.get(origin),
+                definition.get("workspace_root"),
+                definition["name"],
+            )
         )
-        for origin, definition in definitions
-        if origin == file or origin in lost.values()
-    )
+    summary = f"'{repo['name']}' is not in {', '.join(sorted(lost))}"
     return [
-        HandleNotice("ungrouped", summary, frozenset(lost), summary, holders),
+        HandleNotice("ungrouped", summary, frozenset(lost), summary, tuple(holders)),
     ]
 
 
@@ -1503,7 +1509,7 @@ def _warn_lost_groups(
     """
     for group in dict.fromkeys(groups):
         lost = [
-            str(PrivatePath(notice.holders[0].checkout))
+            str(PrivatePath(notice.holders[-1].checkout))
             for notice in notices
             if notice.kind == "ungrouped" and group in notice.handles
         ]
@@ -1634,29 +1640,10 @@ def _holder_of(
     file: pathlib.Path,
     scope: ScopeLabel | None,
     cwd: pathlib.Path,
-    *,
-    allow_unknown_home: bool = False,
 ) -> Holder:
-    """Return the :class:`Holder` for an expanded entry.
-
-    A path in the home of an unknown user is an error, unless
-    *allow_unknown_home* keeps it as written.
-
-    Examples
-    --------
-    >>> flask = {"name": "flask", "path": "~nosuchuser/flask"}
-    >>> file = tmp_path / "vcspull.yaml"
-    >>> _holder_of(
-    ...     flask, "name", file, None, tmp_path, allow_unknown_home=True
-    ... ).checkout
-    PosixPath('~nosuchuser/flask')
-    """
-    try:
-        checkout = entry_directory(repo, cwd, file=None if allow_unknown_home else file)
-    except exc.UnknownHomeError:
-        checkout = pathlib.Path(repo["path"])
+    """Return the :class:`Holder` for an expanded entry."""
     return Holder(
-        checkout,
+        entry_directory(repo, cwd, file=file),
         kind,
         file,
         scope,

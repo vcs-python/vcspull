@@ -593,6 +593,7 @@ class Lost(t.NamedTuple):
     second: str
     summary: str | None
     files: list[str]
+    second_root: str = "~/code/python/"
 
 
 @pytest.mark.parametrize(
@@ -619,9 +620,17 @@ class Lost(t.NamedTuple):
             "'flask' is not in docs",
             ["~/.config/vcspull/b.yaml", "~/.vcspull.yaml"],
         ),
+        Lost(
+            "stated-twice",
+            "[docs]",
+            "[docs]",
+            "'flask' is not in docs",
+            ["~/.config/vcspull/a.yaml", "~/.config/vcspull/b.yaml", "~/.vcspull.yaml"],
+            second_root="$HOME/code/python/",
+        ),
         Lost("same", "[maintained]", "[maintained]", None, []),
     ],
-    ids=["replaced", "stated-first", "stated-second", "same"],
+    ids=["replaced", "stated-first", "stated-second", "stated-twice", "same"],
 )
 def test_config_ls_lists_lost_groups(
     test_id: str,
@@ -629,14 +638,16 @@ def test_config_ls_lists_lost_groups(
     second: str,
     summary: str | None,
     files: list[str],
+    second_root: str,
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Each entry is listed once, with the files that name a group it lost."""
+    roots = {"a": "~/code/python/", "b": second_root}
     for name, groups in (("a", first), ("b", second)):
         write_config(
             home / ".config" / "vcspull" / f"{name}.yaml",
-            f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: {groups}}}\n",
+            f"{roots[name]}:\n  flask: {{repo: {FLASK}, groups: {groups}}}\n",
         )
 
     cli(["config", "ls"])
@@ -647,6 +658,9 @@ def test_config_ls_lists_lost_groups(
         return
     assert audit.splitlines()[1] == f"  {summary}"
     assert re.findall(r"(\S+) \(user scope\)", audit) == files
+    for name, root in roots.items():
+        if f"/{name}.yaml" in audit:
+            assert f"under '{root}', ~/.config/vcspull/{name}.yaml" in audit
 
 
 def test_lost_group_under_an_unknown_home_still_loads(
@@ -693,6 +707,29 @@ def test_lost_group_names_the_checkout(
     with pytest.raises(SystemExit):
         cli(["list", "--group", "docs"])
     assert "~/src/flask, ~/click: left out of the group 'docs'" in caplog.text
+
+
+def test_lost_group_of_a_moved_entry_names_both_checkouts(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``config ls`` prints what each file says, the message what is in effect."""
+    for name, groups in (("a", "[docs]"), ("b", "[web]")):
+        write_config(
+            home / ".config" / "vcspull" / f"{name}.yaml",
+            f"~/code/:\n  click: {{repo: {CLICK}, path: ~/code/click-{name}, "
+            f"groups: {groups}}}\n",
+        )
+
+    cli(["config", "ls"])
+    output = capsys.readouterr().out
+    for name in ("a", "b"):
+        assert re.search(rf"'~/code/click-{name}' \(name, .*/{name}\.yaml", output)
+
+    with pytest.raises(SystemExit):
+        cli(["list", "--group", "docs"])
+    assert "~/code/click-b: left out of the group 'docs'" in caplog.text
 
 
 def test_project_file_does_not_hide_a_lost_group(
