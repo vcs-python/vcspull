@@ -131,7 +131,7 @@ $ vcspull list
 5. The facts are the environment, the name `hostname` prints, the login name,
    and the names of the Unix groups the process is in. The login name is the
    first of `LOGNAME`, `USER`, `LNAME`, and `USERNAME` that is not empty, or
-   else the one in the password database. Facts are read once per command, and
+   else the one in the password database. Facts are read once per load, and
    only if an entry has `if:`. Checking a condition runs no command. The code
    that compares gets the facts as a plain value, so a test passes in the
    machine it needs and patches nothing.
@@ -202,8 +202,9 @@ $ vcspull list
       lift a condition this way. An alias is protected from that, and a
       condition is not: it says where one definition applies, not what the
       repository is called, and a project file reaches only its own directory.
-    - An alias keeps that protection while its own definition is skipped. A
-      project entry that applies is listed under the alias of your skipped one.
+    - A project entry gets the alias of the definition it replaces. Without a
+      weaker definition that is the skipped one, so the alias stays protected.
+      Otherwise it is the weaker one, whose alias is in use everywhere here.
     - Put the second definition in another file. Two sections of one file that
       spell a workspace root the same way are joined first. The first definition
       is kept whether it applies or not, unless a later one is pinned.
@@ -255,14 +256,8 @@ rule 4 answers an expression with the mapping to write.
 
 `when` is the other common name, and the closest alternative. In
 [Ansible](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_conditionals.html)
-it holds an expression. In
-[Woodpecker](https://woodpecker-ci.org/docs/usage/workflow-syntax) and
-[Drone](https://docs.drone.io/pipeline/docker/syntax/conditions/) it holds a
-mapping of patterns, as here, though mostly about a build and not a machine. It
-also means a time: Salt's scheduler takes
-[`when: 5:00pm`](https://docs.saltproject.io/en/latest/topics/jobs/index.html),
-and GitLab has [`when: delayed`](https://docs.gitlab.com/ci/yaml/#when) next to
-`if`.
+it holds an expression, as `if` does elsewhere. It also means a time: GitLab has
+[`when: delayed`](https://docs.gitlab.com/ci/yaml/#when) next to `if`.
 
 `match` was rejected because it reads as which repositories to select. `match:
 {hostname: github.com}` looks right and would skip the entry on every machine
