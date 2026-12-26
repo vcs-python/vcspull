@@ -1564,6 +1564,89 @@ def test_import_says_that_new_entries_apply_everywhere(
     assert note not in caplog.messages
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["add", "~/code/flask", "--yes"],
+        ["add", "~/code/flask", "--yes", "--no-merge"],
+        ["add", FLASK, "--workspace", "~/code/", "--yes"],
+        ["discover", "~/code", "--yes"],
+        ["import"],
+    ],
+    ids=["add", "add-no-merge", "add-url", "discover", "import"],
+)
+@pytest.mark.parametrize("hidden", [False, True], ids=["in-use", "replaced-here"])
+def test_writers_do_not_lift_a_condition_in_another_file(
+    arguments: list[str],
+    hidden: bool,
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A copy without ``if:`` would put the repository on every machine.
+
+    That also goes where a project replaces the entry, because the copy would
+    apply outside the project. The file to edit is the stronger of two.
+    """
+    caplog.set_level(logging.INFO)
+    for name in ("base", "work"):
+        write_config(
+            home / ".config" / "vcspull" / f"{name}.yaml",
+            f"~/code/: {{flask: {{repo: {FLASK}, if: {{hostname: {name}}}}}}}\n",
+        )
+    path = write_config(home / ".vcspull.yaml", f"~/code/: {{django: {DJANGO}}}\n")
+    before = path.read_text(encoding="utf-8")
+    checkout = str(home / "code" / "flask")
+    subprocess.run(["git", "init", "-q", checkout], check=True)
+    subprocess.run(
+        ["git", "-C", checkout, "remote", "add", "origin", FLASK[4:]], check=True
+    )
+    if hidden:
+        write_config(home / "code" / ".vcspull.yaml", f"./: {{flask: {FLASK}}}\n")
+        monkeypatch.chdir(home / "code")
+
+    if arguments == ["import"]:
+        assert _import_flask(path) == 0
+    else:
+        target = ["--file", str(path)] if hidden else []
+        cli([*arguments, *target])
+        assert "in ~/.config/vcspull/work.yaml" in caplog.text
+
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_add_does_not_depend_on_other_files_that_do_not_load(
+    home: pathlib.Path,
+) -> None:
+    """They stop the commands that use them, and adding elsewhere is not one."""
+    others = home / ".config" / "vcspull"
+    write_config(others / "broken.yaml", "~/code/: {app: [\n")
+    write_config(
+        others / "home.yaml",
+        f"~/code/: {{app: {{repo: {DJANGO}, path: ~nosuchuser/app}}}}\n",
+    )
+    path = write_config(home / ".vcspull.yaml", f"~/code/: {{django: {DJANGO}}}\n")
+
+    cli(["add", FLASK, "--workspace", "~/code/", "--yes"])
+
+    assert [repo["name"] for repo in load_configs([path])] == ["django", "flask"]
+
+
+def test_add_writes_to_a_file_that_is_only_used_with_the_option(
+    home: pathlib.Path,
+) -> None:
+    """``--file`` elsewhere is read on its own, so no condition is lifted."""
+    write_config(
+        home / ".vcspull.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}, if: {{hostname: 'nowhere-*'}}}}}}\n",
+    )
+    path = home / "server.yaml"
+
+    cli(["add", FLASK, "--workspace", "~/code/", "--file", str(path), "--yes"])
+
+    assert [repo["name"] for repo in load_configs([path])] == ["flask"]
+
+
 def test_alias_is_shared_only_between_entries_that_apply(
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],

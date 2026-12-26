@@ -23,6 +23,7 @@ from vcspull.config import (
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
+    conditional_checkouts,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
@@ -681,6 +682,7 @@ def discover_repos(
 
     repos_to_add: list[_FoundRepo] = []
     existing_repos: list[_FoundRepo] = []
+    configured_in: dict[pathlib.Path, pathlib.Path] = {}
 
     known = known_entries_for_writer(
         cwd=cwd,
@@ -690,6 +692,7 @@ def discover_repos(
         os.path.realpath(file)
         for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
     }
+    conditional = conditional_checkouts(cwd=cwd, include_project=include_project)
 
     for found in found_repos:
         name, url, workspace_path = found.name, found.url, found.workspace_path
@@ -714,15 +717,18 @@ def discover_repos(
             )
             if located_raw is not None:
                 existing_entry = located_raw[2]
-        if (
-            existing_entry is None
-            and target_in_stack
-            and any(
-                entry.where == checkout_dir and entry.alias is not None
-                for entry in known
+        if existing_entry is None and target_in_stack:
+            other_file = conditional.get(checkout_dir) or next(
+                (
+                    entry.file
+                    for entry in known
+                    if entry.where == checkout_dir and entry.alias is not None
+                ),
+                None,
             )
-        ):
-            existing_entry = {"repo": url}
+            if other_file is not None:
+                existing_entry = {"repo": url}
+                configured_in[checkout_dir] = other_file
         discover_action = _classify_discover_action(existing_entry)
         if discover_action in {
             DiscoverAction.SKIP_EXISTING,
@@ -787,13 +793,14 @@ def discover_repos(
                     )
                     workspace_map[workspace_path] = workspace_label
                     raw_config.setdefault(workspace_label, {})
+                file = configured_in.get(workspace_path / name, config_file_path)
                 log.info(
                     "  %s %s (%s) at %s in %s",
                     colors.muted("•"),
                     colors.info(name),
                     colors.warning(url),
                     colors.highlight(f"{workspace_label}{name}"),
-                    colors.muted(display_config_path),
+                    colors.muted(str(PrivatePath(file))),
                 )
 
     changes_made = merge_duplicates and (

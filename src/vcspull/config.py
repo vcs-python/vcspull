@@ -2497,6 +2497,53 @@ def known_entries_for_writer(
     )
 
 
+def conditional_checkouts(
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+) -> dict[pathlib.Path, pathlib.Path]:
+    r"""Return the checkouts of entries with ``if:``, each with the file it is in.
+
+    A second definition without ``if:`` in another file would apply on every
+    machine, so commands that write configuration add none. Of two such files the
+    stronger is returned. One that does not load is left out: the commands that
+    use it report it.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     _ = (tmp_path / ".vcspull.yaml").write_text(
+    ...         "~/c/:\n  jq: git+https://github.com/jqlang/jq.git\n  flask:\n"
+    ...         "    repo: git+https://github.com/pallets/flask.git\n"
+    ...         "    if: {hostname: laptop}\n",
+    ...         encoding="utf-8",
+    ...     )
+    ...     found = conditional_checkouts(cwd=tmp_path)
+    >>> [(checkout.name, file.name) for checkout, file in found.items()]
+    [('flask', '.vcspull.yaml')]
+    """
+    cwd = cwd or pathlib.Path.cwd()
+    found: dict[pathlib.Path, pathlib.Path] = {}
+    for file, _scope in active_scope_files(cwd=cwd, include_project=include_project):
+        try:
+            repos = _load_file_repos(
+                file,
+                cwd,
+                merge_duplicates=True,
+                warn_legacy_options=False,
+                warn=_no_log,
+                info=_no_log,
+            )
+        except (exc.VCSPullError, TypeError, ValueError, OSError):
+            continue
+        for repo in repos:
+            if "if" in repo:
+                found[entry_directory(repo, cwd, file=file)] = file
+    return found
+
+
 def check_entry_homes(
     repos: Iterable[ConfigDict],
     config_path: pathlib.Path | None = None,
