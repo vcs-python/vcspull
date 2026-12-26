@@ -58,7 +58,7 @@ from vcspull.config import (
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
-from vcspull.util import expand_user
+from vcspull.util import expand_user, write_stdout
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
@@ -1797,8 +1797,7 @@ def _sync_impl(
 
     def _locked_stdout_write(text: str) -> None:
         with plain_lock:
-            sys.stdout.write(text)
-            sys.stdout.flush()
+            write_stdout(text)
 
     restore_log_streams: collections.abc.Callable[[], None] | None = None
     text_sink: collections.abc.Callable[[str], None] | None = None
@@ -2572,8 +2571,7 @@ def _emit_summary(
 
 def progress_cb(output: str, timestamp: dt.datetime) -> None:
     """CLI Progress callback for command."""
-    sys.stdout.write(output)
-    sys.stdout.flush()
+    write_stdout(output)
 
 
 def guess_vcs(url: str) -> VCSLiteral | None:

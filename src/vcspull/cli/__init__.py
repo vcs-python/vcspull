@@ -16,6 +16,7 @@ from vcspull import exc
 from vcspull.__about__ import __version__
 from vcspull.log import setup_logger
 from vcspull.types import ConfigStyle
+from vcspull.util import write_stdout
 
 from ._formatter import VcspullHelpFormatter
 from .add import add_repo, create_add_subparser, handle_add_command
@@ -598,6 +599,11 @@ def cli(_args: builtins.list[str] | None = None) -> None:
         log.debug("vcspull command failed", exc_info=True)
         print(f"vcspull: {error}", file=sys.stderr)
         raise SystemExit(1) from error
+    finally:
+        # Help text may still be buffered; Python would flush it after this
+        # returns, too late to handle a closed pipe.
+        if sys.stdout is not None:
+            write_stdout("")
 
 
 def _run(_args: builtins.list[str] | None) -> None:

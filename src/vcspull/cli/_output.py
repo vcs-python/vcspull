@@ -5,10 +5,11 @@ from __future__ import annotations
 import collections.abc
 import contextlib
 import json
-import sys
 import typing as t
 from dataclasses import dataclass, field
 from enum import Enum
+
+from vcspull.util import write_stdout
 
 JsonPrimitive: t.TypeAlias = str | int | float | bool | None
 JsonValue: t.TypeAlias = JsonPrimitive | dict[str, "JsonValue"] | list["JsonValue"]
@@ -394,8 +395,7 @@ class OutputFormatter:
 
         if self.mode == OutputMode.NDJSON:
             # Stream one JSON object per line immediately
-            sys.stdout.write(json.dumps(payload) + "\n")
-            sys.stdout.flush()
+            write_stdout(json.dumps(payload) + "\n")
         elif self.mode == OutputMode.JSON:
             # Buffer for later output as single array
             self._json_buffer.append(payload)
@@ -413,14 +413,12 @@ class OutputFormatter:
             if self._text_sink is not None:
                 self._text_sink(text + "\n")
             else:
-                sys.stdout.write(text + "\n")
-                sys.stdout.flush()
+                write_stdout(text + "\n")
 
     def finalize(self) -> None:
         """Finalize output (flush JSON buffer if needed)."""
         if self.mode == OutputMode.JSON:
-            sys.stdout.write(json.dumps(self._json_buffer, indent=2) + "\n")
-            sys.stdout.flush()
+            write_stdout(json.dumps(self._json_buffer, indent=2) + "\n")
             self._json_buffer.clear()
 
 

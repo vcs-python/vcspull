@@ -24,10 +24,14 @@ from vcspull.config import (
 )
 from vcspull.validator import is_valid_config
 
+from ._output import OutputFormatter
+
 if t.TYPE_CHECKING:
     import argparse
 
 log = logging.getLogger(__name__)
+
+emit_text = OutputFormatter().emit_text
 
 
 def create_config_subparser(
@@ -155,17 +159,17 @@ def _print_handle_audit(
             scope_labels={source.path: source.scope for source in sources},
         )
     except (OSError, TypeError, ValueError, yaml.YAMLError, exc.VCSPullError) as error:
-        print(f"\nhandles not checked: {' '.join(str(error).split())}")
+        emit_text(f"\nhandles not checked: {' '.join(str(error).split())}")
         return
     for kind, heading in _AUDIT_SECTIONS:
         section = [notice for notice in notices if notice.kind == kind]
         if not section:
             continue
-        print(f"\n{heading}")
+        emit_text(f"\n{heading}")
         for notice in section:
-            print(f"  {notice.summary}")
+            emit_text(f"  {notice.summary}")
             for line in holder_lines(notice.holders):
-                print(f"    {line}")
+                emit_text(f"    {line}")
 
 
 def config_ls(
@@ -198,7 +202,7 @@ def config_ls(
     sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
 
     if not sources:
-        print("no configuration files found")
+        emit_text("no configuration files found")
         return
 
     rows: list[tuple[str, str, int, str | None]] = []
@@ -232,17 +236,17 @@ def config_ls(
             effective,
             skip_reason=skip_reason,
         )
-        print(f"{scope:<{scope_width}}  {path:<{path_width}}  {count}")
+        emit_text(f"{scope:<{scope_width}}  {path:<{path_width}}  {count}")
 
-    print(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
+    emit_text(f"\n{_plural(len(winner), 'repository', 'repositories')} in effect.")
     _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths)
     if any(reason == "outside directory" for *_, reason in rows):
-        print(
+        emit_text(
             "Skipped project configs target paths outside their directory; "
             "pass '-f FILE' or link them in user config."
         )
     if any(reason == "hg command option" for *_, reason in rows):
-        print(
+        emit_text(
             "Skipped project configs set hg.ssh or hg.remote_cmd; "
             "pass '-f FILE' or link them in user config."
         )

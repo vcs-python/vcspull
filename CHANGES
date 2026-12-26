@@ -131,6 +131,13 @@ the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
 trailing slash, so a root copied from the configuration file found nothing. Both
 spellings now match, and so does the leading `./` of a relative root.
 
+#### `vcspull list | head` no longer ends in a traceback (#648)
+
+A reader that closed the pipe early, such as `head`, made every command print a
+`BrokenPipeError` traceback and exit 120 or 1. vcspull now drops the output that
+nobody reads and finishes its work, so `vcspull sync --all | head` still syncs
+every repository. The exit status is the one the command would have had anyway.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

@@ -6,6 +6,7 @@ import contextlib
 import importlib
 import json
 import logging
+import os
 import pathlib
 import re
 import shutil
@@ -15,6 +16,7 @@ import typing as t
 import pytest
 import yaml
 from libvcs.pytest_plugin import (
+    git_remote_repo_single_commit_post_init,
     hg_remote_repo_single_commit_post_init,
     skip_if_hg_missing,
     skip_if_svn_missing,
@@ -2380,3 +2382,76 @@ def test_sync_human_output_redacts_repo_paths(
     captured = capsys.readouterr()
     expected_path = str(PrivatePath(repo_path))
     assert expected_path in captured.out
+
+
+def _exit_status_with_closed_stdout(args: list[str]) -> object:
+    """Run *args* while standard output is a pipe that nobody reads."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    with (
+        os.fdopen(writer, "w", encoding="utf-8") as stream,
+        contextlib.redirect_stdout(stream),
+    ):
+        try:
+            cli(args)
+        except SystemExit as error:
+            return error.code
+    return 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list",
+        "list --json",
+        "list --ndjson",
+        "search flask",
+        "status",
+        "sync --all --dry-run",
+        "fmt",
+        "config ls",
+        "worktree",
+        "--help",
+    ],
+)
+def test_closed_pipe_ends_quietly(
+    command: str,
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``vcspull list | head`` succeeds once ``head`` has read enough."""
+    write_config(
+        user_path / ".vcspull.yaml",
+        "~/code/:\n  flask: git+https://github.com/pallets/flask.git\n",
+    )
+
+    status = _exit_status_with_closed_stdout(command.split())
+
+    assert (status, capsys.readouterr().err) == (0, "")
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+def test_closed_pipe_does_not_stop_a_sync(
+    jobs: str,
+    tmp_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """Every repository is synced, and a failure still sets the exit status."""
+    remote = create_git_remote_repo(
+        remote_repo_post_init=git_remote_repo_single_commit_post_init
+    )
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"{tmp_path}/code/:\n"
+        f"  first: git+file://{remote}\n"
+        f"  second: git+file://{remote}\n"
+        f"  third: git+file://{remote}-missing\n",
+    )
+
+    status = _exit_status_with_closed_stdout(
+        ["sync", "--all", "--jobs", jobs, "-x", "--file", str(config_file)]
+    )
+
+    assert (tmp_path / "code" / "first" / "testfile.test").is_file()
+    assert (tmp_path / "code" / "second" / "testfile.test").is_file()
+    assert status == 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import sys
 import typing as t
 from collections.abc import Mapping, MutableMapping
 
@@ -56,6 +57,38 @@ def expand_user(path: pathlib.Path) -> pathlib.Path:
         return path.expanduser()
     except RuntimeError as error:
         raise exc.UnknownHomeError(str(path)) from error
+
+
+def discard_stdout() -> None:
+    """Drop everything written to standard output from now on.
+
+    Call this when the reader of a pipe has closed it. The buffered text and
+    later writes then go nowhere, instead of failing again at exit.
+    """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, sys.stdout.fileno())
+    finally:
+        os.close(devnull)
+
+
+def write_stdout(text: str) -> None:
+    r"""Write *text* to standard output at once.
+
+    A reader such as ``head`` may close the pipe early. That does not stop the
+    command, which may still have repositories to sync; the rest of its output
+    is dropped.
+
+    Examples
+    --------
+    >>> write_stdout("flask\n")
+    flask
+    """
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        discard_stdout()
 
 
 T = t.TypeVar("T", bound=MutableMapping[str, object])
