@@ -152,6 +152,18 @@ several machines. `$HOME` and other variables in `path:` are still not expanded.
 If an earlier sync left a folder named `~` behind, delete it as `./~`; an
 unquoted `~` means your home directory.
 
+#### Bounded CLI previews for large manifests (#601)
+
+Previews and warnings that listed every entry now stop after ten rows and
+summarize the rest with an `… and N more` line, so a manifest with hundreds of
+repositories no longer scrolls the command header off-screen. The bound covers
+{ref}`cli-discover` previews and import logs, {ref}`cli-import`
+(`--prune-untracked`), {ref}`cli-add` workspace menus (skipped under `--yes` and
+`--dry-run`, expanded with `?` interactively), {ref}`cli-fmt` `--style concise`
+and {ref}`cli-migrate` warnings, and {ref}`cli-sync` timeout rerun recipes.
+{ref}`cli-fmt` and {ref}`cli-migrate` `--all` report multiple home
+configuration files as an error instead of a traceback.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

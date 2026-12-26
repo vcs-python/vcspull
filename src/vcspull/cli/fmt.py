@@ -13,7 +13,7 @@ import typing as t
 
 from colorama import Fore, Style
 
-from vcspull._internal import scopes
+from vcspull._internal import preview, scopes
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.config_style import apply_config_style
 from vcspull._internal.private_path import PrivatePath
@@ -35,7 +35,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
 )
-from vcspull.exc import VCSPullError
+from vcspull.exc import MultipleConfigError, VCSPullError
 from vcspull.types import ConfigStyle
 
 log = logging.getLogger(__name__)
@@ -382,12 +382,26 @@ def format_config(
                 repos[repo_name] = restyled_dir[repo_name]
                 if repos[repo_name] != orig_dir[repo_name]:
                     changes += 1
-        for warning in style_warnings:
+        shown_warnings, remaining_warnings = preview.slice_preview(
+            style_warnings,
+            preview.LIST_PREVIEW_LIMIT,
+        )
+        for warning in shown_warnings:
             log.warning(
                 "%s•%s %s",
                 Fore.YELLOW,
                 Style.RESET_ALL,
                 warning,
+            )
+        if remaining_warnings > 0:
+            log.warning(
+                "  %s…%s and %s%d%s more %s",
+                Fore.YELLOW,
+                Style.RESET_ALL,
+                Fore.YELLOW,
+                remaining_warnings,
+                Style.RESET_ALL,
+                "entry" if remaining_warnings == 1 else "entries",
             )
 
     return formatted, changes
@@ -813,10 +827,21 @@ def format_config_file(
     """
     if format_all:
         cwd = pathlib.Path.cwd()
-        sources = scopes.resolve_sources(
-            cwd=cwd,
-            include_project=include_project,
-        )
+        ambiguous_all = False
+        sources: tuple[scopes.ConfigSource, ...] = ()
+        try:
+            sources = scopes.resolve_sources(
+                cwd=cwd,
+                include_project=include_project,
+            )
+        except MultipleConfigError:
+            ambiguous_all = True
+        if ambiguous_all:
+            log.error(
+                "Multiple home config files found, please specify one with -f/--file",
+            )
+            return 1
+
         if not sources:
             log.error(
                 "%s✗%s No configuration files found.",
