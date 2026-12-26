@@ -565,6 +565,28 @@ def test_config_ls_lists_lost_groups(
     assert "~/.vcspull.yaml (user scope)" in audit
 
 
+def test_lost_group_under_an_unknown_home_still_loads(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Two files that disagree about groups need no directory to say so."""
+    for name, groups in (("a", "[docs]"), ("b", "[web]")):
+        write_config(
+            home / ".config" / "vcspull" / f"{name}.yaml",
+            "~/code/python/:\n"
+            f"  click: {{repo: {CLICK}, path: ~nosuchuser/click, groups: {groups}}}\n",
+        )
+
+    for arguments in (["list"], ["status"], ["search", "click"]):
+        cli(arguments)
+        assert "click" in capsys.readouterr().out, arguments
+
+    cli(["config", "ls"])
+    output = capsys.readouterr().out
+    assert "  'click' is not in docs\n" in output
+    assert output.count("    '~nosuchuser/click' (name, entry 'click' under") == 2
+
+
 def test_project_file_does_not_hide_a_lost_group(
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,

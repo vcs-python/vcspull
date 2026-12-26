@@ -1357,7 +1357,7 @@ def _merge_files(
 
     notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
     for key, definitions in grouped.items():
-        notices.extend(_lost_group_notices(merged[key], definitions, labels, cwd))
+        notices.extend(_lost_group_notices(merged[key], definitions, labels))
     return _Merged(merged, origins, alias_origins, notices)
 
 
@@ -1421,7 +1421,6 @@ def _lost_group_notices(
     repo: ConfigDict,
     definitions: Sequence[tuple[pathlib.Path, ConfigDict]],
     scope_labels: Mapping[pathlib.Path, ScopeLabel],
-    cwd: pathlib.Path,
 ) -> list[HandleNotice]:
     """Return a notice when *repo* is not in every group its *definitions* state.
 
@@ -1433,7 +1432,7 @@ def _lost_group_notices(
     >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
     >>> web = pathlib.Path("/web.yaml"), {**flask, "groups": ["web", "docs"]}
     >>> work = pathlib.Path("/work.yaml"), {**flask, "groups": ["docs"]}
-    >>> [n.summary for n in _lost_group_notices(work[1], [web, work], {}, tmp_path)]
+    >>> [n.summary for n in _lost_group_notices(work[1], [web, work], {})]
     ["'flask' is not in web"]
     """
     *weaker, (file, stated) = definitions
@@ -1450,7 +1449,15 @@ def _lost_group_notices(
         return []
     summary = f"'{repo['name']}' is not in {', '.join(sorted(lost))}"
     holders = tuple(
-        _holder_of(definition, "name", origin, scope_labels.get(origin), cwd)
+        # The path as written: resolving `~user` fails when there is no such user.
+        Holder(
+            pathlib.Path(definition["path"]),
+            "name",
+            origin,
+            scope_labels.get(origin),
+            definition.get("workspace_root"),
+            definition["name"],
+        )
         for origin, definition in definitions
         if origin == file or origin in lost.values()
     )
