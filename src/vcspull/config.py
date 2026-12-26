@@ -422,6 +422,11 @@ def extract_repos(
                     / conf["name"],
                     cwd,
                 )
+            else:
+                # An unknown ``~user`` stays as written: commands that only read
+                # the entry still work, and the others name it in their error.
+                with contextlib.suppress(exc.UnknownHomeError):
+                    conf["path"] = expand_user(pathlib.Path(conf["path"]))
 
             if "remotes" in conf:
                 assert isinstance(conf["remotes"], dict)
@@ -2423,11 +2428,11 @@ def repo_destinations(
     >>> repo_destinations(
     ...     extract_repos(
     ...         {"./vendor/": {"evil": {"repo": "git+https://e.com/e.git",
-    ...                                 "path": "~/.ssh/evil"}}},
+    ...                                 "path": "/w/.ssh/evil"}}},
     ...         cwd=pathlib.Path("/w"),
     ...     )
     ... )
-    [PosixPath('~/.ssh/evil')]
+    [PosixPath('/w/.ssh/evil')]
     """
     resolved_cwd = cwd or pathlib.Path.cwd()
     destinations: list[pathlib.Path] = []

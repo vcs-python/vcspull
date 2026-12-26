@@ -138,6 +138,15 @@ A reader that closed the pipe early, such as `head`, made every command print a
 nobody reads and finishes its work, so `vcspull sync --all | head` still syncs
 every repository. The exit status is the one the command would have had anyway.
 
+#### `path:` expands `~` (#646)
+
+`path: ~/src/hello` made {ref}`cli-sync` clone into a folder named `~` in the
+current directory, and then fail. The path now starts in your home directory, as
+workspace roots and the `dir` of a worktree do, so one file can set `path:` on
+several machines. `$HOME` and other variables in `path:` are still not expanded.
+If an earlier sync left a folder named `~` behind, delete it as `./~`; an
+unquoted `~` means your home directory.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

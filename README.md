@@ -122,8 +122,8 @@ $ vcspull sync 'libtmux*'
 - `name:` (or renaming the YAML key) replaces `name`, moves the derived
   checkout directory to `<workspace_root>/<name>` unless `path:` is set, and
   stops `docs` from matching in `sync`, `list`, `status`, and `worktree`.
-- `path:` sets the checkout directory verbatim (no `~` or `$HOME` expansion),
-  so pairing `name:` with `path:` requires a machine-specific absolute path.
+- `path:` sets the checkout directory, with a leading `~` expanded but not
+  `$HOME` or other variables, so `path: ~/src/docs` works on every machine.
 
 ### Add repositories from the CLI
 

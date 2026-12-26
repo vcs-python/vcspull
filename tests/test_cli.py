@@ -2455,3 +2455,24 @@ def test_closed_pipe_does_not_stop_a_sync(
     assert (tmp_path / "code" / "first" / "testfile.test").is_file()
     assert (tmp_path / "code" / "second" / "testfile.test").is_file()
     assert status == 1
+
+
+def test_sync_checks_out_into_a_path_in_the_home_directory(
+    tmp_path: pathlib.Path,
+    user_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """``path: ~/src/hello`` is a checkout at home, not a folder named ``~``."""
+    remote = create_git_remote_repo(
+        remote_repo_post_init=git_remote_repo_single_commit_post_init
+    )
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"~/code/:\n  hello:\n    repo: git+file://{remote}\n    path: ~/src/hello\n",
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(["sync", "--all", "--exit-on-error", "--file", str(config_file)])
+
+    assert not (pathlib.Path.cwd() / "~").exists()
+    assert (user_path / "src" / "hello" / "testfile.test").is_file()
