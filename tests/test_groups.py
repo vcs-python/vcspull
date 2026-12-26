@@ -290,10 +290,10 @@ def test_sync_says_that_it_looked_inside_the_group(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``requests`` is configured, so "not found" alone would be puzzling."""
-    cli(["sync", "--group", "web", "requests"])
+    cli(["sync", "--group", "web", "--group", "maintained", "requests"])
 
     assert (
-        'No repo found in config(s) for "requests" in the group web'
+        'No repo found in config(s) for "requests" in the group web or maintained'
         in capsys.readouterr().out
     )
 
@@ -488,7 +488,7 @@ def test_group_lost_to_a_stronger_file_is_announced(
         f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: [web, docs]}}\n",
     )
 
-    cli([*arguments, "--group", "web"])
+    cli([*arguments, "--group", "web", "--group", "web"])
     (record,) = caplog.records
     assert record.getMessage() == (
         "~/code/python/flask: left out of the group 'web', because another file "
@@ -517,6 +517,74 @@ def test_unknown_group_that_was_lost_is_announced(
     assert "left out of the group 'docs'" in caplog.text
 
 
+class NotLost(t.NamedTuple):
+    """Files that change the groups of ``click`` and still leave ``docs`` as meant."""
+
+    test_id: str
+    files: dict[str, str]
+    listed: str
+
+
+@pytest.mark.parametrize(
+    list(NotLost._fields),
+    [
+        NotLost(
+            "added-back-by-a-project",
+            {
+                ".config/vcspull/a.yaml": f"click: {{repo: {CLICK}, groups: [docs]}}",
+                ".config/vcspull/b.yaml": f"click: {{repo: {CLICK}, groups: [web]}}",
+                "code/cli/.vcspull.yaml": f"click: {{repo: {CLICK}, groups: [docs]}}",
+            },
+            "click",
+        ),
+        NotLost(
+            "emptied-after-another-list",
+            {
+                ".config/vcspull/a.yaml": f"click: {{repo: {CLICK}, groups: [docs]}}",
+                ".config/vcspull/b.yaml": f"click: {{repo: {CLICK}, groups: [web]}}",
+                ".config/vcspull/c.yaml": f"click: {{repo: {CLICK}, groups: []}}\n"
+                f"  ripgrep: {{repo: {RIPGREP}, groups: [docs]}}",
+            },
+            "ripgrep",
+        ),
+        NotLost(
+            "alias-named-like-the-group",
+            {
+                ".config/vcspull/a.yaml": f"click: {{repo: {CLICK}, alias: docs, "
+                "groups: [docs]}\n"
+                f"  ripgrep: {{repo: {RIPGREP}, alias: docs}}",
+            },
+            "click",
+        ),
+    ],
+    ids=[
+        "added-back-by-a-project",
+        "emptied-after-another-list",
+        "alias-named-like-the-group",
+    ],
+)
+def test_no_entry_is_said_to_be_left_out(
+    test_id: str,
+    files: dict[str, str],
+    listed: str,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The message is for an entry that a list took out, and for nothing else."""
+    project = home / "code" / "cli"
+    project.mkdir(parents=True)
+    for name, entries in files.items():
+        write_config(home / name, f"~/code/cli/:\n  {entries}\n")
+    monkeypatch.chdir(project)
+
+    cli(["list", "--group", "docs"])
+
+    assert re.findall(r"^• (\S+)", capsys.readouterr().out, re.MULTILINE) == [listed]
+    assert "left out" not in caplog.text
+
+
 class Lost(t.NamedTuple):
     """Groups of ``flask`` in two more user files, and what ``config ls`` reports."""
 
@@ -524,26 +592,43 @@ class Lost(t.NamedTuple):
     first: str
     second: str
     summary: str | None
+    files: list[str]
 
 
 @pytest.mark.parametrize(
     list(Lost._fields),
     [
         Lost(
-            "replaced", "[web, docs]", "[docs, api]", "'flask' is not in api, docs, web"
+            "replaced",
+            "[web, docs]",
+            "[docs, api]",
+            "'flask' is not in api, docs, web",
+            ["~/.config/vcspull/a.yaml", "~/.config/vcspull/b.yaml", "~/.vcspull.yaml"],
         ),
         Lost(
-            "restored", "[maintained]", "[docs, maintained]", "'flask' is not in docs"
+            "stated-first",
+            "[docs, maintained]",
+            "[maintained]",
+            "'flask' is not in docs",
+            ["~/.config/vcspull/a.yaml", "~/.vcspull.yaml"],
         ),
-        Lost("same", "[maintained]", "[maintained]", None),
+        Lost(
+            "stated-second",
+            "[maintained]",
+            "[docs, maintained]",
+            "'flask' is not in docs",
+            ["~/.config/vcspull/b.yaml", "~/.vcspull.yaml"],
+        ),
+        Lost("same", "[maintained]", "[maintained]", None, []),
     ],
-    ids=["replaced", "restored", "same"],
+    ids=["replaced", "stated-first", "stated-second", "same"],
 )
 def test_config_ls_lists_lost_groups(
     test_id: str,
     first: str,
     second: str,
     summary: str | None,
+    files: list[str],
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -561,8 +646,7 @@ def test_config_ls_lists_lost_groups(
         assert not audit
         return
     assert audit.splitlines()[1] == f"  {summary}"
-    assert "/b.yaml (user scope)" in audit
-    assert "~/.vcspull.yaml (user scope)" in audit
+    assert re.findall(r"(\S+) \(user scope\)", audit) == files
 
 
 def test_lost_group_under_an_unknown_home_still_loads(
@@ -698,6 +782,11 @@ BAD_GROUPS = [
         "phrase",
         "web apps",
         "expected a list of group names, for example groups: [web]",
+    ),
+    BadGroups(
+        "mapping-in-the-list",
+        "[{web: true}]",
+        "item 1 is not a name; expected a list of group names",
     ),
     BadGroups(
         "nested",
@@ -1125,3 +1214,20 @@ def test_fmt_keeps_groups_of_a_section_it_cannot_read(
     cli(["fmt", "--write"])
 
     assert sorted(_groups_in(path)["flask"]) == ["docs", "web"]
+
+
+def test_fmt_keeps_a_group_that_is_not_a_name(home: pathlib.Path) -> None:
+    """Merging sections neither fails on the value nor hides it from the loader."""
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{repo: {FLASK}, groups: [[web]]}}
+~/code/:
+  flask: {{repo: {FLASK}, groups: [docs]}}
+""",
+    )
+    cli(["fmt", "--write"])
+
+    (entries,) = yaml.safe_load(path.read_text(encoding="utf-8")).values()
+    assert entries["flask"]["groups"] == [["web"], "docs"]

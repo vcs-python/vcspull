@@ -2053,7 +2053,6 @@ def load_scoped_configs(
             scope_labels={config_path: "explicit"},
             report=report,
             terms=terms,
-            groups=groups,
             notices_out=notices_out,
         )
 
