@@ -168,13 +168,16 @@ def test_group_stays_on_its_entry_when_a_name_repeats(
     assert capsys.readouterr().out == "• docs → ~/code/python/docs\n"
 
 
-@pytest.mark.parametrize("name", ["we*", "Web", "web,maintained", "all"])
+@pytest.mark.parametrize("name", ["we*", "Web", "web,maintained", "all", ""])
 def test_group_name_is_exact(
     name: str,
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A name is no glob, no list, and nothing built in, and it keeps its case."""
+    """A name is no glob, no list, and nothing built in, and it keeps its case.
+
+    An unset shell variable gives an empty name, which must not select everything.
+    """
     with pytest.raises(SystemExit):
         cli(["list", "--group", name])
 
@@ -674,12 +677,14 @@ def test_config_ls_lists_lost_groups(
         )
 
     cli(["config", "ls"])
-    counted, _, audit = capsys.readouterr().out.partition("\ngroups lost ")
+    counted, _, audit = capsys.readouterr().out.partition(
+        "\ngroups lost because a nearer file states other groups:\n"
+    )
     assert "4 repositories in effect." in counted
     if summary is None:
         assert not audit
         return
-    assert audit.splitlines()[1] == f"  {summary}"
+    assert audit.splitlines()[0] == f"  {summary}"
     assert re.findall(r"(\S+) \(user scope\)", audit) == files
     for name, root in roots.items():
         if f"/{name}.yaml" in audit:

@@ -1057,7 +1057,14 @@ def _shape_problem(config: Mapping[str, object]) -> str:
     >>> _shape_problem({"~/code/": {"flask": {"groups": ["web"]}}})
     "'~/code/' -> 'flask': expected a 'repo' key next to 'groups'"
     >>> flask = "git+https://github.com/pallets/flask.git"
+    >>> _shape_problem({"~/a/": {"flask": flask}, "~/b/": {"groups": ["web"]}})
+    "'~/b/' -> 'groups': groups go on each entry, next to 'repo'"
+
+    Without a misplaced ``groups``, the message does not mention them:
+
     >>> _shape_problem({"groups": {"flask": flask}, "~/code/": ["flask"]})
+    'expected workspace mappings with repository URLs or entries'
+    >>> _shape_problem({"~/code/": {"flask": {"rev": "main"}}})
     'expected workspace mappings with repository URLs or entries'
     """
     advice = "groups go on each entry, next to 'repo'"
@@ -4110,6 +4117,8 @@ def _only_groups_differ(first: object, second: object) -> bool:
     True
     >>> _only_groups_differ({"repo": url, "alias": "fl"}, {"repo": url, "groups": []})
     False
+    >>> _only_groups_differ(url, {"repo": url, "groups": []})
+    True
     >>> _only_groups_differ(url, {"repo": url})
     False
     """
