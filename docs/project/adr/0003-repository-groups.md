@@ -129,16 +129,15 @@ $ vcspull list --group maintained
     `groups: []` takes the entry out of every group. The weaker file still says
     that the entry is in a group it lost, so `--group` with that name prints one
     line that names the entry, and `vcspull config ls` lists the files. The line
-    appears on every run, also when the change was meant. Only `groups: []` is
-    not reported, because it cannot mean anything else.
+    appears on every run, also when the change was meant, but not with `--json`
+    or `--ndjson`. Neither command reports `groups: []`, because it cannot mean
+    anything else.
 11. A project file can add an entry to a group and never take one out, whatever
     it states. Aliases have the same protection.
 12. When one YAML file has two sections for the same workspace root, the groups
-    of an entry defined in both add up. Its URL and alias still come from one of
-    the two: the first if both labels are spelled the same, unless the later one
-    is pinned, and the second if one says `~/code/` and the other `$HOME/code/`.
-    Nobody chooses a winner that
-    way, so a group is not dropped because of it.
+    of an entry defined in both add up. The rest of the entry still comes from
+    one of the two. Nobody chooses a winner that way, so a group is not dropped
+    because of it.
 
 ### Writing
 

@@ -23,8 +23,9 @@ named by more than one scope comes from the strongest.
 | user dotfile | `~/.vcspull.yaml` or `~/.vcspull.json` | unrestricted |
 | project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | inside project directory |
 
-Files in one directory are read in the order of their names, so `work.yaml` is
-stronger than `personal.yaml` beside it.
+The files of a system or user directory are read in the order of their names, so
+`work.yaml` is stronger than `personal.yaml` beside it. The files of one project
+are read in the order `.yaml`, `.yml`, `.json`.
 
 Passing `-f/--file` replaces that entire stack with the one file you name, so
 existing scripts and CI jobs behave exactly as they always have. Symlinked user

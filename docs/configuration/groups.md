@@ -143,8 +143,9 @@ define the same entry, the stronger file replaces it whole (see
 - If it states `groups:`, that list replaces the weaker one. `groups: []` takes
   the entry out of every group.
 
-Every definition needs its own `repo:`, even one that is only there to change
-the groups.
+An entry that is only there to change the groups still replaces the weaker one.
+It needs its own `repo:`, and has to repeat `git:`, `worktrees:`, and any other
+key you want to keep.
 
 With this in `~/.config/vcspull/work.yaml`, which is weaker than
 `~/.vcspull.yaml` (files inside that directory go by name, the last one
@@ -170,9 +171,11 @@ $ vcspull list --group docs
 • requests → ~/code/python/requests
 ```
 
-To keep `flask` in `docs`, add the name to the list in `~/.vcspull.yaml`.
-{ref}`vcspull config ls <cli-config>` lists every entry that lost a group, with
-the files involved.
+To keep `flask` in `docs`, add the name to the list in `~/.vcspull.yaml`. The
+line is left out of `--json` and `--ndjson` output.
+{ref}`vcspull config ls <cli-config>` lists every entry that lost a group this
+way, with the files involved. Neither reports an entry with `groups: []`, which
+is out of every group on purpose.
 
 A project's `.vcspull.yaml` can only add. It can put an entry into one of your
 groups while you work inside that project, and it cannot take one out. To sync a
