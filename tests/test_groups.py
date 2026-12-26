@@ -978,6 +978,28 @@ def test_unmerged_sections_keep_their_groups(command: str, home: pathlib.Path) -
     assert _groups_in(path) == {"flask": ["web", "docs"], "django": ["web"]}
 
 
+@pytest.mark.parametrize("second_root", ["~/code/", "$HOME/code/"])
+def test_groups_keep_the_order_of_the_file(
+    second_root: str,
+    home: pathlib.Path,
+) -> None:
+    """Which section wins the entry does not change the order of its groups."""
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{repo: {FLASK}, groups: [web]}}
+{second_root}:
+  flask: {{repo: {FLASK}, groups: [docs], options: {{pin: true}}}}
+""",
+    )
+    assert _groups_in(path) == {"flask": ["web", "docs"]}
+
+    cli(["fmt", "--write"])
+
+    assert _groups_in(path) == {"flask": ["web", "docs"]}
+
+
 def test_pinned_section_keeps_the_groups_it_displaces(home: pathlib.Path) -> None:
     """A later pinned entry wins, and its silence about groups removes none."""
     path = write_config(

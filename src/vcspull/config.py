@@ -8,6 +8,7 @@ import copy
 import dataclasses
 import enum
 import fnmatch
+import itertools
 import json
 import logging
 import os
@@ -1361,10 +1362,30 @@ def _merge_files(
     return _Merged(merged, origins, alias_origins, notices)
 
 
+_Name = t.TypeVar("_Name")
+
+
+def _add_up(*stated: Iterable[_Name]) -> list[_Name]:
+    """Return every name in the *stated* lists once, in the order they come.
+
+    Two sections for one workspace root have no stronger side, so the groups that
+    a file gives an entry are the sum of its sections, in the order of the file.
+
+    Examples
+    --------
+    >>> _add_up(["web", "web"], ["docs", "web"])
+    ['web', 'docs']
+    """
+    names: list[_Name] = []
+    for name in itertools.chain(*stated):
+        # Not a set: writers pass values they have not checked, such as a list.
+        if name not in names:
+            names.append(name)
+    return names
+
+
 def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
     """Return the *repos* of one file, each with every group the file gives it.
-
-    Two sections for one workspace root have no stronger side.
 
     Examples
     --------
@@ -1373,15 +1394,15 @@ def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
     >>> [repo["groups"] for repo in _add_up_groups(repos)]
     [['web', 'docs'], ['web', 'docs'], ['web', 'docs']]
     """
-    stated: dict[pathlib.Path, list[str]] = {}
+    stated: dict[pathlib.Path, list[list[str]]] = {}
     for repo in repos:
         if "groups" in repo:
-            stated.setdefault(_identity(repo), []).extend(repo["groups"])
+            stated.setdefault(_identity(repo), []).append(repo["groups"])
     summed: list[ConfigDict] = []
     for repo in repos:
-        if (groups := stated.get(_identity(repo))) is not None:
+        if (sections := stated.get(_identity(repo))) is not None:
             repo = copy.copy(repo)
-            repo["groups"] = list(dict.fromkeys(groups))
+            repo["groups"] = _add_up(*sections)
         summed.append(repo)
     return summed
 
@@ -1411,9 +1432,7 @@ def _settle_groups(
     if "groups" not in displaced or ("groups" in repo and not adds):
         return repo
     settled = copy.copy(repo)
-    settled["groups"] = list(
-        dict.fromkeys([*displaced["groups"], *repo.get("groups", [])])
-    )
+    settled["groups"] = _add_up(displaced["groups"], repo.get("groups", []))
     return settled
 
 
@@ -4023,28 +4042,39 @@ def _alias_fate(kept: object, dropped: object, *, key: str = "") -> str:
     return f"; {held}, alias '{dropped_alias}' dropped"
 
 
-def _keep_groups(kept: object, dropped: object) -> object:
+def _keep_groups(
+    kept: object,
+    dropped: object,
+    *,
+    dropped_first: bool = False,
+) -> object:
     """Return the raw *kept* entry with the groups of the *dropped* one added.
+
+    The names stay in the order of the file, where the dropped entry may come
+    first.
 
     Examples
     --------
     >>> url = "git+https://github.com/pallets/flask.git"
     >>> _keep_groups(url, {"repo": url, "groups": ["web"]})["groups"]
     ['web']
-    >>> _keep_groups({"repo": url, "groups": ["web"]}, {"groups": ["docs"]})["groups"]
+    >>> web, docs = {"repo": url, "groups": ["web"]}, {"repo": url, "groups": ["docs"]}
+    >>> _keep_groups(web, docs)["groups"]
     ['web', 'docs']
+    >>> _keep_groups(web, docs, dropped_first=True)["groups"]
+    ['docs', 'web']
     >>> _keep_groups(url, url) == url
     True
     """
     if not isinstance(dropped, Mapping) or "groups" not in dropped:
         return kept
     entry = dict(kept) if isinstance(kept, Mapping) else {"repo": kept}
-    groups: list[object] = []
+    stated = [entry.get("groups", []), dropped["groups"]]
+    if dropped_first:
+        stated.reverse()
     # Writers merge without validating: carry a value that is not a list along.
-    for stated in (entry.get("groups", []), dropped["groups"]):
-        names = stated if isinstance(stated, list) else [stated]
-        groups.extend(name for name in names if name not in groups)
-    return {**entry, "groups": groups}
+    sections = [names if isinstance(names, list) else [names] for names in stated]
+    return {**entry, "groups": _add_up(*sections)}
 
 
 def duplicate_alias_drops(
@@ -4122,7 +4152,7 @@ def merge_duplicate_workspace_root_entries(
                 if action == MergeAction.KEEP_INCOMING:
                     displaced = merged[repo_name]
                     merged[repo_name] = _keep_groups(
-                        copy.deepcopy(repo_config), displaced
+                        copy.deepcopy(repo_config), displaced, dropped_first=True
                     )
                     reason = get_pin_reason(repo_config)
                     suffix = f" ({reason})" if reason else ""
