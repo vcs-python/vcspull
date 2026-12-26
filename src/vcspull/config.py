@@ -1334,6 +1334,8 @@ def _merge_files(
     alias_origins: dict[pathlib.Path, pathlib.Path] = {}
     fallbacks: dict[pathlib.Path, list[_Definition]] = {}
     skipped_worktrees: dict[pathlib.Path, list[pathlib.Path]] = {}
+    # Held back, because a stronger file can still replace the entry in use.
+    not_overriding: dict[pathlib.Path, list[tuple[object, ...]]] = {}
     notices: list[HandleNotice] = []
     # Protect aliases declared in system or user scopes from project redefinition.
     outside: dict[pathlib.Path, tuple[str, pathlib.Path, ConfigDict]] = {}
@@ -1403,15 +1405,16 @@ def _merge_files(
                         displaced.get(field) != repo.get(field)
                         for field in ("url", "vcs", "working_copy", "alias")
                     ):
-                        warn(
-                            "%s does not override %s for '%s' here: %s "
-                            "(url, vcs, target, or alias differs)",
-                            PrivatePath(file),
-                            PrivatePath(origins[key]),
-                            PrivatePath(key),
-                            repo["skip_reason"],
+                        not_overriding.setdefault(key, []).append(
+                            (
+                                PrivatePath(file),
+                                PrivatePath(origins[key]),
+                                PrivatePath(key),
+                                repo["skip_reason"],
+                            )
                         )
                     continue
+                not_overriding.pop(key, None)
                 if _entries_diverge(displaced, repo):
                     warn(
                         "%s overrides %s for '%s' (url or vcs differs)",
@@ -1454,6 +1457,13 @@ def _merge_files(
             merged[key] = repo
             origins[key] = file
 
+    for skipped in not_overriding.values():
+        for details in skipped:
+            warn(
+                "%s does not override %s for '%s' here: %s "
+                "(url, vcs, target, or alias differs)",
+                *details,
+            )
     if any(skipped_worktrees.values()):
         # By checkout, because entries of different names can share one.
         for key, repo in merged.items():

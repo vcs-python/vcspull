@@ -1112,6 +1112,38 @@ def test_falling_back_to_another_checkout_is_announced(
     assert caplog.messages == []
 
 
+@pytest.mark.parametrize("winner", ["", ", if: {username: ana}"], ids=["any", "here"])
+def test_only_a_stronger_skipped_definition_is_announced(
+    winner: str,
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A definition that would lose anyway changes nothing by being skipped."""
+    fork = "git+https://github.com/example/flask.git"
+    configs = home / ".config" / "vcspull"
+    write_config(configs / "base.yaml", f"~/code/: {{flask: {FLASK}}}\n")
+    write_config(
+        configs / "laptop.yaml",
+        "~/code/: {flask: {repo: /srv/flask, vcs: git, if: {username: root}}}\n",
+    )
+    skipped = "~/.config/vcspull/laptop.yaml does not override"
+
+    cli(["list"])
+    assert skipped in caplog.text
+
+    caplog.clear()
+    write_config(
+        configs / "workstation.yaml",
+        f"~/code/: {{flask: {{repo: '{fork}'{winner}}}}}\n",
+    )
+    cli(["list"])
+    overrides = (
+        "~/.config/vcspull/workstation.yaml overrides ~/.config/vcspull/base.yaml "
+        "for '~/code/flask' (url or vcs differs)"
+    )
+    assert caplog.messages == [overrides]
+
+
 def test_falling_back_to_another_vcs_is_announced(
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
