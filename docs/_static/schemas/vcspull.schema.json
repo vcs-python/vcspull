@@ -3088,7 +3088,10 @@
           ],
           "properties": {
             "if": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         },
@@ -3098,7 +3101,10 @@
           ],
           "properties": {
             "env": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         },
@@ -3108,7 +3114,10 @@
           ],
           "properties": {
             "hostname": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         },
@@ -3118,7 +3127,10 @@
           ],
           "properties": {
             "username": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         },
@@ -3128,7 +3140,10 @@
           ],
           "properties": {
             "unix_group": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         }
@@ -3150,7 +3165,10 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         }
@@ -3178,7 +3196,10 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         }
@@ -3192,7 +3213,10 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         }
@@ -3206,7 +3230,10 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
+              "$ref": "#/$defs/NotURL",
+              "not": {
+                "pattern": "://"
+              }
             }
           }
         }

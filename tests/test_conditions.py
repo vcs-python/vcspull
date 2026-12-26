@@ -434,11 +434,16 @@ def test_only_a_repository_can_be_named_like_a_condition(
         assert repo["url"] == FLASK
         assert SCHEMA.is_valid(yaml.safe_load(content)), content
 
+    # vcspull cannot sync this address, which is no reason to refuse the others.
+    content = f"~/code/: {{{name}: 'ssh://git@example.com/a.git', flask: {FLASK}}}\n"
+    write_config(path, content)
+    assert {repo["name"] for repo in load_configs([path])} == {name, "flask"}
+    assert SCHEMA.is_valid(yaml.safe_load(content))
+
     for content in (
         f"{name}: {{default: root}}\n",
         f"{name}: {{SHELL: '*/zsh', PAGER: /bin/less}}\n",
-        f"{name}: {{DOCKER_HOST: 'tcp://10.0.0.1:2375', PATH: '/bin:/sbin'}}\n",
-        f"~/code/: {{{name}: 'unix:///run/docker.sock', flask: {FLASK}}}\n",
+        "env: {DOCKER_HOST: 'tcp://10.0.0.1:2375', PATH: '/bin:/sbin'}\n",
         f"~/code/: {{{name}: root, flask: {FLASK}}}\n",
         f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n",
     ):

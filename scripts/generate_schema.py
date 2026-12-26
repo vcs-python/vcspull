@@ -272,15 +272,25 @@ def build_schema() -> dict[str, t.Any]:
         "type": "string",
         "not": {"anyOf": [ref(f"{name.title()}URL") for name in backend_names]},
     }
-    no_url = ref("NotURL")
+    # Only a variable can hold an address that is no repository.
+    no_address = {**ref("NotURL"), "not": {"pattern": "://"}}
     keys = ("if", *CONDITIONS)
-    workspace["not"] = {"anyOf": [holds(key, no_url) for key in keys]}
-    only_conditions = {
-        "type": "object",
-        "minProperties": 1,
-        "additionalProperties": no_url,
+    workspace["not"] = {"anyOf": [holds(key, no_address) for key in keys]}
+    schema["not"] = {
+        "anyOf": [
+            holds(
+                key,
+                {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": (
+                        ref("NotURL") if key == "env" else no_address
+                    ),
+                },
+            )
+            for key in keys
+        ]
     }
-    schema["not"] = {"anyOf": [holds(key, only_conditions) for key in keys]}
 
     definitions["JsonValue"] = {
         "anyOf": [

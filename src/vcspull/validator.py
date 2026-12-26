@@ -504,12 +504,16 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
     "'~/code/' -> 'if': conditions go under 'if' on each entry, next to 'repo'"
     >>> url = "git+https://github.com/deep-floyd/IF.git"
     >>> misplaced_conditions([("~/code/", {"if": url})])
+    >>> misplaced_conditions([("~/code/", {"env": "ssh://git@example.com/env.git"})])
     """
 
-    def is_repo(value: object) -> bool:
+    def is_repo(value: object, root: object) -> bool:
         if isinstance(value, dict):
             return not value.keys().isdisjoint(("repo", "url"))
-        return isinstance(value, str) and bool(match_vcs_url(value))
+        # Only a variable can hold an address that is no repository.
+        return isinstance(value, str) and (
+            bool(match_vcs_url(value)) or (root != "env" and "://" in value)
+        )
 
     keys = ("if", *CONDITIONS)
     advice = "conditions go under 'if' on each entry, next to 'repo'"
@@ -518,11 +522,11 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
             continue
         repos = entries if isinstance(entries, dict) else {}
         if (root in keys or (repos and repos.keys() <= {*CONDITIONS})) and not any(
-            map(is_repo, repos.values())
+            is_repo(value, root) for value in repos.values()
         ):
             return f"{root!r}: {advice}"
         for key in keys:
-            if key in repos and not is_repo(repos[key]):
+            if key in repos and not is_repo(repos[key], root):
                 return f"{root!r} -> {key!r}: {advice}"
     return None
 
