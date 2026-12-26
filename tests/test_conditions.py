@@ -228,6 +228,7 @@ BAD_CONDITIONS = [
         "for example env: {VCSPULL_ROLE: web}",
     ),
     BadConditions("env-name", "{env: {A=B: x}}", ".env: 'A=B' is not a variable name"),
+    BadConditions("env-no-name", "{env: {'': x}}", ".env: '' is not a variable name"),
 ]
 
 
@@ -391,7 +392,16 @@ def test_writers_find_a_misplaced_condition_in_json(
 
 
 @pytest.mark.parametrize(
-    "command", [["fmt", "--write"], ["migrate", "--write"], ["discover", ".", "--yes"]]
+    "command",
+    [
+        ["fmt", "--write"],
+        ["migrate", "--write"],
+        ["discover", ".", "--yes"],
+        ["add", RIPGREP, "--yes"],
+        ["add", RIPGREP, "--workspace", "~/code/", "--yes"],
+        ["import"],
+    ],
+    ids=["fmt", "migrate", "discover", "add", "add-to-root", "import"],
 )
 def test_writers_find_a_misplaced_condition_in_an_earlier_section(
     command: list[str],
@@ -405,12 +415,18 @@ def test_writers_find_a_misplaced_condition_in_an_earlier_section(
         f"~/code/: {{flask: {FLASK}}}\n"
     )
     path = write_config(home / ".vcspull.yaml", content)
-
-    with contextlib.suppress(SystemExit):
-        cli(command)
-
     problem = "'~/code/' -> 'hostname': conditions go under 'if'"
-    assert problem in caplog.text + capsys.readouterr().err
+
+    if command == ["import"]:
+        with pytest.raises(exc.VCSPullError, match=problem):
+            _import_flask(path)
+    else:
+        with contextlib.suppress(SystemExit):
+            cli(command)
+        output = capsys.readouterr()
+        assert problem in caplog.text + output.err
+        if "--workspace" not in command:
+            assert "workspace:" not in output.out + caplog.text
     assert path.read_text(encoding="utf-8") == content
     with contextlib.suppress(SystemExit):
         cli(["config", "ls"])
@@ -440,6 +456,11 @@ def test_only_a_repository_can_be_named_like_a_condition(
     write_config(path, content)
     assert {repo["name"] for repo in load_configs([path])} == {name, "flask"}
     assert SCHEMA.is_valid(yaml.safe_load(content))
+
+    # A workspace root without entries holds no condition either.
+    write_config(path, f"{name}: {{}}\n")
+    assert load_configs([path]) == []
+    assert SCHEMA.is_valid({name: {}})
 
     for content in (
         f"{name}: {{default: root}}\n",
@@ -688,7 +709,7 @@ def test_summary_counts_skipped_entries(
     """A run where nothing applies says so and succeeds, in text and in JSON."""
     write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, alias: fl, if: {{username: root}}}}\n",
     )
     cli(["sync", "--exit-on-error", *arguments])
     output = capsys.readouterr().out
@@ -698,7 +719,8 @@ def test_summary_counts_skipped_entries(
 
     cli(["sync", "--json", *arguments])
     first, *_, last = json.loads(capsys.readouterr().out)
-    assert last["skipped"] == 1
+    assert (last["total"], last["skipped"]) == (0, 1)
+    assert first["alias"] == "fl"
     reason = "username 'ana' does not match 'root'"
     if "--dry-run" in arguments:
         assert (first["action"], first["detail"]) == ("skipped", reason)
@@ -854,6 +876,12 @@ def test_worktree_prune_keeps_what_a_skipped_entry_of_another_name_names(
     content = content.replace("  flask:\n", "  flask-dev:\n    path: ~/code/flask\n")
     config_path.write_text(content)
 
+    cli(["worktree", "prune"])
+    assert len(list(worktrees.glob("flask-*"))) == 2
+
+    # A `dir:` starts at the workspace root, wherever `path:` puts the checkout.
+    deeper = content.replace("~/code/:", "~/work/python/:").replace("../f", "../../f")
+    config_path.write_text(deeper)
     cli(["worktree", "prune"])
     assert len(list(worktrees.glob("flask-*"))) == 2
 
@@ -1136,15 +1164,15 @@ def test_entries_skipped_for_one_reason_are_all_named(
     write_config(
         home / ".vcspull.yaml",
         f"~/code/:\n  django: {{repo: {DJANGO}, if: &on {{username: root}}}}\n"
-        f"  flask: {{repo: {FLASK}, if: *on}}\n",
+        f"  flask: {{repo: {FLASK}, alias: fl, if: *on}}\n",
     )
     reason = "username 'ana' does not match 'root'"
 
     cli(["sync", "--all"])
-    line = f"- skipped ~/code/django, ~/code/flask: {reason}\n"
+    line = f"- skipped ~/code/django, ~/code/flask (alias fl): {reason}\n"
     assert line in capsys.readouterr().out
     cli(["config", "ls"])
-    line = f"  ~/code/django, ~/code/flask in ~/.vcspull.yaml: {reason}\n"
+    line = f"  ~/code/django, ~/code/flask (alias fl) in ~/.vcspull.yaml: {reason}\n"
     assert line in capsys.readouterr().out
 
 
@@ -1220,13 +1248,17 @@ def test_project_file_cannot_ask_about_variables(
         f"""\
 ./vendor/:
   "{name}": {{repo: {FLASK}, rev: main, if: {{env: {{HOME: '*'}}}}}}
+  django: {{repo: {DJANGO}, if: {{hostname: nowhere}}}}
 """,
     )
     before = path.read_text(encoding="utf-8")
 
     assert load_scoped_configs() == []
     cli(["config", "ls"])
-    assert "(env condition, skipped)" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "(env condition, skipped)" in output
+    assert "Skipped project configs use if.env; pass '-f FILE'" in output
+    assert "django" not in output, "none of its entries is in use on any machine"
     cli(["fmt", "--all", "--write"])
     cli(["migrate", "--all", "--write"])
     messages = [record.getMessage() for record in caplog.records]
@@ -1247,7 +1279,7 @@ def test_project_file_cannot_ask_about_variables(
         assert reason in caplog.text + capsys.readouterr().err, command
     assert path.read_text(encoding="utf-8") == before
 
-    [repo] = load_scoped_configs(path)
+    repo, _django = load_scoped_configs(path)
     assert "skip_reason" not in repo
 
 
@@ -1507,6 +1539,12 @@ def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
     assert "applies only where its 'if:' matches" in caplog.text
     assert "alias: fl" in stronger.read_text(encoding="utf-8")
 
+    caplog.clear()
+    stronger.write_text(f"~/code/: {{flask: {{repo: {FLASK}}}}}\n", encoding="utf-8")
+    cli(add)
+    assert "file: ~/.vcspull.yaml" in caplog.text
+    assert "applies only where" not in caplog.text
+
 
 @pytest.mark.parametrize(
     ("root", "options"),
@@ -1558,7 +1596,7 @@ class _Forge:
         )
 
 
-def _import_flask(path: pathlib.Path) -> int:
+def _import_flask(path: pathlib.Path, *, include_project: bool = True) -> int:
     """Run ``vcspull import`` for one repository into ``~/code/``."""
     return _run_import(
         _Forge(),
@@ -1579,6 +1617,7 @@ def _import_flask(path: pathlib.Path) -> int:
         output_ndjson=False,
         color="never",
         sync=True,
+        include_project=include_project,
     )
 
 
@@ -1649,6 +1688,21 @@ def test_writers_do_not_lift_a_condition_in_another_file(
     assert path.read_text(encoding="utf-8") == before
 
 
+def test_add_finds_a_conditional_entry_by_its_checkout(home: pathlib.Path) -> None:
+    """It can have another name, and the file to write need not exist yet."""
+    write_config(
+        home / ".config" / "vcspull" / "work.yaml",
+        f"~/code/: {{flask-dev: {{repo: {FLASK}, path: ~/code/flask, "
+        "if: {hostname: nowhere}}}\n",
+    )
+    checkout = home / "code" / "flask"
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+
+    cli(["add", str(checkout), "--url", FLASK, "--name", "web", "--yes"])
+
+    assert not (home / ".vcspull.yaml").exists()
+
+
 @pytest.mark.parametrize("mistaken", ["flask", "django"], ids=["same", "other"])
 @pytest.mark.parametrize("command", ["add", "discover", "import"])
 def test_mistake_in_a_file_hides_no_condition(
@@ -1701,17 +1755,36 @@ def test_add_does_not_depend_on_other_files_that_do_not_load(
     assert warning.startswith("~/.config/vcspull/broken.yaml could not be read (")
 
 
-def test_add_writes_to_a_file_that_is_only_used_with_the_option(
+@pytest.mark.parametrize("option", ["--file", "--no-project"])
+@pytest.mark.parametrize("command", ["add", "discover", "import"])
+def test_writers_ignore_conditions_of_files_not_in_use(
+    command: str,
+    option: str,
     home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--file`` elsewhere is read on its own, so no condition is lifted."""
-    write_config(
-        home / ".vcspull.yaml",
-        f"~/code/: {{flask: {{repo: {FLASK}, if: {{hostname: 'nowhere-*'}}}}}}\n",
+    """A file read on its own is never combined with the entry that has ``if:``."""
+    checkout = home / "code" / "flask"
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(
+        ["git", "-C", str(checkout), "remote", "add", "origin", FLASK[4:]], check=True
     )
-    path = home / "server.yaml"
+    entry = f"{{flask: {{repo: {FLASK}, if: {{hostname: 'nowhere-*'}}}}}}\n"
+    if option == "--file":
+        write_config(home / ".vcspull.yaml", f"~/code/: {entry}")
+        path = write_config(home / "server.yaml", "{}\n")
+        arguments = [option, str(path)]
+    else:
+        write_config(home / "code" / ".vcspull.yaml", f"./: {entry}")
+        monkeypatch.chdir(home / "code")
+        path = write_config(home / ".vcspull.yaml", "{}\n")
+        arguments = [option]
 
-    cli(["add", FLASK, "--workspace", "~/code/", "--file", str(path), "--yes"])
+    if command == "import":
+        assert _import_flask(path, include_project=option != "--no-project") == 0
+    else:
+        target = str(checkout if command == "add" else checkout.parent)
+        cli([command, target, *arguments, "--yes"])
 
     assert [repo["name"] for repo in load_configs([path])] == ["flask"]
 
