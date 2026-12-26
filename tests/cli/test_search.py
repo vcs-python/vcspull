@@ -1000,6 +1000,39 @@ def test_search_finds_a_workspace_root_as_the_config_spells_it(
     assert [row["name"] for row in rows] == found
 
 
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("/$", ["flask"]),
+        ("--invert-match /$", ["click"]),
+        ("--field name,workspace /$", []),
+        ("--field workspace /$", ["click", "flask"]),
+    ],
+)
+def test_search_adds_a_trailing_slash_only_for_a_workspace_term(
+    query: str,
+    found: list[str],
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A term for several fields searches a workspace root as it is shown."""
+    config_file = user_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {
+            "~/code/": {
+                "flask": "git+https://e.com/flask/",
+                "click": "git+https://e.com/click.git",
+            }
+        },
+    )
+
+    cli(["search", "--ndjson", *query.split(), "--file", str(config_file)])
+
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["name"] for row in rows] == found
+
+
 def test_search_ignores_a_home_the_config_spells_out(
     user_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],

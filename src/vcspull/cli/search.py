@@ -261,8 +261,9 @@ def evaluate_match(
     Parameters
     ----------
     fields : Mapping[str, str | tuple[str, ...]]
-        Field values to search. A tuple holds spellings of one value; the first
-        that matches counts.
+        Field values to search. A tuple holds spellings of one value, the one
+        shown first. A pattern for that field alone may match any of them; a
+        pattern for several fields searches the one shown.
     patterns : list[SearchPattern]
         Compiled search patterns
     match_any : bool
@@ -305,7 +306,10 @@ def evaluate_match(
         token_matched = False
         for field in pattern.fields:
             value = fields.get(field, "")
-            for spelling in (value,) if isinstance(value, str) else value:
+            spellings = (value,) if isinstance(value, str) else value
+            if len(pattern.fields) > 1:
+                spellings = spellings[:1]
+            for spelling in spellings:
                 if not spelling or not pattern.regex.search(spelling):
                     continue
                 token_matched = True
