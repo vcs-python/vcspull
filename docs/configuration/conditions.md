@@ -214,8 +214,8 @@ definitions skipped here (one that applies is used, if there is one):
 
 `sync`, `list`, `search`, `status`, and `worktree` show only the definition in
 use. They also warn that the stronger one is skipped, and why, if it has another
-URL, branch, tag, or commit, or another alias. With `--json` or `--ndjson` there
-is no such warning, so check with `vcspull config ls`.
+URL, `vcs`, branch, tag, commit, or alias. With `--json` or `--ndjson` there is
+no such warning, so check with `vcspull config ls`.
 
 Take care with a different URL, such as a fork on one machine. If a scheduled
 sync forgets the variable, it uses the weaker definition: `origin` in the
