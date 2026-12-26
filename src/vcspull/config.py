@@ -1344,11 +1344,11 @@ def _merge_files(
                 if "skip_reason" in repo:
                     if any(
                         displaced.get(field) != repo.get(field)
-                        for field in ("url", "vcs", "working_copy", "alias")
+                        for field in ("url", "working_copy", "alias")
                     ):
                         warn(
                             "%s does not override %s for '%s' here: %s "
-                            "(url, vcs, target, or alias differs)",
+                            "(url, target, or alias differs)",
                             PrivatePath(file),
                             PrivatePath(origins[key]),
                             PrivatePath(key),

@@ -1070,7 +1070,7 @@ def test_falling_back_to_another_checkout_is_announced(
     warning = (
         "~/.vcspull.yaml does not override ~/.config/vcspull/base.yaml for "
         "'~/code/flask' here: username 'ana' does not match 'root' "
-        "(url, vcs, target, or alias differs)"
+        "(url, target, or alias differs)"
     )
 
     cli(["sync", "--dry-run", "--all"])
