@@ -78,6 +78,7 @@ class StatusResult(t.TypedDict):
     branch: str | None
     ahead: int | None
     behind: int | None
+    skip_reason: str | None
 
 
 @dataclasses.dataclass
@@ -317,6 +318,23 @@ def _run_git_command(
         return None
 
 
+def _exists(path: pathlib.Path) -> bool:
+    """Return whether *path* exists, as far as the current user may see.
+
+    Before Python 3.14, :meth:`pathlib.Path.exists` raises an error for a path in
+    a directory that the user may not enter, such as another user's home.
+
+    Examples
+    --------
+    >>> _exists(tmp_path), _exists(tmp_path / "flask")
+    (True, False)
+    """
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
     """Check the status of a single repository.
 
@@ -354,18 +372,19 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         "branch": None,
         "ahead": None,
         "behind": None,
+        "skip_reason": repo.get("skip_reason"),
     }
 
-    if not repo_path.exists():
+    if not _exists(repo_path):
         return status
     status["exists"] = True
     vcs: VCSLiteral | None = next(
-        (name for name in ("git", "hg", "svn") if (repo_path / ("." + name)).exists()),
+        (name for name in ("git", "hg", "svn") if _exists(repo_path / f".{name}")),
         None,
     )
     status["vcs"] = vcs
     status["is_git"] = vcs == "git"
-    if vcs is None:
+    if vcs is None or status["skip_reason"]:
         return status
 
     step = "configuration"
@@ -539,12 +558,21 @@ def status_repos(
         duration_ms = None
 
     # Process results
-    summary = {"total": 0, "exists": 0, "missing": 0, "clean": 0, "dirty": 0}
+    summary = {
+        "total": 0,
+        "exists": 0,
+        "missing": 0,
+        "clean": 0,
+        "dirty": 0,
+        "skipped": 0,
+    }
 
     for status in status_results:
         summary["total"] += 1
 
-        if status["exists"]:
+        if status["skip_reason"]:
+            summary["skipped"] += 1
+        elif status["exists"]:
             summary["exists"] += 1
             if status["clean"] is True:
                 summary["clean"] += 1
@@ -581,7 +609,8 @@ def status_repos(
     formatter.emit_text(
         f"\n{colors.info('Summary:')} {summary['total']} repositories, "
         f"{colors.success(str(summary['exists']))} exist, "
-        f"{colors.error(str(summary['missing']))} missing",
+        f"{colors.error(str(summary['missing']))} missing"
+        + (f", {summary['skipped']} skipped" if summary["skipped"] else ""),
     )
 
     formatter.finalize()
@@ -608,7 +637,11 @@ def _format_status_line(
     """
     name = repo_label(status["name"], status.get("alias"))
 
-    if not status["exists"]:
+    if status["skip_reason"]:
+        symbol = colors.muted("-")
+        left = " (its checkout is still here)" if status["exists"] else ""
+        status_color = colors.muted(f"skipped here: {status['skip_reason']}{left}")
+    elif not status["exists"]:
         symbol = colors.error("✗")
         message = "missing"
         status_color = colors.error(message)

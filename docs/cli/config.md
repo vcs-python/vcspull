@@ -58,6 +58,12 @@ Both `vcspull --no-project config ls` and `vcspull config ls --no-project`
 work, or export `VCSPULL_NO_PROJECT=1` to omit ancestor project configs across
 your shell session.
 
+## Entries for other machines
+
+When an entry has a {ref}`condition <config-conditions>` that does not match
+this machine, its file's row counts it as `skipped here`, and a list below the
+rows gives the reason. {ref}`config-conditions-scopes` has an example.
+
 ## Auditing aliases
 
 When any loaded {ref}`repository alias <config-aliases>` is shared across

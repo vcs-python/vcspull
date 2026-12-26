@@ -223,6 +223,9 @@ class VcspullHelpFormatter(argparse.RawDescriptionHelpFormatter):
                 expecting_value = (
                     token not in OPTIONS_FLAG_ONLY and token in OPTIONS_EXPECTING_VALUE
                 )
+            elif first_token and "=" in token:
+                parts.append(token)  # a variable set for the command after it
+                continue
             elif first_token:
                 color = theme.prog
             elif not colored_subcommand:

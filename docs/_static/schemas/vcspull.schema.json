@@ -1,5 +1,81 @@
 {
   "$defs": {
+    "ConditionsDict": {
+      "description": "Conditions the current machine must meet; every key given must match.\n\nA value is one pattern or a list of them, any of which may match. Patterns\nare the globs of Python's ``fnmatch`` module and cover the whole value.",
+      "properties": {
+        "env": {
+          "description": "Environment variables and their values. An unset variable never matches.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[^=]+$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "hostname": {
+          "description": "Name of the machine, compared without regard to case.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "username": {
+          "description": "Name of the user running vcspull.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "unix_group": {
+          "description": "Unix group the user belongs to. Never matches on Windows.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "title": "ConditionsDict",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1
+    },
     "GitFilterAutoDict": {
       "description": "``{kind: auto}``: use the filter the server suggests (Git 2.54+).",
       "properties": {
@@ -251,6 +327,10 @@
     "RepoEntryDict": {
       "description": "Serialized repository entry; either ``repo`` or ``url`` is required.\n\n``url`` takes precedence when both are present. Backend blocks match the\ninferred or declared VCS. Legacy keys remain available for migration.",
       "properties": {
+        "if": {
+          "$ref": "#/$defs/ConditionsDict",
+          "description": "Where the entry applies. Elsewhere vcspull reports it and leaves it alone."
+        },
         "repo": {
           "description": "Repository URL; ``url`` wins when both aliases are supplied.",
           "type": "string",
@@ -1535,6 +1615,25 @@
           ]
         }
       ]
+    },
+    "NotURL": {
+      "type": "string",
+      "not": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/GitURL"
+          },
+          {
+            "$ref": "#/$defs/HgURL"
+          },
+          {
+            "$ref": "#/$defs/SvnURL"
+          },
+          {
+            "pattern": "://"
+          }
+        ]
+      }
     },
     "JsonValue": {
       "anyOf": [
@@ -2983,10 +3082,138 @@
         }
       ]
     },
-    "type": "object"
+    "type": "object",
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "if"
+          ],
+          "properties": {
+            "if": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        },
+        {
+          "required": [
+            "env"
+          ],
+          "properties": {
+            "env": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        },
+        {
+          "required": [
+            "hostname"
+          ],
+          "properties": {
+            "hostname": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        },
+        {
+          "required": [
+            "username"
+          ],
+          "properties": {
+            "username": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        },
+        {
+          "required": [
+            "unix_group"
+          ],
+          "properties": {
+            "unix_group": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        }
+      ]
+    }
   },
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json",
-  "title": "vcspull workspace configuration"
+  "title": "vcspull workspace configuration",
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "if"
+        ],
+        "properties": {
+          "if": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "env"
+        ],
+        "properties": {
+          "env": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "hostname"
+        ],
+        "properties": {
+          "hostname": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "username"
+        ],
+        "properties": {
+          "username": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        }
+      },
+      {
+        "required": [
+          "unix_group"
+        ],
+        "properties": {
+          "unix_group": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "$ref": "#/$defs/NotURL"
+            }
+          }
+        }
+      }
+    ]
+  }
 }

@@ -87,8 +87,9 @@ $ vcspull fmt \
     --write
 ```
 
-Entries carrying `alias` keep `{repo, alias}` without warning because a bare URL
-string cannot hold an alias. Entries carrying other configuration
+Entries carrying `alias` or {ref}`if <config-conditions>` keep the mapping
+form without a warning, because a bare URL string cannot hold either. Entries
+carrying other configuration
 (`working_copy`, `git`/`hg`/`svn` blocks, `shell_command_after`, custom remotes,
 or a `vcs` declaration on an unprefixed URL) emit a warning and stay in mapping
 form so fields are never discarded.

@@ -133,7 +133,8 @@ Output format:
     "clean": null,
     "branch": null,
     "ahead": null,
-    "behind": null
+    "behind": null,
+    "skip_reason": null
   },
   {
     "reason": "status",
@@ -161,13 +162,17 @@ Output format:
       "switched": false
     },
     "configured_target": false,
-    "policy": {"drift": "follow", "dirty": "abort"},
+    "policy": {
+      "drift": "follow",
+      "dirty": "abort"
+    },
     "drifted": false,
     "errors": [],
     "clean": true,
     "branch": null,
     "ahead": null,
-    "behind": null
+    "behind": null,
+    "skip_reason": null
   },
   {
     "reason": "summary",
@@ -176,6 +181,7 @@ Output format:
     "missing": 1,
     "clean": 1,
     "dirty": 0,
+    "skipped": 0,
     "duration_ms": 4
   }
 ]
@@ -200,6 +206,10 @@ Each status entry includes:
 - `branch`: Current branch (populated only with `--detailed`, otherwise `null`)
 - `ahead`, `behind`: Divergence counts relative to the upstream branch
   (populated only with `--detailed`, otherwise `null`)
+- `skip_reason`: Why a {ref}`condition <config-conditions>` keeps the entry from
+  applying on this machine, or `null`. Such an entry counts as `skipped` in the
+  summary, not as `missing`, and vcspull looks no further into its checkout than
+  `exists`, `is_git`, and `vcs`
 
 Combine `--json` with `--detailed` to fill in `branch`, `ahead`, and `behind`.
 
@@ -207,7 +217,7 @@ Filter with [jq] to find missing repositories:
 
 ```console
 $ vcspull status --json \
-    | jq '.[] | select(.reason == "status" and .exists == false)'
+    | jq '.[] | select(.reason == "status" and .exists == false and .skip_reason == null)'
 ```
 
 Or extract just the summary:
@@ -225,16 +235,16 @@ $ vcspull status --ndjson flask tiktoken
 ```
 
 ```vcspull-output
-{"reason": "status", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null}
-{"reason": "status", "name": "flask", "alias": null, "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": null, "behind": null}
-{"reason": "summary", "total": 2, "exists": 1, "missing": 1, "clean": 1, "dirty": 0, "duration_ms": 4}
+{"reason": "status", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null, "skip_reason": null}
+{"reason": "status", "name": "flask", "alias": null, "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": null, "behind": null, "skip_reason": null}
+{"reason": "summary", "total": 2, "exists": 1, "missing": 1, "clean": 1, "dirty": 0, "skipped": 0, "duration_ms": 4}
 ```
 
 Process line-by-line:
 
 ```console
 $ vcspull status --ndjson \
-    | jq -r 'select(.reason == "status" and .exists == false) | .name'
+    | jq -r 'select(.reason == "status" and .exists == false and .skip_reason == null) | .name'
 ```
 
 ## Use cases
@@ -243,14 +253,14 @@ Monitor missing repositories:
 
 ```console
 $ vcspull status --json \
-    | jq -r '.[] | select(.reason == "status" and .exists == false) | .name'
+    | jq -r '.[] | select(.reason == "status" and .exists == false and .skip_reason == null) | .name'
 ```
 
 Check which repositories need {ref}`syncing <cli-sync>`:
 
 ```console
 $ vcspull status --json \
-    | jq -r '.[] | select(.reason == "status" and .exists == false) | .name' \
+    | jq -r '.[] | select(.reason == "status" and .exists == false and .skip_reason == null) | .name' \
     | xargs vcspull sync
 ```
 

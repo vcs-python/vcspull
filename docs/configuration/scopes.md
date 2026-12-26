@@ -102,6 +102,10 @@ guard for the project tier: a project `.vcspull.*` file never removes or
 replaces an alias declared in a user or system file, so your personal handle
 keeps working inside a project that redefines the entry.
 
+{ref}`Conditions <config-conditions-scopes>` are checked before entries are
+replaced, so a stronger entry that does not apply on this machine leaves the
+weaker one in effect, with the alias of the weaker one.
+
 ## Project containment
 
 A configuration is a set of destination paths, so an unchecked `.vcspull.yaml`
@@ -111,7 +115,8 @@ arrive inside an untrusted checkout, so vcspull confines it structurally to its
 own directory ({ref}`ADR 0002 <adr-structural-project-containment>`).
 
 A project config is *contained* when the file is not a symlink outside its
-directory, sets no Mercurial command options (`hg.ssh`, `hg.remote_cmd`), and
+directory, sets no Mercurial command options (`hg.ssh`, `hg.remote_cmd`), uses
+no {ref}`condition on a variable <config-conditions-project>` (`if.env`), and
 every repository checkout, merge identity, and linked worktree it declares
 resolves at or beneath the directory holding that config. The check runs over
 destinations, not over the workspace roots you wrote — a repository entry can
@@ -154,12 +159,14 @@ name it explicitly with `-f/--file`.
 
 Everything above is one function. {func}`vcspull.config.load_scoped_configs`
 resolves the stack, enforces project containment, and merges the active scopes,
-returning the same list of entries the CLI syncs:
+returning the same list of entries the CLI works on. One with a `skip_reason`
+{ref}`does not apply on this machine <config-conditions>`, and the CLI does not
+sync it:
 
 ```python
 from vcspull.config import load_scoped_configs
 
-repos = load_scoped_configs()
+repos = [repo for repo in load_scoped_configs() if "skip_reason" not in repo]
 ```
 
 Pass `config_path` to replace the stack the way `--file` does,

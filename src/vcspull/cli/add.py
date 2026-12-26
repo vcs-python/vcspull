@@ -33,12 +33,14 @@ from vcspull.config import (
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
+    conditional_checkouts,
     effective_entries,
     entry_directory,
     expand_dir,
     expand_single_entry,
     find_home_config_files,
     get_pin_reason,
+    in_active_stack,
     is_pinned_for_op,
     known_entries_for_writer,
     loader_order,
@@ -653,6 +655,7 @@ def _declared_workspace_labels(config_file_path: pathlib.Path) -> list[str]:
         return []
 
     source = top_level_items or list(raw_config.items())
+    check_workspace_roots(config_file_path, source, cwd=pathlib.Path.cwd())
     labels: list[str] = []
     seen: set[str] = set()
     for label, section in source:
@@ -1151,8 +1154,8 @@ def _plan_alias_target(
         return _AliasPlan(
             subject=f"'{used.name}'",
             refusal=(
-                f"vcspull uses the definition {holder(used)}, and "
-                f"{PrivatePath(config_file_path)} is not a file it reads for "
+                f"the strongest definition is {holder(used)}, and "
+                f"{PrivatePath(config_file_path)} is not a file vcspull reads for "
                 f"this directory; pass -f {PrivatePath(used.file)} to attach "
                 "the alias there"
             ),
@@ -1191,7 +1194,7 @@ def _plan_alias_target(
             return _AliasPlan(
                 subject=f"'{effective_winner.name}'",
                 refusal=(
-                    f"vcspull uses the definition {holder(effective_winner)}, "
+                    f"the strongest definition is {holder(effective_winner)}, "
                     f"not the one in {PrivatePath(config_file_path)}; pass -f "
                     f"{PrivatePath(effective_winner.file)} to attach the alias "
                     "there"
@@ -1201,7 +1204,7 @@ def _plan_alias_target(
         return _AliasPlan(
             subject=f"'{winner.name}'",
             refusal=(
-                f"{holder(winner)} is the definition vcspull uses, and it is "
+                f"{holder(winner)} is the strongest definition, and it is "
                 "not in one of your own config files; pass -f "
                 f"{PrivatePath(winner.file)} to attach the alias there"
             ),
@@ -2342,6 +2345,12 @@ def handle_add_command(args: argparse.Namespace) -> int:
             colors.muted("•"),
             colors.muted(str(PrivatePath(config_file_path))),
         )
+        value = attach_target.value
+        if isinstance(value, collections.abc.Mapping) and "if" in value:
+            log.info(
+                "  %s applies only where its 'if:' matches",
+                colors.muted("•"),
+            )
     elif workspace_settled:
         announce_placement()
     effective_rev = None if attaching else pin_rev or url_rev
@@ -2499,6 +2508,24 @@ def handle_add_command(args: argparse.Namespace) -> int:
         color=color_arg,
     )
     return 0
+
+
+def _warn_conditional(name: str, file: pathlib.Path) -> None:
+    """Say why *name*, which has an ``if:`` in *file*, is not added again.
+
+    Examples
+    --------
+    >>> caplog = getfixture("caplog")
+    >>> _warn_conditional("jq", pathlib.Path("/c/work.yaml"))
+    >>> caplog.messages[0].partition(",")[0]
+    "Repository 'jq' already exists in /c/work.yaml with an 'if:'"
+    """
+    log.warning(
+        "Repository '%s' already exists in %s with an 'if:', and a second entry "
+        "without one would apply on every machine. To change it, edit that file.",
+        name,
+        PrivatePath(file),
+    )
 
 
 def add_repo(
@@ -2668,6 +2695,14 @@ def add_repo(
         return
 
     known = preflight.known if preflight is not None else []
+    conditional_file: pathlib.Path | None = None
+    if alias is None and (
+        not named
+        or in_active_stack(config_file_path, cwd=cwd, include_project=include_project)
+    ):
+        conditional_file = conditional_checkouts(
+            cwd=cwd, include_project=include_project
+        ).get(checkout)
     reuse_loaded = preflight.loaded if preflight is not None else None
 
     # Load existing config
@@ -2709,7 +2744,9 @@ def add_repo(
             display_config_path,
         )
 
-    check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+    check_workspace_roots(
+        config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+    )
 
     explicit_dot = workspace_root_path in {".", "./"}
 
@@ -2901,6 +2938,10 @@ def add_repo(
                 )
             return
 
+        if conditional_file is not None:
+            _warn_conditional(name, conditional_file)
+            return
+
         if (
             alias is not None
             and duplicate_merge_changes
@@ -3035,6 +3076,10 @@ def add_repo(
                         colors.success("✓"),
                         colors.muted(display_config_path),
                     )
+        return
+
+    if conditional_file is not None:
+        _warn_conditional(name, conditional_file)
         return
 
     target_section = ordered_items[target_index]["section"]

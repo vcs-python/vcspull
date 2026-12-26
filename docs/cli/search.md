@@ -118,7 +118,12 @@ Output format:
     "url": "git+https://github.com/django/django.git",
     "path": "~/code/django",
     "workspace_root": "~/code/",
-    "matched_fields": ["name", "url"]
+    "skip_reason": null,
+    "matched_fields": [
+      "name",
+      "path",
+      "url"
+    ]
   }
 ]
 ```

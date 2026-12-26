@@ -171,8 +171,9 @@ $ vcspull list docs
 ## Shared handles and warnings
 
 Commands that read configuration never fail when an alias equals another
-entry's `alias` or `name`, whether inside one file or across scopes. Using the
-same `~/fmt-demo.yaml` file where `assets` and `manual` both declare `alias:
+entry's `alias` or `name`, whether inside one file or across scopes. Entries
+that {ref}`do not apply on this machine <config-conditions>` do not count. Using
+the same `~/fmt-demo.yaml` file where `assets` and `manual` both declare `alias:
 shared-docs`, a term matching that shared handle selects both entries:
 
 ```vcspull-console
@@ -321,7 +322,7 @@ Found new repository to import:
 
 When `PATH` already resolves to a configured destination — regardless of its
 entry key or `path:` override — `vcspull add PATH --alias HANDLE` attaches the
-alias to the winning repository entry in place, preserving section layout, key
+alias to the strongest definition of it in place, preserving section layout, key
 order, and all other fields. Before prompting, vcspull renders the updated file
 and reloads it through the configuration loader to verify that the target entry
 gains `alias` and every other entry stays unchanged:
@@ -417,14 +418,16 @@ $ vcspull list --json docs
     "alias": "libtmux-docs",
     "url": "git+https://github.com/tmux-python/libtmux-docs.git",
     "path": "~/work/libtmux/docs",
-    "workspace_root": "~/work/libtmux/"
+    "workspace_root": "~/work/libtmux/",
+    "skip_reason": null
   },
   {
     "name": "docs",
     "alias": null,
     "url": "git+https://github.com/python/cpython-docs.git",
     "path": "~/study/python/docs",
-    "workspace_root": "~/study/python/"
+    "workspace_root": "~/study/python/",
+    "skip_reason": null
   }
 ]
 ```

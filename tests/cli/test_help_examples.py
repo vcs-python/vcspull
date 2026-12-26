@@ -42,7 +42,8 @@ def _help_commands() -> list[HelpCommandFixture]:
     seen: set[tuple[str, str]] = set()
     for name, text in sorted(_help_descriptions().items()):
         for line in text.splitlines():
-            command = line.strip()
+            # A leading `NAME=value` is the shell's to read, not vcspull's.
+            command = re.sub(r"^([A-Z_]+=\S+ )+", "", line.strip())
             if not command.startswith("vcspull "):
                 continue
             key = (name, command)

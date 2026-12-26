@@ -34,13 +34,14 @@ from vcspull._internal.remotes import (
     ServiceUnavailableError,
 )
 from vcspull.config import (
-    active_scope_files,
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
+    conditional_checkouts,
     find_home_config_files,
     find_raw_entry_at_checkout,
     get_pin_reason,
+    in_active_stack,
     is_pinned_for_op,
     known_entries_for_writer,
     merge_duplicate_workspace_roots,
@@ -52,6 +53,7 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import MultipleConfigError
+from vcspull.types import ConfigDict
 from vcspull.util import expand_user
 
 from .._colors import Colors, get_color_mode
@@ -1071,24 +1073,30 @@ def _run_import(
 
     explicit_target = bool(config_path_str)
     if repos:
+        expanded: dict[str, list[ConfigDict]] = {}
         known = known_entries_for_writer(
             cwd=cwd,
             include_project=include_project,
             report=is_human,
+            expanded=expanded,
         )
-        target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
-            os.path.realpath(file)
-            for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
-        }
+        target_in_stack = not explicit_target or in_active_stack(
+            config_file_path, cwd=cwd, include_project=include_project
+        )
+        conditional = conditional_checkouts(
+            cwd=cwd, include_project=include_project, expanded=expanded
+        )
     else:
         known = []
+        conditional = {}
         target_in_stack = False
 
     # Load existing config or create new
     raw_config: dict[str, t.Any]
+    top_level_items: list[tuple[str, object]] = []
     if config_file_path.exists():
         try:
-            raw_config, duplicate_roots, _top_level_items = (
+            raw_config, duplicate_roots, top_level_items = (
                 DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
             )
             raw_config = raw_config or {}
@@ -1142,7 +1150,9 @@ def _run_import(
 
         if is_human:
             warn_repeated_keys(config_file_path)
-        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+        check_workspace_roots(
+            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+        )
 
         # Merge duplicate workspace root sections so repos from all
         # occurrences are preserved (PyYAML only keeps the last key).
@@ -1274,17 +1284,20 @@ def _run_import(
                 raw_config.get(located_raw[0]), dict
             ):
                 entry_label, entry_key, existing_raw = located_raw
-        cross_scope_aliased = (
+        configured_elsewhere = (
             existing_raw is None
             and target_in_stack
-            and any(
-                entry.where == checkout_dir and entry.alias is not None
-                for entry in known
+            and (
+                checkout_dir in conditional
+                or any(
+                    entry.where == checkout_dir and entry.alias is not None
+                    for entry in known
+                )
             )
         )
         action = (
             ImportAction.SKIP_EXISTING
-            if cross_scope_aliased
+            if configured_elsewhere
             else _classify_import_action(
                 incoming_url=incoming_url,
                 existing_entry=existing_raw,

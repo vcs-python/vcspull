@@ -20,10 +20,13 @@ from vcspull import types as vcspull_types
 from vcspull.validator import (
     ALIAS_MAX_LENGTH,
     ALIAS_PATTERN,
+    CONDITIONS,
     EXTRA_EXPLICIT_URL_PATTERNS,
 )
 
 if t.TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from libvcs._internal.types import VCSLiteral
     from libvcs.url.base import RuleMap
 
@@ -254,8 +257,40 @@ def build_schema() -> dict[str, t.Any]:
         "minLength": 1,
         "pattern": r"^[^\u0000\r\n]+(?![\s\S])",
     }
-    schema["additionalProperties"]["additionalProperties"] = {
-        "anyOf": [url, ref("RepoEntryDict")]
+    workspace = schema["additionalProperties"]
+    workspace["additionalProperties"] = {"anyOf": [url, ref("RepoEntryDict")]}
+
+    def holds(key: str, value: Mapping[str, object]) -> dict[str, object]:
+        """Match a mapping with this value under *key*."""
+        return {"required": [key], "properties": {key: value}}
+
+    # A condition outside an entry, such as `hostname: laptop` where a URL goes.
+    # Refused with `not`, because editors offer the names under `properties`.
+    # Repositories are told apart by the URL rules that the loader uses.
+    backend_names = ("git", "hg", "svn")
+    definitions["NotURL"] = {
+        "type": "string",
+        "not": {
+            "anyOf": [
+                *(ref(f"{name.title()}URL") for name in backend_names),
+                {"pattern": "://"},
+            ]
+        },
+    }
+    keys = ("if", *CONDITIONS)
+    workspace["not"] = {"anyOf": [holds(key, ref("NotURL")) for key in keys]}
+    schema["not"] = {
+        "anyOf": [
+            holds(
+                key,
+                {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": ref("NotURL"),
+                },
+            )
+            for key in keys
+        ]
     }
 
     definitions["JsonValue"] = {
@@ -291,6 +326,30 @@ def build_schema() -> dict[str, t.Any]:
             "minLength": 1,
             "maxLength": ALIAS_MAX_LENGTH,
             "pattern": ALIAS_PATTERN,
+        },
+    )
+    patterns = {
+        "anyOf": [
+            {"type": "string"},
+            {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        ]
+    }
+    # `if` is a keyword, so its type has no field docstring to take this from.
+    props["if"]["description"] = (
+        "Where the entry applies. Elsewhere vcspull reports it and leaves it alone."
+    )
+    conditions = definitions["ConditionsDict"]
+    conditions["minProperties"] = 1
+    for key in ("hostname", "username", "unix_group"):
+        set_prop(conditions["properties"], key, patterns)
+    set_prop(
+        conditions["properties"],
+        "env",
+        {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {"pattern": "^[^=]+$"},
+            "additionalProperties": patterns,
         },
     )
     set_prop(
@@ -434,7 +493,6 @@ def build_schema() -> dict[str, t.Any]:
         },
     )
 
-    backend_names = ("git", "hg", "svn")
     for name, patterns in url_predicates().items():
         definitions[f"{name.title()}URL"] = {
             "type": "string",

@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+#
+# One file for every machine. What `vcspull sync --all` selects:
+#   on laptop                              -> ripgrep
+#   on workstation-2                       -> ripgrep, linux
+#   on laptop, with VCSPULL_ROLE=web       -> ripgrep, caddy
+#   on ci-7, as the user deploy            -> ripgrep, ansible
+#   on laptop, in the Unix group docker    -> ripgrep, compose
+
+~/code/tools/:
+  ripgrep: git+https://github.com/BurntSushi/ripgrep.git
+  ansible:
+    repo: git+https://github.com/ansible/ansible.git
+    if:
+      hostname: ci-*
+      username: [deploy, runner]
+  compose:
+    repo: git+https://github.com/docker/compose.git
+    if:
+      unix_group: docker
+
+~/code/web/:
+  caddy:
+    repo: git+https://github.com/caddyserver/caddy.git
+    if:
+      env:
+        VCSPULL_ROLE: web
+
+~/code/c/:
+  linux:
+    repo: git+https://github.com/torvalds/linux.git
+    if:
+      hostname: workstation-*

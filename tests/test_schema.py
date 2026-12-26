@@ -320,6 +320,8 @@ CASES: list[SchemaCase] = [
     SchemaCase("alias-invalid-null", False, {"alias": None}),
     SchemaCase("alias-invalid-list", False, {"alias": ["a", "b"]}),
     SchemaCase("alias-invalid-mapping", False, {"alias": {"a": "b"}}),
+    SchemaCase("if-valid", True, {"if": {"hostname": ["web-*", "db"]}}),
+    SchemaCase("if-valid-env", True, {"if": {"env": {"CI": "*", "X": ["a"]}}}),
 ]
 
 

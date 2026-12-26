@@ -26,11 +26,12 @@ from vcspull.config import (
     load_scoped_configs,
     unique_repos,
 )
+from vcspull.types import WorktreeConfigDict
 from vcspull.util import write_stderr
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, repo_label
-from ._workspaces import filter_by_workspace
+from ._workspaces import drop_skipped, filter_by_workspace
 
 if t.TYPE_CHECKING:
     from vcspull.types import ConfigDict
@@ -197,11 +198,8 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
     if args.workspace_root:
         found_repos = filter_by_workspace(found_repos, args.workspace_root)
 
-    # Filter to only repos with worktrees configured
-    repos_with_worktrees = [repo for repo in found_repos if repo.get("worktrees")]
-
     check_entry_homes(
-        repos_with_worktrees,
+        [repo for repo in found_repos if repo.get("worktrees")],
         config_path,
         worktrees=True,
         include_project=not getattr(args, "no_project", False),
@@ -210,16 +208,28 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
     output_mode = get_output_mode(args.output_json, args.output_ndjson)
     formatter = OutputFormatter(output_mode)
     colors = Colors(get_color_mode(args.color))
+    # Keep only repos with worktrees configured. `prune` also takes the others,
+    # because orphaned worktrees can outlive their configuration.
+    prune = args.worktree_action == "prune"
+    considered = [
+        repo
+        for repo in found_repos
+        if repo.get("worktrees") or (prune and "skip_reason" not in repo)
+    ]
+    found_repos = drop_skipped(considered, formatter, colors)
+    if considered and not found_repos:
+        formatter.finalize()
+        return
 
     succeeded = True
     if args.worktree_action == "list":
-        _handle_list(repos_with_worktrees, formatter, colors)
+        _handle_list(found_repos, formatter, colors)
     elif args.worktree_action == "sync":
         from .sync import _exit_on_sigint, _resolve_repo_timeout
 
         try:
             succeeded = _handle_sync(
-                repos_with_worktrees,
+                found_repos,
                 formatter,
                 colors,
                 dry_run=args.dry_run,
@@ -230,9 +240,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
             formatter.finalize()
             write_stderr("Interrupted by user.\n")
             _exit_on_sigint()
-    elif args.worktree_action == "prune":
-        # Use found_repos (not repos_with_worktrees) so repos whose worktree
-        # config was removed can still have orphaned worktrees pruned.
+    elif prune:
         _handle_prune(
             found_repos,
             formatter,
@@ -536,7 +544,13 @@ def _handle_prune(
         repo_name = repo.get("name", "unknown")
         repo_path = pathlib.Path(str(repo.get("path", ".")))
         workspace_root = str(repo.get("workspace_root", "."))
-        worktrees_config = repo.get("worktrees", [])
+        worktrees_config = [
+            *(repo.get("worktrees") or []),
+            *(
+                WorktreeConfigDict(dir=str(path))
+                for path in repo.get("skipped_worktrees", [])
+            ),
+        ]
 
         workspace_path = expand_dir(pathlib.Path(workspace_root))
 
@@ -547,7 +561,7 @@ def _handle_prune(
 
         pruned = prune_worktrees(
             repo_path,
-            worktrees_config or [],
+            worktrees_config,
             workspace_path,
             dry_run=dry_run,
         )
