@@ -2539,7 +2539,7 @@ def test_closed_pipe_stops_before_a_question_nobody_can_see(
     config_file = tmp_path / "repos.yaml"
     checkout = _checkout_with_remote(tmp_path / "code" / "flask")
     target = checkout if command == "add" else checkout.parent
-    # Fake a terminal: an answer that is piped in needs no question.
+    # Fake a terminal: vcspull asks nobody else.
     monkeypatch.setattr("sys.stdin", _Terminal("y\n"))
 
     status = _exit_status_with_closed_stdout(
@@ -2555,24 +2555,54 @@ def test_closed_pipe_stops_before_a_question_nobody_can_see(
 
 
 @pytest.mark.parametrize("command", ["discover", "add"])
-def test_closed_pipe_still_takes_an_answer_that_is_piped_in(
+@pytest.mark.parametrize("piped", ["y\n", "", None])
+def test_question_needs_a_terminal(
+    piped: str | None,
     command: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``yes | vcspull discover ~/code | head`` needs nobody to see the question."""
+    """``yes | vcspull discover ~/code`` adds nothing and leaves the input alone."""
     config_file = tmp_path / "repos.yaml"
     checkout = _checkout_with_remote(tmp_path / "code" / "flask")
     target = checkout if command == "add" else checkout.parent
-    # Replace stdin: pytest closes the real one.
-    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    # Replace stdin: pytest closes the real one. Python has none after ``<&-``.
+    stdin = None if piped is None else io.StringIO(piped)
+    monkeypatch.setattr("sys.stdin", stdin)
 
-    status = _exit_status_with_closed_stdout(
-        [command, str(target), "--file", str(config_file)]
+    with pytest.raises(SystemExit) as excinfo:
+        cli([command, str(target), "--file", str(config_file)])
+
+    assert excinfo.value.code == 1
+    assert capsys.readouterr().err == (
+        "vcspull: cannot ask for confirmation, because standard input is not a "
+        "terminal; use --yes to skip the question\n"
     )
+    if stdin is not None:
+        assert stdin.read() == piped
+    assert not config_file.exists()
 
-    assert status == 0
-    assert "flask" in config_file.read_text(encoding="utf-8")
+
+def test_refused_choice_of_a_workspace_root_names_the_option(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``echo 2 | vcspull add`` chose a root, which ``--yes`` alone does not."""
+    config = "~/code/:\n  a: git+https://a.example/a.git\n~/work/: {}\n"
+    config_file = write_config(tmp_path / "repos.yaml", config)
+    # Replace stdin: pytest closes the real one.
+    monkeypatch.setattr("sys.stdin", io.StringIO("2\n"))
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli(["add", "https://a.example/flask.git", "--file", str(config_file)])
+
+    assert excinfo.value.code == 1
+    assert capsys.readouterr().err.endswith(
+        "; use --yes to skip the question, and --workspace to choose a workspace root\n"
+    )
+    assert config_file.read_text(encoding="utf-8") == config
 
 
 def test_sync_checks_out_into_a_path_in_the_home_directory(

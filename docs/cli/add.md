@@ -236,6 +236,11 @@ $ vcspull add https://github.com/pallets/flask.git \
     --yes
 ```
 
+Without `--yes`, `vcspull add` asks only at a terminal. In a script, a pipe such
+as `yes | vcspull add`, or a CI job, it writes nothing, says so on standard
+error, and exits 1. It leaves standard input unread, so a shell loop keeps its
+list.
+
 ## Choosing configuration files
 
 vcspull resolves configuration from several scopes at once — system, user,

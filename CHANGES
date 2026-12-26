@@ -140,8 +140,7 @@ every repository. The exit status is the one the command would have had anyway,
 also with `2>&1 | head`.
 
 {ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` stop with exit status
-1 when a question at the terminal can no longer be seen, and name `--yes`. An
-answer that is piped in still counts.
+1 when a question at the terminal can no longer be seen, and name `--yes`.
 
 #### `path:` expands `~` (#646)
 
@@ -163,6 +162,25 @@ repositories no longer scrolls the command header off-screen. The bound covers
 and {ref}`cli-migrate` warnings, and {ref}`cli-sync` timeout rerun recipes.
 {ref}`cli-fmt` and {ref}`cli-migrate` `--all` report multiple home
 configuration files as an error instead of a traceback.
+
+#### Sequential progress panel cleanup, ANSI column alignment, and non-TTY prompt guards (#602, #603)
+
+Sequential TTY runs of {ref}`cli-sync` now delete rendered progress panel and
+spinner rows before printing mid-repository log lines and leave the cursor row
+intact when closing an idle indicator (#602).
+
+Colored {ref}`cli-worktree` plan listings and `vcspull sync` timeout rerun
+recipes now pad visible column widths before applying ANSI colors so columns
+stay aligned across `--color always` and `--color never` (#603). {ref}`cli-add`
+and {ref}`cli-discover` now honor `NO_COLOR` and `--color {auto,always,never}`
+(#603).
+
+Without `--yes`, {ref}`cli-add` and {ref}`cli-discover` now ask only at a
+terminal, as {ref}`cli-import` does. Anywhere else they add nothing, name
+`--yes` on standard error, and exit 1. Change `yes | vcspull discover ~/code` to
+`vcspull discover ~/code --yes`. Both commands used to take the next line of
+standard input as the answer. In a shell loop over a list of URLs, that was the
+next URL, so nothing was added and the loop still succeeded (#603).
 
 ## vcspull v1.74.0 (2026-12-06)
 

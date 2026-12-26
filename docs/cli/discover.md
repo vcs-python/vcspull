@@ -55,6 +55,8 @@ goes under the directory that holds it: `~/code/python/flask` is added as
 
 ## Unattended mode
 
+Without a terminal to ask at, as in a script or with
+`yes | vcspull discover ~/code`, `vcspull discover` writes nothing and exits 1.
 Skip the confirmation prompt and import every discovered repository with `--yes`
 (`-y`):
 

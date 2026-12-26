@@ -699,16 +699,23 @@ class SyncStatusIndicator:
         return self._enabled
 
     def write(self, text: str) -> None:
-        """Emit ``text`` without clobbering (or being clobbered by) the spinner.
+        r"""Emit ``text`` without clobbering (or being clobbered by) the spinner.
 
         When the spinner's TTY loop has drawn a frame, the cursor sits at the
         end of that line and a raw write from another thread would either
-        tack onto the spinner line or race the next redraw. We hold the same
-        lock the redraw loop does, clear any in-flight line, write, then let
-        the next tick redraw cleanly.
+        tack onto the spinner line or race the next redraw. Hold the redraw
+        lock, delete any rendered panel and spinner rows, write ``text``, then
+        let the next tick redraw cleanly below it.
 
-        Used by the sync loop to route libvcs log output and libvcs's
-        progress callback through a single coordinated channel.
+        Examples
+        --------
+        >>> import io
+        >>> stream = io.StringIO()
+        >>> indicator = SyncStatusIndicator(enabled=True, stream=stream, tty=True)
+        >>> indicator._panel_visible_lines = 2
+        >>> indicator.write("logged mid-sync\n")
+        >>> stream.getvalue() == "\x1b[2A\r\x1b[3Mlogged mid-sync\n"
+        True
         """
         if not text:
             return
@@ -748,20 +755,15 @@ class SyncStatusIndicator:
                     self._stream.flush()
                     return
 
-                if self._tty and (self._last_line_len or self._panel_visible_lines):
-                    # Walk back over the panel + spinner before printing
-                    # so the log record lands on a fresh row instead of
-                    # over-writing the trail. The next render redraws the
-                    # whole frame from scratch.
-                    self._stream.write(_CURSOR_TO_COL0 + _ERASE_LINE)
-                    for _ in range(self._panel_visible_lines):
-                        self._stream.write("\x1b[1A" + _ERASE_LINE)
+                if self._tty:
+                    self._clear_seq_block_locked()
                 self._stream.write(text)
                 self._stream.flush()
                 self._last_line_len = 0
                 self._panel_visible_lines = 0
             except (OSError, ValueError):
-                pass
+                self._last_line_len = 0
+                self._panel_visible_lines = 0
 
     def close(self) -> None:
         """Stop the background thread and release the TTY cursor.
@@ -1141,21 +1143,54 @@ class SyncStatusIndicator:
             pass
         self._last_line_len = 0
 
-    def _clear_block(self) -> None:
-        r"""Delete the spinner row AND any rendered panel rows above it.
+    def _clear_seq_block_locked(self) -> None:
+        r"""Delete any rendered sequential panel and spinner rows under ``_lock``.
 
-        Used by :meth:`stop_repo` (and :meth:`close`) to collapse the
-        live trail so the next ``formatter.emit_text("✓ Synced ...")``
-        call lands on a clean row. We use DL (``\x1b[Pn M``) to *remove*
-        the rows from the buffer; an earlier implementation walked up
-        and only erased their content with ``\x1b[2K``, which left the
-        rows in scrollback as blanks and produced visible gaps between
-        successive permanent lines.
+        Examples
+        --------
+        >>> import io
+        >>> stream = io.StringIO()
+        >>> indicator = SyncStatusIndicator(enabled=True, stream=stream, tty=True)
+        >>> indicator._panel_visible_lines = 2
+        >>> with indicator._lock:
+        ...     indicator._clear_seq_block_locked()
+        >>> stream.getvalue() == "\x1b[2A\r\x1b[3M"
+        True
+        """
+        if not self._last_line_len and not self._panel_visible_lines:
+            return
+        total = self._panel_visible_lines + 1
+        if self._panel_visible_lines:
+            self._stream.write(f"\x1b[{self._panel_visible_lines}A")
+        self._stream.write(f"{_CURSOR_TO_COL0}\x1b[{total}M")
+        self._last_line_len = 0
+        self._panel_visible_lines = 0
+
+    def _clear_block(self) -> None:
+        r"""Delete the spinner row and any rendered panel rows above it.
+
+        Used by :meth:`close` to collapse an active sequential panel+spinner
+        or parallel multi-row footer via DL (``\x1b[Pn M``) so no blank rows
+        remain in scrollback. No-op when nothing is currently rendered on
+        screen.
+
+        Examples
+        --------
+        >>> import io
+        >>> stream = io.StringIO()
+        >>> indicator = SyncStatusIndicator(enabled=True, stream=stream, tty=True)
+        >>> indicator._clear_block()
+        >>> stream.getvalue()
+        ''
+        >>> indicator._panel_visible_lines = 1
+        >>> indicator._clear_block()
+        >>> stream.getvalue() == "\x1b[1A\r\x1b[2M"
+        True
         """
         if not self._tty:
             return
-        if self._num_slots > 1:
-            with self._lock:
+        with self._lock:
+            if self._num_slots > 1:
                 if not self._prev_row_widths:
                     return
                 cols, term_lines = self._get_terminal_size()
@@ -1166,20 +1201,16 @@ class SyncStatusIndicator:
                 except (OSError, ValueError):
                     pass
                 self._prev_row_widths = []
-            return
+                return
 
-        total = self._panel_visible_lines + 1  # panel rows + spinner row
-        try:
-            if self._panel_visible_lines:
-                # Walk up to the first panel row before deleting so DL
-                # consumes the panel + spinner together.
-                self._stream.write(f"\x1b[{self._panel_visible_lines}A")
-            self._stream.write(f"{_CURSOR_TO_COL0}\x1b[{total}M")
-            self._stream.flush()
-        except (OSError, ValueError):
-            pass
-        self._last_line_len = 0
-        self._panel_visible_lines = 0
+            if not self._last_line_len and not self._panel_visible_lines:
+                return
+            try:
+                self._clear_seq_block_locked()
+                self._stream.flush()
+            except (OSError, ValueError):
+                self._last_line_len = 0
+                self._panel_visible_lines = 0
 
     def heartbeat(self) -> None:
         """Emit a non-TTY heartbeat if enough time has passed.
