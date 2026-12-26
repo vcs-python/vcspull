@@ -93,9 +93,10 @@ a group of its own.
 
 ## Group names
 
-A name follows the {ref}`rule for aliases <config-aliases-value>`: letters,
-digits, `_`, `.`, and `-`, starting with a letter, digit, or underscore. Names
-are case-sensitive, and patterns such as `'web*'` are not expanded.
+A name follows the {ref}`rule for aliases <config-aliases-value>`: ASCII
+letters, digits, `_`, `.`, and `-`, starting with a letter, digit, or
+underscore. Names are case-sensitive, and patterns such as `'web*'` are not
+expanded.
 
 A value that is not a list of names stops the file from loading. If
 `invalid.yaml` contains:
@@ -177,9 +178,9 @@ way, with the files involved. Neither reports an entry with `groups: []`, which
 is out of every group on purpose.
 
 A project's `.vcspull.yaml` can only add. While you work inside that project, it
-can put entries checked out under the project's directory into your groups, and
-it cannot take any out. To sync a group without the project's additions, pass
-`--no-project`.
+can put entries checked out under the project's directory into your groups, also
+one that `groups: []` in your own file keeps out, and it cannot take any out. To
+sync a group without the project's additions, pass `--no-project`.
 
 When one YAML file has two sections for the same workspace root, such as
 `~/code/` and `$HOME/code/`, the groups of an entry defined in both add up. Its

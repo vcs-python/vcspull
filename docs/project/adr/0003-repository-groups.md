@@ -55,18 +55,18 @@ $ vcspull list --group maintained
 ### The key
 
 1. `groups:` is a list of strings. Each name follows the character rule for
-   aliases: it starts with a letter, digit, or underscore, contains only
-   letters, digits, `_`, `.`, and `-`, and is at most 255 characters. An empty
-   list adds no groups, and a repeated name counts once. In
+   aliases: it starts with an ASCII letter, digit, or underscore, contains only
+   ASCII letters, digits, `_`, `.`, and `-`, and is at most 255 characters. An
+   empty list adds no groups, and a repeated name counts once. In
    [Ansible](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_tags.html),
    `tags: web, docs` is two tags. Here, as with
    [profiles](https://docs.docker.com/compose/how-tos/profiles/) in Docker
    Compose, only a list is accepted, and nothing has to guess what a comma
    means.
 2. Any other value stops the commands that select repositories. `add`,
-   `discover`, `fmt`, and `migrate` change a file without checking entry values,
-   as they do today. The message names the file, the entry, and the fix. With a
-   bare name in `invalid.yaml`:
+   `discover`, `import`, `fmt`, and `migrate` change a file without checking
+   entry values, as they do today. The message names the file, the entry, and
+   the fix. With a bare name in `invalid.yaml`:
 
    ```yaml
    ~/code/python/:
@@ -133,7 +133,11 @@ $ vcspull list --group maintained
     or `--ndjson`. Neither command reports `groups: []`, because it cannot mean
     anything else.
 11. A project file can add an entry to a group and never take one out, whatever
-    it states. Aliases have the same protection.
+    it states. An alias in your own files is protected the same way. Between two
+    project files, the inner one replaces an alias but not groups: an entry has
+    one alias, so one file has to win, and it can be in the groups of both.
+    `vcspull config ls` does not report that `groups: []` in a project file had
+    no effect.
 12. When one YAML file has two sections for the same workspace root, the groups
     of an entry defined in both add up. The rest of the entry still comes from
     one of the two. Nobody chooses a winner that way, so a group is not dropped
@@ -245,9 +249,10 @@ it matches nothing. A lost membership only makes the result shorter.
 
 The opposite rule: every file adds, and none removes. Docker Compose
 [merges](https://docs.docker.com/reference/compose-file/merge/) the `profiles`
-of a service that way, and so did a prototype. Rejected, because
-`groups: [archive]` in the stronger file then left the entry in `web`, and
-`groups: []` did nothing.
+of a service that way, and so did a prototype. Compose has the YAML tags
+`!reset` and `!override` for a file that has to remove something, and vcspull
+has none. Rejected, because `groups: [archive]` in the stronger file then left
+the entry in `web`, and `groups: []` did nothing.
 
 ## Consequences
 
@@ -304,5 +309,5 @@ of a service that way, and so did a prototype. Rejected, because
   [manifest format](https://gerrit.googlesource.com/git-repo/+/refs/tags/v2.75/docs/manifest-format.md):
   `groups` on each project
 - {ref}`adr-repository-aliases`: the character rule for names, and the
-  replacement rule that rules 10 and 12 depart from
+  replacement rule that rules 10 to 12 depart from
 - {ref}`config-scopes`: how files in different scopes merge

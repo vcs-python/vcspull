@@ -46,7 +46,6 @@ ref type: `tag`, `branch`, `commit`, or native `rev`.
 ~/code/:
   myproject:
     repo: "git+https://github.com/myorg/myproject.git"
-    groups: [web]
     worktrees:
       # Pin a stable release (detached HEAD)
       - dir: "../myproject-v2.0"
