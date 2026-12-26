@@ -587,6 +587,30 @@ def test_lost_group_under_an_unknown_home_still_loads(
     assert output.count("    '~nosuchuser/click' (name, entry 'click' under") == 2
 
 
+def test_lost_group_names_the_checkout(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The directory is printed as other notices print it, not as it is written."""
+    for name, groups in (("a", "[docs]"), ("b", "[web]")):
+        write_config(
+            home / ".config" / "vcspull" / f"{name}.yaml",
+            "~/code/python/:\n"
+            f"  flask: {{repo: {FLASK}, path: ~/code/../src/flask, groups: {groups}}}\n"
+            f"  click: {{repo: {CLICK}, path: src/../click, groups: {groups}}}\n",
+        )
+
+    cli(["config", "ls"])
+    output = capsys.readouterr().out
+    assert output.count("    '~/src/flask' (name, entry 'flask' under") == 2
+    assert output.count("    '~/click' (name, entry 'click' under") == 2
+
+    with pytest.raises(SystemExit):
+        cli(["list", "--group", "docs"])
+    assert "~/src/flask, ~/click: left out of the group 'docs'" in caplog.text
+
+
 def test_project_file_does_not_hide_a_lost_group(
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,

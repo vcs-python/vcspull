@@ -622,7 +622,7 @@ def load_configs(
     scope_labels: Mapping[pathlib.Path, str] | None = None,
     report: bool = True,
     terms: Sequence[str] = (),
-    groups: Sequence[str] = (),
+    groups: list[str] | tuple[str, ...] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return repos from a list of files, nearest file winning.
@@ -654,7 +654,7 @@ def load_configs(
         writing machine-readable JSON or NDJSON streams to ``stdout``.
     terms : Sequence[str]
         Command-line terms used to decide whether handle warnings are due.
-    groups : Sequence[str]
+    groups : list[str] | tuple[str, ...]
         Groups to warn about when a stronger file took an entry out of one.
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
@@ -1358,7 +1358,7 @@ def _merge_files(
 
     notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
     for key, definitions in grouped.items():
-        notices.extend(_lost_group_notices(merged[key], definitions, labels))
+        notices.extend(_lost_group_notices(merged[key], definitions, labels, cwd))
     return _Merged(merged, origins, alias_origins, notices)
 
 
@@ -1440,6 +1440,7 @@ def _lost_group_notices(
     repo: ConfigDict,
     definitions: Sequence[tuple[pathlib.Path, ConfigDict]],
     scope_labels: Mapping[pathlib.Path, ScopeLabel],
+    cwd: pathlib.Path,
 ) -> list[HandleNotice]:
     """Return a notice when *repo* is not in every group its *definitions* state.
 
@@ -1451,7 +1452,7 @@ def _lost_group_notices(
     >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
     >>> web = pathlib.Path("/web.yaml"), {**flask, "groups": ["web", "docs"]}
     >>> work = pathlib.Path("/work.yaml"), {**flask, "groups": ["docs"]}
-    >>> [n.summary for n in _lost_group_notices(work[1], [web, work], {})]
+    >>> [n.summary for n in _lost_group_notices(work[1], [web, work], {}, tmp_path)]
     ["'flask' is not in web"]
     """
     *weaker, (file, stated) = definitions
@@ -1468,14 +1469,13 @@ def _lost_group_notices(
         return []
     summary = f"'{repo['name']}' is not in {', '.join(sorted(lost))}"
     holders = tuple(
-        # The path as written: resolving `~user` fails when there is no such user.
-        Holder(
-            pathlib.Path(definition["path"]),
+        _holder_of(
+            definition,
             "name",
             origin,
             scope_labels.get(origin),
-            definition.get("workspace_root"),
-            definition["name"],
+            cwd,
+            allow_unknown_home=True,
         )
         for origin, definition in definitions
         if origin == file or origin in lost.values()
@@ -1489,7 +1489,18 @@ def _warn_lost_groups(
     notices: Iterable[HandleNotice],
     groups: Iterable[str],
 ) -> None:
-    """Warn once per group in *groups* that a stronger file took entries out of."""
+    """Warn once per group in *groups* that a stronger file took entries out of.
+
+    Examples
+    --------
+    >>> caplog = getfixture("caplog")
+    >>> flask = Holder(pathlib.Path("/code/flask"), "name", tmp_path, None)
+    >>> notice = HandleNotice("ungrouped", "", frozenset({"docs"}), "", (flask,))
+    >>> _warn_lost_groups([notice], ["web"])
+    >>> _warn_lost_groups([notice], ["docs", "docs"])
+    >>> [record.getMessage().partition(",")[0] for record in caplog.records]
+    ["/code/flask: left out of the group 'docs'"]
+    """
     for group in dict.fromkeys(groups):
         lost = [
             str(PrivatePath(notice.holders[0].checkout))
@@ -1623,10 +1634,29 @@ def _holder_of(
     file: pathlib.Path,
     scope: ScopeLabel | None,
     cwd: pathlib.Path,
+    *,
+    allow_unknown_home: bool = False,
 ) -> Holder:
-    """Return the :class:`Holder` for an expanded entry."""
+    """Return the :class:`Holder` for an expanded entry.
+
+    A path in the home of an unknown user is an error, unless
+    *allow_unknown_home* keeps it as written.
+
+    Examples
+    --------
+    >>> flask = {"name": "flask", "path": "~nosuchuser/flask"}
+    >>> file = tmp_path / "vcspull.yaml"
+    >>> _holder_of(
+    ...     flask, "name", file, None, tmp_path, allow_unknown_home=True
+    ... ).checkout
+    PosixPath('~nosuchuser/flask')
+    """
+    try:
+        checkout = entry_directory(repo, cwd, file=None if allow_unknown_home else file)
+    except exc.UnknownHomeError:
+        checkout = pathlib.Path(repo["path"])
     return Holder(
-        entry_directory(repo, cwd, file=file),
+        checkout,
         kind,
         file,
         scope,
@@ -1980,7 +2010,7 @@ def load_scoped_configs(
     warn_legacy_options: bool = True,
     report: bool = True,
     terms: Sequence[str] = (),
-    groups: Sequence[str] = (),
+    groups: list[str] | tuple[str, ...] = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
@@ -2007,7 +2037,7 @@ def load_scoped_configs(
         streams on ``stdout``.
     terms : Sequence[str]
         Terms of the command; see :func:`load_configs`.
-    groups : Sequence[str]
+    groups : list[str] | tuple[str, ...]
         Groups the command selects; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
