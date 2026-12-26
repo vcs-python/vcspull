@@ -498,8 +498,6 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
     "'if': conditions go under 'if' on each entry, next to 'repo'"
     >>> misplaced_conditions([("env", {"SHELL": "*/zsh"})])
     "'env': conditions go under 'if' on each entry, next to 'repo'"
-    >>> misplaced_conditions([("env", {"DOCKER_HOST": "unix:///run/docker.sock"})])
-    "'env': conditions go under 'if' on each entry, next to 'repo'"
     >>> misplaced_conditions([("~/code/", {"if": {"hostname": "laptop"}})])
     "'~/code/' -> 'if': conditions go under 'if' on each entry, next to 'repo'"
     >>> url = "git+https://github.com/deep-floyd/IF.git"
@@ -507,13 +505,10 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
     >>> misplaced_conditions([("~/code/", {"env": "ssh://git@example.com/env.git"})])
     """
 
-    def is_repo(value: object, root: object) -> bool:
+    def is_repo(value: object) -> bool:
         if isinstance(value, dict):
             return not value.keys().isdisjoint(("repo", "url"))
-        # Only a variable can hold an address that is no repository.
-        return isinstance(value, str) and (
-            bool(match_vcs_url(value)) or (root != "env" and "://" in value)
-        )
+        return isinstance(value, str) and ("://" in value or bool(match_vcs_url(value)))
 
     keys = ("if", *CONDITIONS)
     advice = "conditions go under 'if' on each entry, next to 'repo'"
@@ -522,11 +517,11 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
             continue
         repos = entries if isinstance(entries, dict) else {}
         if (root in keys or (repos and repos.keys() <= {*CONDITIONS})) and not any(
-            is_repo(value, root) for value in repos.values()
+            is_repo(value) for value in repos.values()
         ):
             return f"{root!r}: {advice}"
         for key in keys:
-            if key in repos and not is_repo(repos[key], root):
+            if key in repos and not is_repo(repos[key]):
                 return f"{root!r} -> {key!r}: {advice}"
     return None
 

@@ -124,7 +124,7 @@ an error too.
 So are conditions written at the top of the file or directly under a workspace
 root. The commands that write configuration refuse such a file too. One mistake
 goes unnoticed: vcspull reads `env:` at the top of a file as a directory if one
-of its variables looks like the URL of a repository, as `http://proxy:3128` does.
+of its variables holds a URL, such as `http://proxy:3128`.
 
 A pattern that matches no machine you own is not a mistake vcspull can see.
 {ref}`vcspull status <cli-status>` prints why each entry is skipped. For a
