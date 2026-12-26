@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import os
 import pathlib
 import re
@@ -52,10 +53,13 @@ def _examples(page: str) -> t.Iterator[Example]:
         yield Example(f"{page}:{command}", dict(files), command, output)
 
 
-PAGES = ("configuration/groups.md", "project/adr/0003-repository-groups.md")
+# How many commands each page shows, so that a renamed fence stops the run.
+PAGES = {
+    "configuration/groups.md": 7,
+    "project/adr/0003-repository-groups.md": 2,
+}
 EXAMPLES = [example for page in PAGES for example in _examples(page)]
-# A renamed fence must stop the run, not empty the list of commands to try.
-assert {example.test_id.partition(":")[0] for example in EXAMPLES} == {*PAGES}
+assert collections.Counter(e.test_id.partition(":")[0] for e in EXAMPLES) == PAGES
 
 
 def _run(command: str, home: pathlib.Path) -> str:
