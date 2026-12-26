@@ -39,6 +39,7 @@ from vcspull.config import (
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
+    conditional_checkouts,
     find_home_config_files,
     find_raw_entry_at_checkout,
     get_pin_reason,
@@ -1081,8 +1082,10 @@ def _run_import(
             os.path.realpath(file)
             for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
         }
+        conditional = conditional_checkouts(cwd=cwd, include_project=include_project)
     else:
         known = []
+        conditional = {}
         target_in_stack = False
 
     # Load existing config or create new
@@ -1279,17 +1282,20 @@ def _run_import(
                 raw_config.get(located_raw[0]), dict
             ):
                 entry_label, entry_key, existing_raw = located_raw
-        cross_scope_aliased = (
+        configured_elsewhere = (
             existing_raw is None
             and target_in_stack
-            and any(
-                entry.where == checkout_dir and entry.alias is not None
-                for entry in known
+            and (
+                checkout_dir in conditional
+                or any(
+                    entry.where == checkout_dir and entry.alias is not None
+                    for entry in known
+                )
             )
         )
         action = (
             ImportAction.SKIP_EXISTING
-            if cross_scope_aliased
+            if configured_elsewhere
             else _classify_import_action(
                 incoming_url=incoming_url,
                 existing_entry=existing_raw,

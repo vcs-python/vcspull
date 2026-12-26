@@ -34,6 +34,7 @@ from vcspull.config import (
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
+    conditional_checkouts,
     effective_entries,
     entry_directory,
     expand_dir,
@@ -2511,6 +2512,16 @@ def handle_add_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _warn_conditional(name: str, file: pathlib.Path) -> None:
+    """Say why *name*, which has an ``if:`` in *file*, is not added again."""
+    log.warning(
+        "Repository '%s' already exists in %s with an 'if:', and a second entry "
+        "without one would apply on every machine. To change it, edit that file.",
+        name,
+        PrivatePath(file),
+    )
+
+
 def add_repo(
     name: str,
     url: str,
@@ -2678,6 +2689,18 @@ def add_repo(
         return
 
     known = preflight.known if preflight is not None else []
+    conditional_file: pathlib.Path | None = None
+    if alias is None and (
+        not named
+        or os.path.realpath(config_file_path)
+        in {
+            os.path.realpath(file)
+            for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
+        }
+    ):
+        conditional_file = conditional_checkouts(
+            cwd=cwd, include_project=include_project
+        ).get(checkout)
     reuse_loaded = preflight.loaded if preflight is not None else None
 
     # Load existing config
@@ -2913,6 +2936,10 @@ def add_repo(
                 )
             return
 
+        if conditional_file is not None:
+            _warn_conditional(name, conditional_file)
+            return
+
         if (
             alias is not None
             and duplicate_merge_changes
@@ -3049,6 +3076,10 @@ def add_repo(
                         colors.success("✓"),
                         colors.muted(display_config_path),
                     )
+        return
+
+    if conditional_file is not None:
+        _warn_conditional(name, conditional_file)
         return
 
     target_section = ordered_items[target_index]["section"]
