@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import subprocess
+import sys
 
 import pytest
 
@@ -47,6 +48,27 @@ def test_facts_are_the_ones_the_system_prints(
     assert machine.username == (username or ("" if login.isdecimal() else login))
     groups = {name for name in prints("id", "-Gn") if not name.isdecimal()}
     assert machine.unix_groups == groups
+
+
+def test_group_without_a_name_is_left_out() -> None:
+    """A container can run with a group id that its group database lacks."""
+    enter = ["unshare", "--user", "--map-group=54321"]
+    script = (
+        "from vcspull._internal.machine import read_machine;"
+        "import os; print(os.getegid(), '54321' in read_machine().unix_groups)"
+    )
+    try:
+        subprocess.run([*enter, "true"], check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("this system cannot start a process with another group id")
+
+    result = subprocess.run(
+        [*enter, sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.stdout, result.stderr) == ("54321 False\n", "")
 
 
 def test_facts_do_not_change_after_they_are_read(

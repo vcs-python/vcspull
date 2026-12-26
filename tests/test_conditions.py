@@ -428,6 +428,7 @@ def test_only_a_repository_can_be_named_like_a_condition(
         f"{name}: {{flask: {FLASK}}}\n",
         f"~/code/: {{{name}: {FLASK}}}\n",
         f"~/code/: {{{name}: {{repo: {FLASK}}}}}\n",
+        f"~/code/: {{{name}: {{url: {FLASK}}}}}\n",
     ):
         write_config(path, content)
         [repo] = load_configs([path])
@@ -485,12 +486,17 @@ def test_example_file_selects_what_its_comments_say() -> None:
 
 
 @pytest.mark.parametrize(
-    ("hidden", "django"),
-    [("yes", " (skipped here: this system has no Unix groups)"), ("", "")],
-    ids=["without-pwd-and-grp", "with-pwd-and-grp"],
+    ("hidden", "login", "django"),
+    [
+        ("yes", True, " (skipped here: this system has no Unix groups)"),
+        ("yes", False, " (skipped here: this system has no Unix groups)"),
+        ("", False, ""),
+    ],
+    ids=["without-pwd-and-grp", "without-any-username", "with-pwd-and-grp"],
 )
 def test_facts_need_no_unix_modules_and_no_command(
     hidden: str,
+    login: bool,
     django: str,
     home: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -500,7 +506,7 @@ def test_facts_need_no_unix_modules_and_no_command(
     A second process, because hiding the modules here would affect other tests.
     ``socket.gethostname`` asks the local system for its name and sends nothing.
     """
-    if not hidden:
+    if not login:
         for name in ("LOGNAME", "USER", "LNAME", "USERNAME"):
             monkeypatch.delenv(name, raising=False)
     write_config(
@@ -700,6 +706,11 @@ def test_summary_counts_skipped_entries(
     else:
         assert (first["status"], first["skip_reason"]) == ("skipped", reason)
 
+    # A skipped entry does not make up for a term that matches nothing.
+    with pytest.raises(SystemExit) as stopped:
+        cli(["sync", "--exit-on-error", "flask", "django"])
+    assert stopped.value.code == 1
+
 
 def test_sync_leaves_a_skipped_checkout_alone(
     home: pathlib.Path,
@@ -736,7 +747,9 @@ def test_sync_leaves_a_skipped_checkout_alone(
     assert subprocess.check_output(revision) == before
     (home / "code" / "flask" / "notes.txt").touch()
     cli(["status"])
-    assert "(its checkout is still here)" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "(its checkout is still here)" in output
+    assert "Summary: 2 repositories, 1 exist, 0 missing, 1 skipped" in output
     cli(["status", "--json", "flask"])
     row = json.loads(capsys.readouterr().out)[0]
     assert (row["exists"], row["vcs"], row["clean"]) == (True, "git", None)
@@ -903,7 +916,9 @@ def test_skipped_entry_can_be_in_the_home_of_another_machines_user(
     assert not (home / "~nosuchuser").exists()
 
 
+@pytest.mark.parametrize("unreadable", [".", "flask"], ids=["home", "checkout"])
 def test_status_reports_a_skipped_entry_in_a_home_that_may_not_be_read(
+    unreadable: str,
     home: pathlib.Path,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -916,11 +931,11 @@ def test_status_reports_a_skipped_entry_in_a_home_that_may_not_be_read(
         f"~/code/:\n  django: {DJANGO}\n"
         f"  flask: {{repo: {FLASK}, path: {other}/flask, if: {{username: bob}}}}\n",
     )
-    other.chmod(0)
+    (other / unreadable).chmod(0)
     try:
         cli(["status"])
     finally:
-        other.chmod(0o700)
+        (other / unreadable).chmod(0o700)
 
     output = capsys.readouterr().out
     assert "username 'ana' does not match 'bob'" in output
@@ -1061,6 +1076,14 @@ def test_falling_back_to_another_checkout_is_announced(
     cli(["sync", "--dry-run", "--all"])
     assert caplog.messages == ([warning] if announced else [])
 
+    # A weaker definition for another machine was never in use here.
+    caplog.clear()
+    base = home / ".config" / "vcspull" / "base.yaml"
+    (home / ".vcspull.yaml").rename(base)
+    write_config(home / ".vcspull.yaml", f"~/code/: {{flask: {FLASK}}}\n")
+    cli(["sync", "--dry-run", "--all"])
+    assert caplog.messages == []
+
 
 def test_new_condition_must_be_compared(tmp_path: pathlib.Path) -> None:
     """A name that is accepted and never compared would match every machine."""
@@ -1085,6 +1108,26 @@ def test_skip_line_tells_entries_of_one_name_apart(
     assert "- skipped ~/work/docs: username 'ana'" in capsys.readouterr().out
     cli(["config", "ls"])
     assert "  ~/work/docs in ~/.vcspull.yaml: username" in capsys.readouterr().out
+
+
+def test_entries_skipped_for_one_reason_are_all_named(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Most conditions are used more than once, and share a line."""
+    write_config(
+        home / ".vcspull.yaml",
+        f"~/code/:\n  django: {{repo: {DJANGO}, if: &on {{username: root}}}}\n"
+        f"  flask: {{repo: {FLASK}, if: *on}}\n",
+    )
+    reason = "username 'ana' does not match 'root'"
+
+    cli(["sync", "--all"])
+    line = f"- skipped ~/code/django, ~/code/flask: {reason}\n"
+    assert line in capsys.readouterr().out
+    cli(["config", "ls"])
+    line = f"  ~/code/django, ~/code/flask in ~/.vcspull.yaml: {reason}\n"
+    assert line in capsys.readouterr().out
 
 
 def test_strongest_definition_is_reported_when_none_applies(
@@ -1360,11 +1403,20 @@ def test_add_alias_counts_a_definition_that_a_condition_hands_over_to(
     add = ["add", "~/code/jq", "--url", RIPGREP, "--alias", "fl", "--yes"]
     add += ["--file", str(home / target)]
 
+    # With two such definitions, the weakest is still the one in use here.
+    second = write_config(
+        home / ".config" / "vcspull" / "conditional.yaml",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: deploy}}}}\n",
+    )
     cli(add)
     assert (
         "alias 'fl' equals the alias of '~/code/flask' "
         "(alias, ~/.config/vcspull/base.yaml (user scope))"
     ) in caplog.text
+    second.unlink()
+    caplog.clear()
+    cli(add)
+    assert "alias 'fl' equals the alias of '~/code/flask'" in caplog.text
 
     # A definition above both that has no condition frees the alias everywhere.
     stronger.rename(home / ".config" / "vcspull" / "middle.yaml")
