@@ -224,7 +224,9 @@ $ vcspull list
     definition and checks without conditions, so it does the same on every
     machine. Where that definition is skipped, the alias selects nothing, so the
     preview says when an entry has an `if:`. `add --alias` also refuses an
-    alias that only an entry for another machine uses. `add`, `discover`, and
+    alias that an entry has only on another machine, or only where a stronger
+    definition is skipped. The `path:` of an entry with `if:` may name a home
+    that this machine lacks. `add`, `discover`, and
     `import` write no condition. They say that the new entry applies on every
     machine if all others under its workspace root have `if:`, where it would
     stand out unnoticed.

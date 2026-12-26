@@ -1290,6 +1290,66 @@ def test_add_alias_counts_entries_of_other_machines(
     assert entry == {"repo": FLASK, "alias": "fl", "if": {"username": "root"}}
 
 
+@pytest.mark.parametrize("target", [".vcspull.yaml", ".config/vcspull/new.yaml"])
+def test_add_alias_counts_a_definition_that_a_condition_hands_over_to(
+    target: str,
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stronger definition for another machine does not free the alias here."""
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}, alias: fl}}}}\n",
+    )
+    stronger = write_config(
+        home / ".vcspull.yaml",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
+    )
+    subprocess.run(["git", "init", "-q", str(home / "code" / "jq")], check=True)
+    add = ["add", "~/code/jq", "--url", RIPGREP, "--alias", "fl", "--yes"]
+    add += ["--file", str(home / target)]
+
+    cli(add)
+    assert (
+        "alias 'fl' equals the alias of '~/code/flask' "
+        "(alias, ~/.config/vcspull/base.yaml (user scope))"
+    ) in caplog.text
+
+    # A definition above both that has no condition frees the alias everywhere.
+    stronger.rename(home / ".config" / "vcspull" / "middle.yaml")
+    write_config(stronger, f"~/code/: {{flask: {FLASK}}}\n")
+    cli(add)
+    assert "alias: fl" in (home / target).read_text(encoding="utf-8")
+
+
+def test_add_alias_warns_about_a_project_that_hands_over_to_the_alias(
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Inside the project the alias selects two entries on this machine."""
+    entry = f"flask: {{repo: {FLASK}"
+    project = home / "clone"
+    (project / "sub").mkdir(parents=True)
+    write_config(
+        project / ".vcspull.yaml", f"~/clone/sub/vendor/: {{{entry}, alias: fl}}}}\n"
+    )
+    write_config(
+        project / "sub" / ".vcspull.yaml",
+        f"./vendor/: {{{entry}, if: {{username: root}}}}}}\n",
+    )
+    subprocess.run(["git", "init", "-q", str(home / "code" / "jq")], check=True)
+    monkeypatch.chdir(project / "sub")
+    user = write_config(home / ".vcspull.yaml", "~/code/: {}\n")
+
+    add = ["add", "~/code/jq", "--url", RIPGREP, "--alias", "fl", "--yes"]
+    cli([*add, "--file", str(user)])
+
+    assert "alias 'fl' equals the alias of '~/clone/sub/vendor/flask'" in caplog.text
+    assert "will select both from inside that project" in caplog.text
+    assert "alias: fl" in user.read_text(encoding="utf-8")
+
+
 def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,

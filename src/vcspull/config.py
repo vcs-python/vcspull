@@ -947,6 +947,14 @@ class HandleNotice:
         return self.template.replace(_SELECTION, resolved)
 
 
+class _Definition(t.NamedTuple):
+    """One file's definition of an entry, and where its alias comes from."""
+
+    repo: ConfigDict
+    file: pathlib.Path
+    alias_file: pathlib.Path | None
+
+
 @dataclasses.dataclass
 class _Merged:
     """Outcome of :func:`_merge_files`.
@@ -961,12 +969,16 @@ class _Merged:
         Configuration file holding the effective ``alias`` per merge identity.
     notices : list[HandleNotice]
         Handle notices accumulated across the merge.
+    fallbacks : dict[pathlib.Path, list[_Definition]]
+        Weaker definitions per merge identity that apply where the ``if:`` of a
+        stronger one is not met.
     """
 
     entries: dict[pathlib.Path, ConfigDict]
     origins: dict[pathlib.Path, pathlib.Path]
     alias_origins: dict[pathlib.Path, pathlib.Path]
     notices: list[HandleNotice]
+    fallbacks: dict[pathlib.Path, list[_Definition]]
 
 
 def _emit_handle_notices(
@@ -1259,6 +1271,7 @@ def _merge_files(
     merged: dict[pathlib.Path, ConfigDict] = {}
     origins: dict[pathlib.Path, pathlib.Path] = {}
     alias_origins: dict[pathlib.Path, pathlib.Path] = {}
+    fallbacks: dict[pathlib.Path, list[_Definition]] = {}
     skipped_worktrees: dict[pathlib.Path, list[pathlib.Path]] = {}
     notices: list[HandleNotice] = []
     # Protect aliases declared in system or user scopes from project redefinition.
@@ -1343,6 +1356,12 @@ def _merge_files(
                         PrivatePath(key),
                     )
             protected = outside.get(key) if is_project else None
+            if "if" not in repo:
+                fallbacks.pop(key, None)
+            elif displaced is not None:
+                fallbacks.setdefault(key, []).append(
+                    _Definition(displaced, origins[key], alias_origins.get(key))
+                )
             if displaced is not None:
                 repo = _settle_alias(
                     repo,
@@ -1378,7 +1397,7 @@ def _merge_files(
                 merged[key]["skipped_worktrees"] = paths
     here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
     notices.extend(_shared_handle_notices(here, origins, alias_origins, labels, cwd))
-    return _Merged(merged, origins, alias_origins, notices)
+    return _Merged(merged, origins, alias_origins, notices, fallbacks)
 
 
 def _settle_alias(
@@ -2012,6 +2031,9 @@ class KnownEntry:
     alias_scope : ScopeLabel | None
         Configuration scope tier of ``alias_file``, or ``None`` when matching
         ``scope``.
+    fallbacks : tuple[KnownEntry, ...]
+        Weaker definitions of the entry, in effect where the ``if:`` of this one
+        is not met.
 
     Examples
     --------
@@ -2030,6 +2052,7 @@ class KnownEntry:
     checkout: pathlib.Path | None = None
     alias_file: pathlib.Path | None = None
     alias_scope: ScopeLabel | None = None
+    fallbacks: tuple[KnownEntry, ...] = ()
 
     @property
     def where(self) -> pathlib.Path:
@@ -2160,23 +2183,48 @@ def _load_known_entries(
         report=False,
         expanded=cached,
     )
-    return [
-        KnownEntry(
+
+    def known(
+        key: pathlib.Path,
+        definition: _Definition,
+        fallbacks: tuple[KnownEntry, ...] = (),
+    ) -> KnownEntry:
+        repo, file, alias_file = definition
+        return KnownEntry(
             identity=key,
             name=repo["name"],
             alias=repo.get("alias"),
-            file=merged.origins[key],
-            scope=scope_by_path[merged.origins[key]],
-            checkout=entry_directory(repo, cwd, file=merged.origins[key]),
-            alias_file=merged.alias_origins.get(key),
-            alias_scope=(
-                scope_by_path[merged.alias_origins[key]]
-                if key in merged.alias_origins
-                else None
-            ),
+            file=file,
+            scope=scope_by_path[file],
+            checkout=entry_directory(repo, cwd, file=file),
+            alias_file=alias_file,
+            alias_scope=scope_by_path[alias_file] if alias_file else None,
+            fallbacks=fallbacks,
+        )
+
+    return [
+        known(
+            key,
+            _Definition(repo, merged.origins[key], merged.alias_origins.get(key)),
+            tuple(known(key, weaker) for weaker in merged.fallbacks.get(key, ())),
         )
         for key, repo in merged.entries.items()
     ]
+
+
+def _every_definition(known: Iterable[KnownEntry]) -> list[KnownEntry]:
+    """Return *known* with the definitions that apply on other machines.
+
+    Examples
+    --------
+    >>> weaker = KnownEntry(
+    ...     pathlib.Path("/w/docs"), "docs", "d", pathlib.Path("/a.yaml"), "user"
+    ... )
+    >>> stronger = dataclasses.replace(weaker, alias=None, fallbacks=(weaker,))
+    >>> [entry.alias for entry in _every_definition([stronger])]
+    [None, 'd']
+    """
+    return [each for entry in known for each in (entry, *entry.fallbacks)]
 
 
 def shorten_reason(text: str, *, limit: int = 300) -> str:
@@ -2339,7 +2387,7 @@ def check_alias_conflict(
     if alias is not None and alias == name:
         return f"alias {alias!r} equals its own name"
     cwd = cwd or pathlib.Path.cwd()
-    other_known = list(known)
+    known = other_known = _every_definition(known)
     if target is not None:
         target_real = os.path.realpath(target)
         target_scope = scope_of_file(target, known, explicit=explicit, cwd=cwd)
@@ -2395,6 +2443,7 @@ def project_handle_warning(
     >>> print(project_handle_warning([held], "new", "shared"))
     alias 'shared' equals the alias of '/r/docs' (alias, /p/.vcspull.yaml (...
     """
+    known = _every_definition(known)
     candidates = (
         [
             entry

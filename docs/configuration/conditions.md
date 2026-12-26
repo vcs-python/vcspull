@@ -258,8 +258,8 @@ here counts as configured in the same way as one that applies, and keeps its
 
 When two files define an entry, `add --alias` edits the stronger definition,
 also where that one is skipped, and says so if it has an `if:`. To give the
-weaker one an alias, edit its file. An alias counts as taken even if only an
-entry for another machine has it.
+weaker one an alias, edit its file. An alias counts as taken if an entry has it
+on any of your machines.
 
 No command writes a condition, so an entry that `add`, `discover`, or `import`
 puts in applies on every machine until you edit the file. They say so when every
