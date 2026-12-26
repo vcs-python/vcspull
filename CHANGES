@@ -42,7 +42,7 @@ _Notes on upcoming releases will be added here_
 
 #### Per-machine conditions (#627)
 
-A repository entry can carry `when:` and applies only on a machine that matches
+A repository entry can carry `if:` and applies only on a machine that matches
 it. Conditions compare `env`, `hostname`, `username`, and `unix_group`, so one
 shared file syncs a different set on each machine. {ref}`cli-sync` skips an
 entry that does not apply, and {ref}`cli-list`, {ref}`cli-status`,
@@ -50,7 +50,7 @@ entry that does not apply, and {ref}`cli-list`, {ref}`cli-status`,
 `status`, and `search` JSON rows gain `skip_reason`, and the `sync` and `status`
 summaries gain `skipped`. See {ref}`config-conditions`.
 
-vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `when:`.
+vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `if:`.
 Older releases ignore the key and sync the entry everywhere. Upgrade every
 machine that shares the file before adding it.
 

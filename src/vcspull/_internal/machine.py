@@ -1,4 +1,4 @@
-"""Facts about the current machine, for ``when:`` conditions to compare with."""
+"""Facts about the current machine, for ``if:`` conditions to compare with."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Machine:
-    """What a ``when:`` condition can compare with.
+    """What an ``if:`` condition can compare with.
 
     Attributes
     ----------

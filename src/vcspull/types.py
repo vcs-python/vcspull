@@ -356,7 +356,7 @@ class RemoteURLsDict(t.TypedDict):
     """Address used for pushes, independent of the fetch address."""
 
 
-class WhenDict(t.TypedDict, total=False):
+class ConditionsDict(t.TypedDict, total=False):
     """Conditions the current machine must meet; every key given must match.
 
     A value is one pattern or a list of them, any of which may match. Patterns
@@ -373,7 +373,11 @@ class WhenDict(t.TypedDict, total=False):
     """Unix group the user belongs to. Never matches on Windows."""
 
 
-class RepoEntryDict(t.TypedDict, total=False):
+# ``if`` is a keyword, so a class body cannot declare it as a field.
+_IfDict = t.TypedDict("_IfDict", {"if": ConditionsDict}, total=False)
+
+
+class RepoEntryDict(_IfDict, total=False):
     """Serialized repository entry; either ``repo`` or ``url`` is required.
 
     ``url`` takes precedence when both are present. Backend blocks match the
@@ -398,8 +402,6 @@ class RepoEntryDict(t.TypedDict, total=False):
     characters. Never changes the checkout directory or the name. An alias equal
     to the entry's own name is ignored.
     """
-    when: WhenDict
-    """Where the entry applies. Elsewhere vcspull reports it and leaves it alone."""
     path: str
     """Override the default checkout path computed from the workspace and name."""
     workspace_root: str
@@ -488,11 +490,10 @@ class _ConfigDictRequired(t.TypedDict):
     workspace_root: str
 
 
-class _ConfigDictOptional(t.TypedDict, total=False):
+class _ConfigDictOptional(_IfDict, total=False):
     """Optional fields for resolved vcspull configuration entries."""
 
     alias: str
-    when: WhenDict
     skip_reason: str
     """Why the entry does not apply here; absent when it does."""
     skipped_worktrees: list[pathlib.Path]

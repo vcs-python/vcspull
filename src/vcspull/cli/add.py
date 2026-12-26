@@ -67,7 +67,7 @@ from ._output import ask, stdin_is_terminal
 
 log = logging.getLogger(__name__)
 
-_APPLIES_EVERYWHERE = "; it has no 'when:', so it applies on every machine"
+_APPLIES_EVERYWHERE = "; it has no 'if:', so it applies on every machine"
 
 
 class _OrderedItem(t.TypedDict):
@@ -2346,9 +2346,9 @@ def handle_add_command(args: argparse.Namespace) -> int:
             colors.muted(str(PrivatePath(config_file_path))),
         )
         value = attach_target.value
-        if isinstance(value, collections.abc.Mapping) and "when" in value:
+        if isinstance(value, collections.abc.Mapping) and "if" in value:
             log.info(
-                "  %s applies only where its 'when:' matches",
+                "  %s applies only where its 'if:' matches",
                 colors.muted("•"),
             )
     elif workspace_settled:

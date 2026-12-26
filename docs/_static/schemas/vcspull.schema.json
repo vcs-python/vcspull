@@ -1,5 +1,81 @@
 {
   "$defs": {
+    "ConditionsDict": {
+      "description": "Conditions the current machine must meet; every key given must match.\n\nA value is one pattern or a list of them, any of which may match. Patterns\nare the globs of Python's ``fnmatch`` module and cover the whole value.",
+      "properties": {
+        "env": {
+          "description": "Environment variables and their values. An unset variable never matches.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[^=]+$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "hostname": {
+          "description": "Name of the machine, compared without regard to case.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "username": {
+          "description": "Name of the user running vcspull.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "unix_group": {
+          "description": "Unix group the user belongs to. Never matches on Windows.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "title": "ConditionsDict",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1
+    },
     "GitFilterAutoDict": {
       "description": "``{kind: auto}``: use the filter the server suggests (Git 2.54+).",
       "properties": {
@@ -251,6 +327,10 @@
     "RepoEntryDict": {
       "description": "Serialized repository entry; either ``repo`` or ``url`` is required.\n\n``url`` takes precedence when both are present. Backend blocks match the\ninferred or declared VCS. Legacy keys remain available for migration.",
       "properties": {
+        "if": {
+          "$ref": "#/$defs/ConditionsDict",
+          "description": "Where the entry applies. Elsewhere vcspull reports it and leaves it alone."
+        },
         "repo": {
           "description": "Repository URL; ``url`` wins when both aliases are supplied.",
           "type": "string",
@@ -274,10 +354,6 @@
           "minLength": 1,
           "maxLength": 255,
           "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,254}(?![\\s\\S])"
-        },
-        "when": {
-          "$ref": "#/$defs/WhenDict",
-          "description": "Where the entry applies. Elsewhere vcspull reports it and leaves it alone."
         },
         "path": {
           "description": "Override the default checkout path computed from the workspace and name.",
@@ -1354,82 +1430,6 @@
       "title": "SyncPolicyDict",
       "type": "object",
       "additionalProperties": false
-    },
-    "WhenDict": {
-      "description": "Conditions the current machine must meet; every key given must match.\n\nA value is one pattern or a list of them, any of which may match. Patterns\nare the globs of Python's ``fnmatch`` module and cover the whole value.",
-      "properties": {
-        "env": {
-          "description": "Environment variables and their values. An unset variable never matches.",
-          "type": "object",
-          "minProperties": 1,
-          "propertyNames": {
-            "pattern": "^[^=]+$"
-          },
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "string"
-                }
-              }
-            ]
-          }
-        },
-        "hostname": {
-          "description": "Name of the machine, compared without regard to case.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string"
-              }
-            }
-          ]
-        },
-        "username": {
-          "description": "Name of the user running vcspull.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string"
-              }
-            }
-          ]
-        },
-        "unix_group": {
-          "description": "Unix group the user belongs to. Never matches on Windows.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string"
-              }
-            }
-          ]
-        }
-      },
-      "title": "WhenDict",
-      "type": "object",
-      "additionalProperties": false,
-      "minProperties": 1
     },
     "WorkingCopyConfigDict": {
       "description": "Exactly one native target, with an optional fetch remote and sync policy.",
@@ -3068,10 +3068,10 @@
       "anyOf": [
         {
           "required": [
-            "when"
+            "if"
           ],
           "properties": {
-            "when": {
+            "if": {
               "type": "string",
               "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
             }
@@ -3132,10 +3132,10 @@
     "anyOf": [
       {
         "required": [
-          "when"
+          "if"
         ],
         "properties": {
-          "when": {
+          "if": {
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {

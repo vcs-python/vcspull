@@ -123,10 +123,10 @@ def test_page_example_prints_what_the_page_shows(
 def test_fragment_on_the_conditions_page_does_what_the_page_says(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The ``when:`` without an entry applies on the machines named under it."""
+    """The ``if:`` without an entry applies on the machines named under it."""
     text = (DOCS / "configuration/conditions.md").read_text(encoding="utf-8")
-    [when] = [f["body"] for f in FENCE.finditer(text) if f["body"].startswith("when:")]
-    entry = textwrap.indent(when, "    ")
+    [body] = [f["body"] for f in FENCE.finditer(text) if f["body"].startswith("if:")]
+    entry = textwrap.indent(body, "    ")
     path = write_config(
         tmp_path / "one.yaml",
         f"~/code/:\n  flask:\n    repo: git+https://github.com/pallets/flask.git\n{entry}",
@@ -234,7 +234,7 @@ def test_filters_on_the_status_page_find_the_missing_repository(
     write_config(
         tmp_path / ".vcspull.yaml",
         f"{TIKTOKEN}{FLASK}~/work/: {{django: {{repo: "
-        "git+https://github.com/django/django.git, when: {hostname: workstation}}}\n",
+        "git+https://github.com/django/django.git, if: {hostname: workstation}}}\n",
     )
     (tmp_path / "code" / "flask").mkdir(parents=True)
     rows = json.loads(_run("vcspull status --json", tmp_path))
@@ -264,7 +264,7 @@ def test_python_on_the_scopes_page_leaves_out_skipped_entries(
     write_config(
         tmp_path / ".vcspull.yaml",
         f"{FLASK}~/work/: {{django: {{repo: "
-        "git+https://github.com/django/django.git, when: {hostname: 'nowhere-*'}}}\n",
+        "git+https://github.com/django/django.git, if: {hostname: 'nowhere-*'}}}\n",
     )
     text = (DOCS / "configuration/scopes.md").read_text(encoding="utf-8")
     [snippet] = re.findall(r"^```python\n(.*?)^```$", text, re.MULTILINE | re.DOTALL)

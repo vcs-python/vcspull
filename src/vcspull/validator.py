@@ -15,7 +15,7 @@ from libvcs.sync.git import GitRemote
 from libvcs.url import registry as url_tools
 
 from vcspull import exc
-from vcspull.types import WhenDict
+from vcspull.types import ConditionsDict
 
 # workaround: vcspull-daemon-url-schemes
 EXTRA_EXPLICIT_URL_PATTERNS: dict[VCSLiteral, tuple[str, ...]] = {
@@ -435,11 +435,11 @@ def alias_problem(value: object) -> str | None:
     return f"expected a string; an alias {ALIAS_RULE} ({got})"
 
 
-CONDITIONS = tuple(WhenDict.__annotations__)
+CONDITIONS = tuple(ConditionsDict.__annotations__)
 """Names of the conditions an entry can carry."""
 
 
-def validate_when(value: object, *, location: str = "when") -> None:
+def validate_conditions(value: object, *, location: str = "if") -> None:
     """Require at least one known condition, each with text patterns.
 
     Raises
@@ -449,15 +449,18 @@ def validate_when(value: object, *, location: str = "when") -> None:
 
     Examples
     --------
-    >>> validate_when({"hostname": ["laptop", "desktop-*"], "env": {"CI": "*"}})
-    >>> validate_when({"host": "laptop"})
+    >>> validate_conditions({"hostname": ["laptop", "desktop-*"], "env": {"CI": "*"}})
+    >>> validate_conditions({"host": "laptop"})
     Traceback (most recent call last):
     ...
-    vcspull.exc.VCSPullError: when.host: unknown condition; expected one of env, ...
+    vcspull.exc.VCSPullError: if.host: unknown condition; expected one of env, ...
     """
     names = ", ".join(CONDITIONS)
     if not isinstance(value, dict) or not value:
-        msg = f"{location}: expected a mapping with one or more of {names}"
+        msg = (
+            f"{location}: expected a mapping such as {{hostname: laptop}}, not an "
+            f"expression; it takes one or more of {names}"
+        )
         raise exc.VCSPullError(msg)
     for key, wanted in value.items():
         if key not in CONDITIONS:
@@ -482,7 +485,7 @@ def validate_when(value: object, *, location: str = "when") -> None:
             _validate_patterns(patterns, location=f"{location}.env.{name}")
 
 
-def misplaced_when(sections: Iterable[tuple[object, object]]) -> str | None:
+def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | None:
     """Return what is wrong with conditions outside an entry, or ``None``.
 
     Read as a workspace root or a repository, they would hold nothing back.
@@ -491,14 +494,14 @@ def misplaced_when(sections: Iterable[tuple[object, object]]) -> str | None:
 
     Examples
     --------
-    >>> misplaced_when([("when", {"host": "laptop"})])
-    "'when': conditions go under 'when' on each entry, next to 'repo'"
-    >>> misplaced_when([("env", {"SHELL": "*/zsh"})])
-    "'env': conditions go under 'when' on each entry, next to 'repo'"
-    >>> misplaced_when([("~/code/", {"when": {"hostname": "laptop"}})])
-    "'~/code/' -> 'when': conditions go under 'when' on each entry, next to 'repo'"
-    >>> when = "git+https://github.com/cujojs/when.git"
-    >>> misplaced_when([("~/code/", {"when": when})])
+    >>> misplaced_conditions([("if", {"host": "laptop"})])
+    "'if': conditions go under 'if' on each entry, next to 'repo'"
+    >>> misplaced_conditions([("env", {"SHELL": "*/zsh"})])
+    "'env': conditions go under 'if' on each entry, next to 'repo'"
+    >>> misplaced_conditions([("~/code/", {"if": {"hostname": "laptop"}})])
+    "'~/code/' -> 'if': conditions go under 'if' on each entry, next to 'repo'"
+    >>> url = "git+https://github.com/deep-floyd/IF.git"
+    >>> misplaced_conditions([("~/code/", {"if": url})])
     """
 
     def is_repo(value: object) -> bool:
@@ -508,8 +511,8 @@ def misplaced_when(sections: Iterable[tuple[object, object]]) -> str | None:
             return False  # vcspull cannot sync from a path, and no URL has a `*`
         return "/" in value or ":" in value
 
-    keys = ("when", *CONDITIONS)
-    advice = "conditions go under 'when' on each entry, next to 'repo'"
+    keys = ("if", *CONDITIONS)
+    advice = "conditions go under 'if' on each entry, next to 'repo'"
     for root, entries in sections:
         if entries == {}:
             continue
@@ -529,15 +532,15 @@ def _validate_patterns(value: object, *, location: str) -> None:
 
     Examples
     --------
-    >>> _validate_patterns("workstation-*", location="when.hostname")
-    >>> _validate_patterns(True, location="when.env.CI")
+    >>> _validate_patterns("workstation-*", location="if.hostname")
+    >>> _validate_patterns(True, location="if.env.CI")
     Traceback (most recent call last):
     ...
-    vcspull.exc.VCSPullError: when.env.CI: read as True, not as text; put ...
-    >>> _validate_patterns({"not": "laptop"}, location="when.hostname")
+    vcspull.exc.VCSPullError: if.env.CI: read as True, not as text; put ...
+    >>> _validate_patterns({"not": "laptop"}, location="if.hostname")
     Traceback (most recent call last):
     ...
-    vcspull.exc.VCSPullError: when.hostname: expected a pattern or a list of patterns
+    vcspull.exc.VCSPullError: if.hostname: expected a pattern or a list of patterns
     """
     patterns = value if isinstance(value, list) else [value]
     if not patterns or any(
@@ -580,7 +583,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         "url",
         "name",
         "alias",
-        "when",
+        "if",
         "path",
         "workspace_root",
         "vcs",
@@ -599,7 +602,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     unknown = value.keys() - allowed
     if unknown:
         key = min(map(str, unknown))
-        hint = "; conditions go under 'when'" if key in CONDITIONS else ""
+        hint = "; conditions go under 'if'" if key in CONDITIONS else ""
         fail(key, f"unknown key{hint}")
     for alias in ("repo", "url"):
         if alias in value and (
@@ -641,8 +644,8 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         problem = alias_problem(value["alias"])
         if problem is not None:
             fail("alias", problem)
-    if "when" in value:
-        validate_when(value["when"], location=f"{location}.when")
+    if "if" in value:
+        validate_conditions(value["if"], location=f"{location}.if")
     if "path" in value and not isinstance(value["path"], (str, pathlib.Path)):
         fail("path", "expected a path string")
     if "metadata" in value:

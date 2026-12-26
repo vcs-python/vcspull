@@ -1,4 +1,4 @@
-"""Tests for ``when:`` conditions on repository entries."""
+"""Tests for ``if:`` conditions on repository entries."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ ROOT = pathlib.Path(__file__).parents[1]
 SCHEMA = jsonschema.Draft202012Validator(
     json.loads((ROOT / "docs/_static/schemas/vcspull.schema.json").read_text())
 )
-CONDITIONS = list(SCHEMA.schema["$defs"]["WhenDict"]["properties"])
+CONDITIONS = list(SCHEMA.schema["$defs"]["ConditionsDict"]["properties"])
 LAPTOP = Machine(
     env={"ROLE": "web", "EMPTY": ""},
     hostname="Laptop.local",
@@ -70,21 +70,23 @@ def remote(tmp_path: pathlib.Path) -> pathlib.Path:
     return path
 
 
-def _reason(when: str, tmp_path: pathlib.Path, machine: Machine = LAPTOP) -> str | None:
-    """Return why an entry with the YAML mapping *when* is skipped on *machine*."""
+def _reason(
+    conditions: str, tmp_path: pathlib.Path, machine: Machine = LAPTOP
+) -> str | None:
+    """Return why an entry with these *conditions* in YAML is skipped."""
     path = write_config(
         tmp_path / "repos.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, when: {when}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {conditions}}}\n",
     )
     [repo] = load_configs([path], machine=machine)
     return repo.get("skip_reason")
 
 
 class Comparison(t.NamedTuple):
-    """A ``when:`` value and why ``LAPTOP`` does not meet it, if so."""
+    """An ``if:`` value and why ``LAPTOP`` does not meet it, if so."""
 
     test_id: str
-    when: str
+    conditions: str
     reason: str | None
 
 
@@ -148,12 +150,12 @@ COMPARISONS = [
 )
 def test_condition_is_compared_with_the_machine(
     test_id: str,
-    when: str,
+    conditions: str,
     reason: str | None,
     tmp_path: pathlib.Path,
 ) -> None:
     """Every key must match, any pattern in a list may, and the reason says which."""
-    assert _reason(when, tmp_path) == reason
+    assert _reason(conditions, tmp_path) == reason
 
 
 def test_unix_group_never_matches_without_unix_groups(tmp_path: pathlib.Path) -> None:
@@ -166,76 +168,86 @@ def test_unix_group_never_matches_without_unix_groups(tmp_path: pathlib.Path) ->
     )
 
 
-class BadWhen(t.NamedTuple):
-    """An invalid ``when:`` and the message after the entry's name."""
+class BadConditions(t.NamedTuple):
+    """An invalid ``if:`` and the message after the entry's name."""
 
     test_id: str
-    when: str
+    conditions: str
     message: str
 
 
 BAD_CONDITIONS = [
-    BadWhen(
+    BadConditions(
         "unknown-key",
         "{host: laptop}",
         ".host: unknown condition; expected one of env, hostname, username, unix_group",
     ),
-    BadWhen("empty", "{}", ": expected a mapping with one or more of env, "),
-    BadWhen(
+    BadConditions("empty", "{}", ": expected a mapping such as {hostname: laptop}, "),
+    BadConditions(
         "empty-env",
         "{env: {}}",
         ".env: expected variable names with their values, ",
     ),
-    BadWhen("null", "{hostname: }", ".hostname: expected a pattern or a list of "),
-    BadWhen("text", "laptop", ": expected a mapping with one or more of env, "),
-    BadWhen(
+    BadConditions(
+        "null", "{hostname: }", ".hostname: expected a pattern or a list of "
+    ),
+    BadConditions(
+        "text", "laptop", ": expected a mapping such as {hostname: laptop}, "
+    ),
+    BadConditions(
+        "expression",
+        "hostname == 'laptop'",
+        ": expected a mapping such as {hostname: laptop}, not an expression; "
+        "it takes one or more of env, hostname, username, unix_group",
+    ),
+    BadConditions(
         "boolean",
         "{env: {CI: true}}",
         ".env.CI: read as True, not as text; put the value in quotes, "
         "or use '*' to accept any value",
     ),
-    BadWhen(
+    BadConditions(
         "number-in-list",
         "{username: [ana, 7]}",
         ".username: read as 7, not as text; put the value in quotes",
     ),
-    BadWhen(
+    BadConditions(
         "empty-list",
         "{hostname: []}",
         ".hostname: expected a pattern or a list of patterns",
     ),
-    BadWhen(
+    BadConditions(
         "negation",
         "{hostname: {not: laptop}}",
         ".hostname: expected a pattern or a list of patterns",
     ),
-    BadWhen(
+    BadConditions(
         "env-text",
         "{env: CI}",
         ".env: expected variable names with their values, "
         "for example env: {VCSPULL_ROLE: web}",
     ),
-    BadWhen("env-name", "{env: {A=B: x}}", ".env: 'A=B' is not a variable name"),
+    BadConditions("env-name", "{env: {A=B: x}}", ".env: 'A=B' is not a variable name"),
 ]
 
 
 @pytest.mark.parametrize(
-    list(BadWhen._fields),
+    list(BadConditions._fields),
     BAD_CONDITIONS,
     ids=[case.test_id for case in BAD_CONDITIONS],
 )
 def test_bad_condition_names_the_file_the_entry_and_the_fix(
     test_id: str,
-    when: str,
+    conditions: str,
     message: str,
     tmp_path: pathlib.Path,
 ) -> None:
     """A condition that cannot be read stops the load, and fails the schema."""
     with pytest.raises(exc.VCSPullError) as error:
-        _reason(when, tmp_path)
+        _reason(conditions, tmp_path)
 
     path = tmp_path / "repos.yaml"
-    assert str(error.value).startswith(f"{path}: '~/code/' -> 'flask'.when{message}")
+    assert str(error.value).startswith(f"{path}: '~/code/' -> 'flask'.if{message}")
     assert not SCHEMA.is_valid(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
@@ -248,8 +260,7 @@ def test_condition_beside_the_url_says_where_it_goes(tmp_path: pathlib.Path) -> 
     with pytest.raises(exc.VCSPullError) as error:
         load_configs([path])
     assert str(error.value) == (
-        f"{path}: '~/code/' -> 'flask'.hostname: "
-        "unknown key; conditions go under 'when'"
+        f"{path}: '~/code/' -> 'flask'.hostname: unknown key; conditions go under 'if'"
     )
 
 
@@ -262,26 +273,26 @@ def test_env_name_read_as_a_boolean_is_an_error(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     ("content", "place"),
     [
-        ("when: {{hostname: laptop}}\n~/code/: {{flask: {url}}}\n", "'when'"),
-        ("when: {{host: laptop}}\n~/code/: {{flask: {url}}}\n", "'when'"),
+        ("if: {{hostname: laptop}}\n~/code/: {{flask: {url}}}\n", "'if'"),
+        ("if: {{host: laptop}}\n~/code/: {{flask: {url}}}\n", "'if'"),
         ("env: {{ROLE: web}}\n~/code/: {{flask: {url}}}\n", "'env'"),
         ("hostname: laptop\n~/code/: {{flask: {url}}}\n", "'hostname'"),
-        ("when:\n~/code/: {{flask: {url}}}\n", "'when'"),
+        ("if:\n~/code/: {{flask: {url}}}\n", "'if'"),
         (
-            ".laptop: &on {{hostname: laptop}}\n~/code/: {{flask: {{when: *on}}}}\n",
+            ".laptop: &on {{hostname: laptop}}\n~/code/: {{flask: {{if: *on}}}}\n",
             "'.laptop'",
         ),
         (
-            "~/code/: {{when: {{host: laptop}}, flask: {url}}}\n",
-            "'~/code/' -> 'when'",
+            "~/code/: {{if: {{host: laptop}}, flask: {url}}}\n",
+            "'~/code/' -> 'if'",
         ),
         (
             "~/code/: {{hostname: laptop, flask: {url}}}\n",
             "'~/code/' -> 'hostname'",
         ),
         (
-            "~/code/: {{flask: {url}}}\n~/code/: {{when: {{username: ana}}}}\n",
-            "'~/code/' -> 'when'",
+            "~/code/: {{flask: {url}}}\n~/code/: {{if: {{username: ana}}}}\n",
+            "'~/code/' -> 'if'",
         ),
     ],
     ids=[
@@ -305,7 +316,7 @@ def test_condition_outside_an_entry_is_an_error(
     """Read as a workspace root, it would hold back nothing in the file."""
     path = write_config(home / ".vcspull.yaml", content.format(url=FLASK))
     before = path.read_text(encoding="utf-8")
-    problem = f"{place}: conditions go under 'when' on each entry, next to 'repo'"
+    problem = f"{place}: conditions go under 'if' on each entry, next to 'repo'"
 
     with pytest.raises(exc.VCSPullError) as error:
         load_configs([path])
@@ -327,7 +338,7 @@ def test_condition_outside_an_entry_is_an_error(
 
     cli(["add", "~/code/ripgrep", "--url", RIPGREP, "--yes"])
     assert "ripgrep" in path.read_text(encoding="utf-8")
-    with pytest.raises(exc.VCSPullError, match="conditions go under 'when'"):
+    with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
         load_configs([path])
 
 
@@ -350,14 +361,14 @@ def test_writers_find_a_misplaced_condition_in_an_earlier_section(
     with contextlib.suppress(SystemExit):
         cli(command)
 
-    assert "'~/code/' -> 'hostname': conditions go under 'when'" in caplog.text
+    assert "'~/code/' -> 'hostname': conditions go under 'if'" in caplog.text
     assert path.read_text(encoding="utf-8") == content
     with contextlib.suppress(SystemExit):
         cli(["config", "ls"])
     assert "user  ~/.vcspull.yaml  0 repos" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("name", ["when", *CONDITIONS])
+@pytest.mark.parametrize("name", ["if", *CONDITIONS])
 def test_only_a_repository_can_be_named_like_a_condition(
     name: str,
     tmp_path: pathlib.Path,
@@ -381,7 +392,7 @@ def test_only_a_repository_can_be_named_like_a_condition(
         f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n",
     ):
         write_config(path, content)
-        with pytest.raises(exc.VCSPullError, match="conditions go under 'when'"):
+        with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
             load_configs([path])
         assert not SCHEMA.is_valid(yaml.safe_load(content)), content
 
@@ -440,8 +451,8 @@ def test_facts_need_no_unix_modules_and_no_command(
         home / ".vcspull.yaml",
         f"""\
 ~/code/:
-  django: {{repo: {DJANGO}, when: {{unix_group: '*'}}}}
-  flask: {{repo: {FLASK}, when: {{username: '*', hostname: '*', env: {{HOME: '*'}}}}}}
+  django: {{repo: {DJANGO}, if: {{unix_group: '*'}}}}
+  flask: {{repo: {FLASK}, if: {{username: '*', hostname: '*', env: {{HOME: '*'}}}}}}
 """,
     )
     script = """\
@@ -480,7 +491,7 @@ def test_facts_need_no_unix_modules_and_no_command(
 
 @pytest.mark.parametrize(
     ("condition", "reads"),
-    [("", 0), ("when: {username: ana}", 1)],
+    [("", 0), ("if: {username: ana}", 1)],
     ids=["without-conditions", "with-conditions"],
 )
 def test_facts_are_read_once_and_only_for_conditions(
@@ -520,8 +531,8 @@ def test_facts_are_read_once_and_only_for_conditions(
 
 CONDITIONAL = f"""\
 ~/code/:
-  django: {{repo: {DJANGO}, when: {{env: {{VCSPULL_ROLE: web}}}}}}
-  flask: {{repo: {FLASK}, when: {{username: ana}}}}
+  django: {{repo: {DJANGO}, if: {{env: {{VCSPULL_ROLE: web}}}}}}
+  flask: {{repo: {FLASK}, if: {{username: ana}}}}
   ripgrep: {RIPGREP}
 """
 
@@ -616,7 +627,7 @@ def test_summary_counts_skipped_entries(
     """A run where nothing applies says so and succeeds, in text and in JSON."""
     write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, when: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
     )
     cli(["sync", "--exit-on-error", *arguments])
     output = capsys.readouterr().out
@@ -645,7 +656,7 @@ def test_sync_leaves_a_skipped_checkout_alone(
         home / ".vcspull.yaml",
         f"~/code/:\n  django: git+file://{remote}\n"
         f"  flask:\n    repo: git+file://{remote}\n"
-        "    when: {env: {VCSPULL_ROLE: web}}\n",
+        "    if: {env: {VCSPULL_ROLE: web}}\n",
     )
 
     cli(["sync", "--all"])
@@ -719,7 +730,7 @@ def worktrees(home: pathlib.Path, remote: pathlib.Path) -> pathlib.Path:
     cli(["sync", "--all"])
     cli(["worktree", "sync"])
     assert (home / "flask-3.0").is_dir()
-    write_config(config_path, f"{entry}    when: {{env: {{VCSPULL_ROLE: web}}}}\n")
+    write_config(config_path, f"{entry}    if: {{env: {{VCSPULL_ROLE: web}}}}\n")
     return home
 
 
@@ -743,7 +754,7 @@ def test_worktree_prune_keeps_what_a_skipped_definition_names(
     # So is one named only by a definition that applies and is overridden.
     base = worktrees / ".config" / "vcspull" / "base.yaml"
     config_path.write_text(base.read_text(encoding="utf-8"))
-    base.write_text(content.replace("    when: {env: {VCSPULL_ROLE: web}}\n", ""))
+    base.write_text(content.replace("    if: {env: {VCSPULL_ROLE: web}}\n", ""))
     cli(["worktree", "prune"])
     assert not list(worktrees.glob("flask-*"))
 
@@ -809,7 +820,7 @@ def test_skipped_entry_can_be_in_the_home_of_another_machines_user(
         f"  flask:\n    repo: git+file://{remote}\n"
         "    path: ~nosuchuser/flask\n"
         "    worktrees: [{dir: ~nosuchuser/flask-3.0, tag: 3.0.0}]\n"
-        "    when: {username: nosuchuser}\n",
+        "    if: {username: nosuchuser}\n",
     )
 
     cli(command.split())
@@ -827,7 +838,7 @@ def test_unknown_home_is_reported_in_the_definition_that_applies(
     entry = f"~/code/:\n  flask:\n    repo: {FLASK}\n    path: ~nosuchuser/flask\n"
     write_config(home / ".config" / "vcspull" / "base.yaml", entry)
     write_config(
-        home / ".vcspull.yaml", f"{entry}    when: {{env: {{VCSPULL_ROLE: web}}}}\n"
+        home / ".vcspull.yaml", f"{entry}    if: {{env: {{VCSPULL_ROLE: web}}}}\n"
     )
 
     with pytest.raises(SystemExit) as error:
@@ -858,7 +869,7 @@ def test_stronger_definition_wins_only_where_it_applies(
     write_config(
         home / ".vcspull.yaml",
         "~/code/:\n  flask:\n    repo: git+https://github.com/ana/flask.git\n"
-        "    when: {env: {VCSPULL_ROLE: web}}\n",
+        "    if: {env: {VCSPULL_ROLE: web}}\n",
     )
     monkeypatch.setenv("VCSPULL_ROLE", role)
 
@@ -901,7 +912,7 @@ def test_falling_back_to_another_checkout_is_announced(
     )
     write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{{entry.rstrip(', ')}, when: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{{entry.rstrip(', ')}, if: {{username: root}}}}\n",
     )
     warning = (
         "~/.vcspull.yaml does not override ~/.config/vcspull/base.yaml for "
@@ -917,8 +928,8 @@ def test_new_condition_must_be_compared(tmp_path: pathlib.Path) -> None:
     """A name that is accepted and never compared would match every machine."""
     nowhere = Machine(env={}, hostname="", username="", unix_groups=frozenset())
     for name in CONDITIONS:
-        when = f"{{{name}: {'{ROLE: web}' if name == 'env' else 'web'}}}"
-        assert _reason(when, tmp_path, nowhere), name
+        conditions = f"{{{name}: {'{ROLE: web}' if name == 'env' else 'web'}}}"
+        assert _reason(conditions, tmp_path, nowhere), name
 
 
 def test_skip_line_tells_entries_of_one_name_apart(
@@ -928,7 +939,7 @@ def test_skip_line_tells_entries_of_one_name_apart(
     """Two roots can hold a ``docs``, and only one of them is skipped here."""
     write_config(
         home / ".vcspull.yaml",
-        f"~/work/: {{docs: {{repo: {FLASK}, when: {{username: root}}}}}}\n"
+        f"~/work/: {{docs: {{repo: {FLASK}, if: {{username: root}}}}}}\n"
         f"~/code/: {{docs: {DJANGO}}}\n",
     )
 
@@ -948,7 +959,7 @@ def test_strongest_definition_is_reported_when_none_applies(
     ):
         write_config(
             path,
-            f"~/code/:\n  flask: {{repo: {FLASK}, when: {{username: {user}}}}}\n",
+            f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: {user}}}}}\n",
         )
 
     [repo] = load_scoped_configs()
@@ -958,10 +969,10 @@ def test_strongest_definition_is_reported_when_none_applies(
 def test_condition_does_not_carry_over_to_a_stronger_definition(
     home: pathlib.Path,
 ) -> None:
-    """The stronger entry leaves ``when:`` out, so it applies everywhere."""
+    """The stronger entry leaves ``if:`` out, so it applies everywhere."""
     write_config(
         home / ".config" / "vcspull" / "base.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, when: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
     )
     write_config(home / ".vcspull.yaml", f"~/code/:\n  flask: {FLASK}\n")
 
@@ -984,7 +995,7 @@ def test_sections_of_one_file_are_joined_before_conditions_are_checked(
         home / ".vcspull.yaml",
         f"""\
 ~/code/:
-  flask: {{repo: {FLASK}, when: {{username: root}}}}
+  flask: {{repo: {FLASK}, if: {{username: root}}}}
 ~/code/:
   flask: {{repo: {FLASK}{options}}}
 """,
@@ -1009,7 +1020,7 @@ def test_project_file_cannot_ask_about_variables(
         project / ".vcspull.yaml",
         f"""\
 ./vendor/:
-  "{name}": {{repo: {FLASK}, rev: main, when: {{env: {{HOME: '*'}}}}}}
+  "{name}": {{repo: {FLASK}, rev: main, if: {{env: {{HOME: '*'}}}}}}
 """,
     )
     before = path.read_text(encoding="utf-8")
@@ -1020,7 +1031,7 @@ def test_project_file_cannot_ask_about_variables(
     cli(["fmt", "--all", "--write"])
     cli(["migrate", "--all", "--write"])
     messages = [record.getMessage() for record in caplog.records]
-    reason = f"project configs cannot use when.env, as '{name}' does"
+    reason = f"project configs cannot use if.env, as '{name}' does"
     assert sum(reason in text for text in messages) >= 3
 
     checkout = str(project / "vendor" / "ripgrep")
@@ -1051,7 +1062,7 @@ def test_project_file_can_use_other_conditions(
     monkeypatch.chdir(project)
     path = write_config(
         project / ".vcspull.yaml",
-        f"./vendor/:\n  flask: {{repo: {FLASK}, when: {{hostname: laptop.local}}}}\n",
+        f"./vendor/:\n  flask: {{repo: {FLASK}, if: {{hostname: laptop.local}}}}\n",
     )
     for config_path in (None, path):
         [repo] = load_scoped_configs(config_path, machine=LAPTOP)
@@ -1067,7 +1078,7 @@ def test_alias_stays_protected_while_its_definition_is_skipped(
     write_config(
         home / ".vcspull.yaml",
         "~/clone/vendor/:\n"
-        f"  flask: {{repo: {FLASK}, alias: fl, when: {{username: root}}}}\n",
+        f"  flask: {{repo: {FLASK}, alias: fl, if: {{username: root}}}}\n",
     )
     (home / "clone").mkdir()
     monkeypatch.chdir(home / "clone")
@@ -1122,8 +1133,8 @@ def test_writers_treat_a_skipped_entry_as_configured(
   flask:
     repo: {FLASK}
     rev: main
-    when: {{env: {{VCSPULL_ROLE: [web, all]}}, hostname: 'nowhere-*'}}
-  django: {{repo: {DJANGO}, when: {{username: root}}}}
+    if: {{env: {{VCSPULL_ROLE: [web, all]}}, hostname: 'nowhere-*'}}
+  django: {{repo: {DJANGO}, if: {{username: root}}}}
 """,
     )
     before = path.read_text(encoding="utf-8")
@@ -1139,7 +1150,7 @@ def test_writers_treat_a_skipped_entry_as_configured(
     assert path.read_text(encoding="utf-8") != before
     written = yaml.safe_load(path.read_text(encoding="utf-8"))
     entries = [
-        (name, entry.get("when") if isinstance(entry, dict) else None)
+        (name, entry.get("if") if isinstance(entry, dict) else None)
         for section in written.values()
         for name, entry in section.items()
         if name != "ripgrep"
@@ -1157,7 +1168,7 @@ def test_add_does_not_repeat_a_skipped_entry(home: pathlib.Path) -> None:
     """The entry is configured, whatever machine ``add`` runs on."""
     path = write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, when: {{hostname: 'nowhere-*'}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{hostname: 'nowhere-*'}}}}\n",
     )
     before = path.read_text(encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(home / "code" / "flask")], check=True)
@@ -1177,8 +1188,8 @@ def test_add_alias_counts_entries_of_other_machines(
         home / ".vcspull.yaml",
         f"""\
 ~/code/:
-  flask: {{repo: {FLASK}, when: {{username: root}}}}
-  django: {{repo: {DJANGO}, alias: web, when: {{username: root}}}}
+  flask: {{repo: {FLASK}, if: {{username: root}}}}
+  django: {{repo: {DJANGO}, alias: web, if: {{username: root}}}}
 """,
     )
     subprocess.run(["git", "init", "-q", str(home / "code" / "flask")], check=True)
@@ -1189,7 +1200,7 @@ def test_add_alias_counts_entries_of_other_machines(
     cli(["add", "~/code/flask", "--url", FLASK, "--alias", "fl", "--yes"])
 
     entry = yaml.safe_load(path.read_text(encoding="utf-8"))["~/code/"]["flask"]
-    assert entry == {"repo": FLASK, "alias": "fl", "when": {"username": "root"}}
+    assert entry == {"repo": FLASK, "alias": "fl", "if": {"username": "root"}}
 
 
 def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
@@ -1203,7 +1214,7 @@ def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
     )
     stronger = write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, when: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
     )
     subprocess.run(["git", "init", "-q", str(home / "code" / "flask")], check=True)
     add = ["add", "~/code/flask", "--alias", "fl", "--yes"]
@@ -1216,7 +1227,7 @@ def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
     ) in caplog.text
 
     cli(add)
-    assert "applies only where its 'when:' matches" in caplog.text
+    assert "applies only where its 'if:' matches" in caplog.text
     assert "alias: fl" in stronger.read_text(encoding="utf-8")
 
 
@@ -1238,9 +1249,9 @@ def test_new_entry_among_conditional_ones_says_that_it_has_none(
     caplog.set_level(logging.INFO)
     write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, when: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
     )
-    # The first new entry has no `when:`, so the second is no longer alone.
+    # The first new entry has no `if:`, so the second is no longer alone.
     for name, url, stands_out in (
         ("ripgrep", RIPGREP, True),
         ("django", DJANGO, False),
@@ -1253,7 +1264,7 @@ def test_new_entry_among_conditional_ones_says_that_it_has_none(
         caplog.clear()
         cli([argument.format(name=name) for argument in command])
 
-        note = "no 'when:', so it applies on every machine"
+        note = "no 'if:', so it applies on every machine"
         assert (note in caplog.text) is stands_out, name
 
 
@@ -1273,14 +1284,14 @@ def test_fmt_says_how_to_keep_two_definitions(
         home / ".vcspull.yaml",
         f"~/code/: {{flask: {FLASK}}}\n"
         f"{root.format(home=home)}: "
-        f"{{flask: {{repo: {FLASK}, when: {{username: ana}}{options}}}}}\n",
+        f"{{flask: {{repo: {FLASK}, if: {{username: ana}}{options}}}}}\n",
     )
 
     cli(["fmt", "--write"])
 
     [section] = yaml.safe_load(path.read_text(encoding="utf-8")).values()
-    assert ("when" in section["flask"]) == bool(options)
-    advice = "for 'when:' to choose between two definitions, put them in two files"
+    assert ("if" in section["flask"]) == bool(options)
+    advice = "for 'if:' to choose between two definitions, put them in two files"
     assert advice in caplog.text
 
 
@@ -1332,17 +1343,17 @@ def _import_flask(path: pathlib.Path) -> int:
 
 
 def test_import_keeps_conditions(home: pathlib.Path) -> None:
-    """``import --sync`` updates the URL of a skipped entry and keeps ``when:``."""
+    """``import --sync`` updates the URL of a skipped entry and keeps ``if:``."""
     path = write_config(
         home / ".vcspull.yaml",
         "~/code/:\n  flask:\n    repo: git+https://github.com/mitsuhiko/flask.git\n"
-        "    when: {hostname: 'nowhere-*'}\n",
+        "    if: {hostname: 'nowhere-*'}\n",
     )
     assert _import_flask(path) == 0
 
     [entry] = yaml.safe_load(path.read_text(encoding="utf-8"))["~/code/"].values()
     assert "pallets" in entry["repo"]
-    assert entry["when"] == {"hostname": "nowhere-*"}
+    assert entry["if"] == {"hostname": "nowhere-*"}
     assert _skipped_in(path) == {"flask"}
 
 
@@ -1354,9 +1365,9 @@ def test_import_says_that_new_entries_apply_everywhere(
     caplog.set_level(logging.INFO)
     path = write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  django: {{repo: {DJANGO}, when: {{username: root}}}}\n",
+        f"~/code/:\n  django: {{repo: {DJANGO}, if: {{username: root}}}}\n",
     )
-    note = "New entries under ~/code/ have no 'when:', so they apply on every machine"
+    note = "New entries under ~/code/ have no 'if:', so they apply on every machine"
 
     assert _import_flask(path) == 0
     assert caplog.messages.count(note) == 1
@@ -1368,13 +1379,13 @@ def test_import_says_that_new_entries_apply_everywhere(
 
 def test_import_leaves_a_misplaced_condition_for_the_loader(home: pathlib.Path) -> None:
     """Its own entry is right, and the next command that reads the file objects."""
-    path = write_config(home / ".vcspull.yaml", "~/code/: {when: {hostname: laptop}}\n")
+    path = write_config(home / ".vcspull.yaml", "~/code/: {if: {hostname: laptop}}\n")
 
     assert _import_flask(path) == 0
 
     section = yaml.safe_load(path.read_text(encoding="utf-8"))["~/code/"]
-    assert section.keys() == {"flask", "when"}
-    with pytest.raises(exc.VCSPullError, match="conditions go under 'when'"):
+    assert section.keys() == {"flask", "if"}
+    with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
         load_configs([path])
 
 
@@ -1389,7 +1400,7 @@ def test_alias_is_shared_only_between_entries_that_apply(
         f"""\
 ~/code/:
   flask: {{repo: {FLASK}, alias: web}}
-  django: {{repo: {DJANGO}, alias: web, when: {{username: root}}}}
+  django: {{repo: {DJANGO}, alias: web, if: {{username: root}}}}
 """,
     )
     for username, clashes in (("ana", 0), ("root", 1)):

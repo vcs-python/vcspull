@@ -87,7 +87,7 @@ $ vcspull fmt \
     --write
 ```
 
-Entries carrying `alias` or {ref}`when <config-conditions>` keep the mapping
+Entries carrying `alias` or {ref}`if <config-conditions>` keep the mapping
 form without a warning, because a bare URL string cannot hold either. Entries
 carrying other configuration
 (`working_copy`, `git`/`hg`/`svn` blocks, `shell_command_after`, custom remotes,

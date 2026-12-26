@@ -11,23 +11,23 @@
   ripgrep: git+https://github.com/BurntSushi/ripgrep.git
   ansible:
     repo: git+https://github.com/ansible/ansible.git
-    when:
+    if:
       hostname: ci-*
       username: [deploy, runner]
   compose:
     repo: git+https://github.com/docker/compose.git
-    when:
+    if:
       unix_group: docker
 
 ~/code/web/:
   caddy:
     repo: git+https://github.com/caddyserver/caddy.git
-    when:
+    if:
       env:
         VCSPULL_ROLE: web
 
 ~/code/c/:
   linux:
     repo: git+https://github.com/torvalds/linux.git
-    when:
+    if:
       hostname: workstation-*

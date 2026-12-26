@@ -116,7 +116,7 @@ own directory ({ref}`ADR 0002 <adr-structural-project-containment>`).
 
 A project config is *contained* when the file is not a symlink outside its
 directory, sets no Mercurial command options (`hg.ssh`, `hg.remote_cmd`), uses
-no {ref}`condition on a variable <config-conditions-project>` (`when.env`), and
+no {ref}`condition on a variable <config-conditions-project>` (`if.env`), and
 every repository checkout, merge identity, and linked worktree it declares
 resolves at or beneath the directory holding that config. The check runs over
 destinations, not over the workspace roots you wrote — a repository entry can

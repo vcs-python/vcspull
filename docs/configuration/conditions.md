@@ -11,18 +11,18 @@ it runs on, syncs the entries that apply, and leaves the others alone. If every
 machine should have every repository, you can stop reading; everything here is
 optional.
 
-Add `when:` to an entry, next to `repo:`. An entry that is only a URL has to be
+Add `if:` to an entry, next to `repo:`. An entry that is only a URL has to be
 written with `repo:` first. In `~/.vcspull.yaml`:
 
 ```yaml
 ~/code/python/:
   django:
     repo: git+https://github.com/django/django.git
-    when:
+    if:
       hostname: workstation-*
   flask:
     repo: git+https://github.com/pallets/flask.git
-    when:
+    if:
       env:
         VCSPULL_ROLE: [web, all]
   requests: git+https://github.com/psf/requests.git
@@ -39,7 +39,7 @@ $ vcspull list
 ```
 
 :::{warning}
-vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `when:`. Older
+vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `if:`. Older
 releases ignore the key and sync the entry everywhere. Upgrade every machine
 that shares a configuration before you add it.
 :::
@@ -58,11 +58,11 @@ it would clone `django` as well.
 | `unix_group` | The names of the Unix groups you are in, as `id -Gn` prints them |
 | `env` | Environment variables, each with the value it should have |
 
-An entry applies when every key under `when:` matches. Each key takes one
+An entry applies when every key under `if:` matches. Each key takes one
 pattern or a list, and one match in the list is enough:
 
 ```yaml
-when:
+if:
   hostname: [workstation-*, desktop]
   unix_group: docker
 ```
@@ -71,16 +71,16 @@ This entry applies on `workstation-2` and on `desktop`, if you are in the
 `docker` group there.
 
 - A pattern is a glob, as in `vcspull list 'django*'`, and has to match the
-  whole value. Quote one that
-  starts with `*` or `[`, which mean something else in YAML, and values such as
-  `'true'` or `'1'`, which YAML does not read as text.
+  whole value. Quote one that starts with `*` or `[`, which mean something else
+  in YAML, and values such as `'true'` or `'1'`, which YAML does not read as
+  text.
 - Some machines print a full name such as `laptop.example.com` for `hostname`.
   `[laptop, laptop.*]` matches both forms.
 - Hostnames ignore case. Everything else is case-sensitive.
 - A variable that is not set never matches. `'*'` matches any value, so
   `env: {CI: '*'}` means that `CI` is set. Windows stores the names of variables
   in upper case, so write them that way.
-- Write each key under `when:` once, and list all variables under one `env:`. If
+- Write each key under `if:` once, and list all variables under one `env:`. If
   a key is repeated, vcspull warns and uses only the last.
 - There is no "not". List the machines that should have the entry, or give them
   a variable.
@@ -107,7 +107,7 @@ A misspelled key is an error in every command that uses the entries, such as
 ~/code/python/:
   django:
     repo: git+https://github.com/django/django.git
-    when:
+    if:
       host: laptop
 ```
 
@@ -115,7 +115,7 @@ the message names the file, the entry, and the keys to choose from:
 
 ```vcspull-console
 $ vcspull list --file invalid.yaml
-vcspull: invalid.yaml: '~/code/python/' -> 'django'.when.host: unknown condition; expected one of env, hostname, username, unix_group
+vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group
 ```
 
 Conditions written at the top of the file or directly under a workspace root are
@@ -225,7 +225,7 @@ same workspace root are joined, and one definition of an entry is kept whether
 it applies or not. When a command writes the file back, the other one is gone,
 with a warning.
 
-A stronger entry without `when:` applies everywhere. Unlike an alias, a
+A stronger entry without `if:` applies everywhere. Unlike an alias, a
 condition in your own files does not carry over to a project file that defines
 the entry again.
 
@@ -251,17 +251,17 @@ set `LOGNAME` can change what they decide.
 {ref}`vcspull import <cli-import>`, {ref}`vcspull fmt <cli-fmt>`, and
 {ref}`vcspull migrate <cli-migrate>` do not check conditions. An entry skipped
 here counts as configured in the same way as one that applies, and keeps its
-`when:`.
+`if:`.
 
 When two files define an entry, `add --alias` edits the stronger definition,
-also where that one is skipped, and says so if it has a `when:`. To give the
+also where that one is skipped, and says so if it has an `if:`. To give the
 weaker one an alias, edit its file. An alias counts as taken even if only an
 entry for another machine has it.
 
 No command writes a condition, so an entry that `add`, `discover`, or `import`
 puts in applies on every machine until you edit the file. They say so when every
-other entry under that workspace root has a `when:`. Every entry needs its own
-`when:`, which adds up. A YAML anchor can state a condition once, but a command
+other entry under that workspace root has an `if:`. Every entry needs its own
+`if:`, which adds up. A YAML anchor can state a condition once, but a command
 that rewrites the file may write it out again on each entry. A server that needs
 two repositories out of fifty would need a condition on the other forty-eight.
 There a file of its own is shorter:

@@ -27,7 +27,7 @@ from vcspull.config import (
     warn_repeated_keys,
 )
 from vcspull.exc import MultipleConfigError
-from vcspull.validator import misplaced_when
+from vcspull.validator import misplaced_conditions
 
 log = logging.getLogger(__name__)
 
@@ -180,7 +180,7 @@ def migrate_single_config(
         if log.isEnabledFor(logging.DEBUG):
             traceback.print_exc()
         return False
-    if problem := misplaced_when(top_level_items or raw_config.items()):
+    if problem := misplaced_conditions(top_level_items or raw_config.items()):
         log.error("%s: %s", PrivatePath(config_file_path), problem)
         return False
 

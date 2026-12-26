@@ -270,7 +270,7 @@ def build_schema() -> dict[str, t.Any]:
         "type": "string",
         "pattern": r"^(?:[^/:]*|/[\s\S]*|[^*]*\*[\s\S]*)" + STRICT_END,
     }
-    keys = ("when", *CONDITIONS)
+    keys = ("if", *CONDITIONS)
     workspace["not"] = {"anyOf": [holds(key, no_url) for key in keys]}
     only_conditions = {
         "type": "object",
@@ -320,12 +320,16 @@ def build_schema() -> dict[str, t.Any]:
             {"type": "array", "minItems": 1, "items": {"type": "string"}},
         ]
     }
-    when = definitions["WhenDict"]
-    when["minProperties"] = 1
+    # `if` is a keyword, so its type has no field docstring to take this from.
+    props["if"]["description"] = (
+        "Where the entry applies. Elsewhere vcspull reports it and leaves it alone."
+    )
+    conditions = definitions["ConditionsDict"]
+    conditions["minProperties"] = 1
     for key in ("hostname", "username", "unix_group"):
-        set_prop(when["properties"], key, patterns)
+        set_prop(conditions["properties"], key, patterns)
     set_prop(
-        when["properties"],
+        conditions["properties"],
         "env",
         {
             "type": "object",

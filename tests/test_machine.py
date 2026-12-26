@@ -1,4 +1,4 @@
-"""Tests for the facts that ``when:`` conditions are compared with."""
+"""Tests for the facts that ``if:`` conditions are compared with."""
 
 from __future__ import annotations
 

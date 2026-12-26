@@ -32,7 +32,7 @@ prompt, so a condition may compare values and must never run a command.
 
 ## Decision
 
-An entry may carry `when:`, a mapping of conditions. The entry applies on a
+An entry may carry `if:`, a mapping of conditions. The entry applies on a
 machine that meets all of them. Anywhere else vcspull reports it as skipped,
 says why, and leaves the checkout alone. {ref}`config-conditions` is the guide
 for users. With this in `~/.vcspull.yaml`:
@@ -41,11 +41,11 @@ for users. With this in `~/.vcspull.yaml`:
 ~/code/python/:
   django:
     repo: git+https://github.com/django/django.git
-    when:
+    if:
       hostname: workstation-*
   flask:
     repo: git+https://github.com/pallets/flask.git
-    when:
+    if:
       env:
         VCSPULL_ROLE: [web, all]
   requests: git+https://github.com/psf/requests.git
@@ -62,17 +62,14 @@ $ vcspull list
 
 ### The key
 
-1. `when:` holds one or more of `env`, `hostname`, `username`, and
+1. `if:` holds one or more of `env`, `hostname`, `username`, and
    `unix_group`. All of them must match.
 2. Each takes one pattern or a list of patterns, and any pattern in the list
    may match. `env` maps variable names to patterns, and every variable named
-   must match. The name comes from
-   [Ansible](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_conditionals.html),
-   and little else does. Its `when` is a Jinja expression or a list of them that
-   must all hold, and an undefined variable is an error there. Here the value is
-   a mapping, because a condition compares values and evaluates nothing. "Any"
-   is the only useful reading of a list of hostnames, and lists read the same
-   under every key. An entry that needs two Unix groups at once cannot say so.
+   must match. The value is a mapping and not an expression, because a condition
+   compares values and evaluates nothing. "Any" is the only useful reading of a
+   list of hostnames, and lists read the same under every key. An entry that
+   needs two Unix groups at once cannot say so.
 3. A pattern is a glob, as in `vcspull list 'django*'`, and covers the whole
    value. `'[!w]*'` is the one form of negation a glob has. git also accepts `^`
    there, classes such as `[[:digit:]]`, and a backslash before a special
@@ -91,29 +88,30 @@ $ vcspull list
    ~/code/python/:
      django:
        repo: git+https://github.com/django/django.git
-       when:
+       if:
          host: laptop
    ```
 
    ```vcspull-console
    $ vcspull list --file invalid.yaml
-   vcspull: invalid.yaml: '~/code/python/' -> 'django'.when.host: unknown condition; expected one of env, hostname, username, unix_group
+   vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group
    ```
 
-   YAML has errors of its own here, such as a pattern `*` without quotes. The
-   message for those names the file and the line too.
+   An expression, such as `if: hostname == 'laptop'`, is an error that shows a
+   mapping to write instead. YAML has errors of its own here, such as a pattern
+   `*` without quotes. The message for those names the file and the line too.
 
    Conditions written outside an entry are an error, and {ref}`discover
    <cli-discover>`, {ref}`fmt <cli-fmt>`, and {ref}`migrate <cli-migrate>`
    refuse to rewrite the file. {ref}`add <cli-add>` and {ref}`import
    <cli-import>` still put their entry in and leave the misplaced conditions as
    they are, so the next command that loads the file reports them. v1.74.0 reads
-   a top-level `when: {hostname: laptop}` as a workspace root holding a
+   a top-level `if: {hostname: laptop}` as a workspace root holding a
    repository called `hostname`, and syncs every entry in the file. At the top
-   level, a mapping counts as misplaced if it is called `when` or like a
+   level, a mapping counts as misplaced if it is called `if` or like a
    condition, or if all its keys are conditions, unless something in it looks
    like a repository. Under a workspace root the same goes for each of those
-   names. A repository or a directory called `when` or `env` still loads. A
+   names. A repository or a directory called `if` or `env` still loads. A
    repository is a mapping with `repo:`, or a string with a `/` or a `:`. A
    string that starts with `/` or contains `*` is not one: v1.74.0 loads it and
    can never sync it. So `env: {DOCKER_HOST: 'unix:///run/docker.sock'}` at the
@@ -125,7 +123,7 @@ $ vcspull list
    and the names of the Unix groups the process is in. The login name is the
    first of `LOGNAME`, `USER`, `LNAME`, and `USERNAME` that is not empty, or
    else the one in the password database. Facts are read once per command, and
-   only if an entry has `when:`. Checking a condition runs no command. The code
+   only if an entry has `if:`. Checking a condition runs no command. The code
    that compares gets the facts as a plain value, so a test passes in the
    machine it needs and patches nothing.
 6. An environment variable that is not set never matches. `'*'` matches any
@@ -190,7 +188,7 @@ $ vcspull list
       {ref}`ADR 0001 <adr-repository-aliases>` gives an alias that a stronger
       file takes away a warning of its own, with both definitions listed. There
       the alias is gone; here it is in use on another machine.
-    - A stronger entry without `when:` applies everywhere. A project file can
+    - A stronger entry without `if:` applies everywhere. A project file can
       lift a condition this way. An alias is protected from that, and a
       condition is not: it says where one definition applies, not what the
       repository is called, and a project file reaches only its own directory.
@@ -202,7 +200,7 @@ $ vcspull list
       `discover` and `fmt` join other spellings too, as in v1.74.0. When a
       command writes the joined sections back, the definition left out is gone
       from the file. The warning they print says to use two files if either
-      definition has `when:`. git reads every `includeIf` section of a file.
+      definition has `if:`. git reads every `includeIf` section of a file.
       Here joining comes first, because it decides what the file defines, and
       that is the same on every machine.
     - For the commands that read, an alias counts as shared only between entries
@@ -222,30 +220,58 @@ $ vcspull list
     in use and loads the file again to check. Here it edits the strongest
     definition and checks without conditions, so it does the same on every
     machine. Where that definition is skipped, the alias selects nothing, so the
-    preview says when an entry has a `when:`. `add --alias` also refuses an
+    preview says when an entry has an `if:`. `add --alias` also refuses an
     alias that only an entry for another machine uses. `add`, `discover`, and
     `import` write no condition. They say that the new entry applies on every
-    machine if all others under its workspace root have `when:`, where it would
+    machine if all others under its workspace root have `if:`, where it would
     stand out unnoticed.
 
 ## Options considered
 
-### `when:` on the entry (chosen)
+### The name `if` (chosen)
+
+Dotfiles already say `if` next to this file. git's
+[includeIf](https://git-scm.com/docs/git-config#_conditional_includes) has
+`hostname:` with a pattern, and
+[GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idif)
+and [GitLab](https://docs.gitlab.com/ci/yaml/#rulesif) call a condition `if`. In
+both of these it holds an expression, so people may write one here. That is why
+rule 4 answers an expression with the mapping to write.
+
+`when` is the other common name, and the closest alternative. In
+[Ansible](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_conditionals.html)
+it holds an expression. In
+[Woodpecker](https://woodpecker-ci.org/docs/usage/workflow-syntax) and
+[Drone](https://docs.drone.io/pipeline/docker/syntax/conditions/) it holds a
+mapping of patterns, as here, though mostly about a build and not a machine. It
+also means a time: Salt's scheduler takes
+[`when: 5:00pm`](https://docs.saltproject.io/en/latest/topics/jobs/index.html),
+and GitLab has [`when: delayed`](https://docs.gitlab.com/ci/yaml/#when) next to
+`if`.
+
+`match` was rejected because it reads as which repositories to select. `match:
+{hostname: github.com}` looks right and would skip the entry on every machine
+without an error.
+
+`if` is a keyword in Python, so a class body cannot declare it. `RepoEntryDict`
+takes the key from a `TypedDict` written as a call.
+
+### `if:` on the entry (chosen)
 
 The condition sits where the reader looks to learn why a repository is or is not
 here. The commands that write configuration carry an entry's keys through.
 v1.74.0 could write a list inside an entry back as `[]`, which
 [#643](https://github.com/vcs-python/vcspull/pull/643) fixed.
 
-The cost is repetition: twenty entries for one machine need `when:` twenty
-times. A YAML anchor on the `when:` of the first entry states a condition once,
+The cost is repetition: twenty entries for one machine need `if:` twenty
+times. A YAML anchor on the `if:` of the first entry states a condition once,
 but a command that rewrites the file may write it out again on every entry. A
 file that only some machines link into `~/.config/vcspull/` remains the shorter
 answer for a large set.
 
 ### A condition for a whole file
 
-One `$when:` at the top of `workstation.yaml` would cover every entry in it, and
+One `$if:` at the top of `workstation.yaml` would cover every entry in it, and
 it is the shortest form for a machine with many repositories of its own.
 Deferred to [#641](https://github.com/vcs-python/vcspull/issues/641), not
 rejected. A top-level key is a workspace root today, so every command that walks
@@ -255,12 +281,12 @@ that, and nothing here gets in the way: a file condition would hold the same
 mapping, and rule 4 already refuses a top-level mapping whose keys are all
 conditions, whatever it is called.
 
-It also needs care with older releases. v1.74.0 refuses `$when: [{hostname: …}]`
-and loads `$when: {hostname: …}` as a workspace root.
+It also needs care with older releases. v1.74.0 refuses `$if: [{hostname: …}]`
+and loads `$if: {hostname: …}` as a workspace root.
 
-### `when:` on a workspace root or a group
+### `if:` on a workspace root or a group
 
-One `when:` under `~/code/rust/` would cover every entry in that root. In a file
+One `if:` under `~/code/rust/` would cover every entry in that root. In a file
 of forty repositories where five whole roots belong to some machines, that is
 five conditions in place of thirty-three. The change is smaller than for a whole
 file: `add`, `migrate`, and plain `fmt` in v1.74.0 already carry an unknown key
@@ -269,7 +295,7 @@ have to learn that this key is not a repository. Deferred to
 [#642](https://github.com/vcs-python/vcspull/issues/642), because it raises
 questions that this record does not answer, such as whether a condition on an
 entry adds to the one on its root or replaces it. Rule 4 keeps the place free. A
-root that holds a repository called `when` could not have a condition as well.
+root that holds a repository called `if` could not have a condition as well.
 
 Groups do not exist yet
 ([#626](https://github.com/vcs-python/vcspull/issues/626)). If they get a
@@ -321,12 +347,12 @@ because none of them is meant to be secret and a variable may be.
 - One shared configuration syncs a different set on each machine. `vcspull
   status` gives the reason for each entry that is skipped, and `vcspull config
   ls` for each definition.
-- Configurations without `when:` select what they selected before. JSON rows
+- Configurations without `if:` select what they selected before. JSON rows
   gain a field, and the `status` and `sync` summaries gain a count. The
   exception is a workspace root or an entry named like a condition that holds no
   URL, as rule 4 describes. It could never be synced, and is now an error.
 - vcspull 1.69.0 through 1.74.0 refuse a file that uses the key, with
-  `'~/code/python/' -> 'django'.when: unknown key` and exit status 1. Older
+  `'~/code/python/' -> 'django'.if: unknown key` and exit status 1. Older
   releases ignore the key and sync the entry everywhere. Upgrade every machine
   that shares a configuration before adding it.
 - A condition on a variable depends on how vcspull was started. `cron` and
@@ -335,7 +361,7 @@ because none of them is meant to be secret and a variable may be.
   syncs a weaker definition as rule 12 describes.
 - Conditions choose what to sync. They protect nothing: anyone who can edit the
   file or set `LOGNAME` can change the outcome.
-- `when` is a mapping of strings and lists on an entry, a shape that carries
+- `if` is a mapping of strings and lists on an entry, a shape that carries
   over to JSON and to the planned TOML format
   ([#464](https://github.com/vcs-python/vcspull/issues/464)).
 
@@ -352,7 +378,7 @@ because none of them is meant to be secret and a variable may be.
 - [#627](https://github.com/vcs-python/vcspull/issues/627): Config cannot limit
   repositories by host, user, or environment
 - Ansible, [conditionals](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_conditionals.html):
-  the name `when`, and that a task whose condition is false is skipped
+  a task whose condition is false is skipped
 - git, [`config.c`](https://github.com/git/git/blob/b8df996/config.c):
   `includeIf` treats an unknown condition as false, the outcome rule 4 avoids
 - pytest, [`src/_pytest/skipping.py`](https://github.com/pytest-dev/pytest/blob/083dabb/src/_pytest/skipping.py):
