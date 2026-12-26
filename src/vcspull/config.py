@@ -1047,7 +1047,7 @@ def check_workspace_roots(
             raise exc.VCSPullError(msg) from error
 
 
-def _shape_problem(config: object) -> str:
+def _shape_problem(config: Mapping[str, object]) -> str:
     """Return what is wrong with a *config* that is no mapping of roots to entries.
 
     Examples
@@ -1061,7 +1061,7 @@ def _shape_problem(config: object) -> str:
     'expected workspace mappings with repository URLs or entries'
     """
     advice = "groups go on each entry, next to 'repo'"
-    for root, entries in config.items() if isinstance(config, dict) else ():
+    for root, entries in config.items():
         if root == "groups" and not is_valid_config({root: entries}):
             return f"'groups': {advice}"
         for name, entry in entries.items() if isinstance(entries, dict) else ():
