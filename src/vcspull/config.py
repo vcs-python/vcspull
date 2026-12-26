@@ -957,7 +957,17 @@ class HandleNotice:
 
 
 class _Definition(t.NamedTuple):
-    """One file's definition of an entry, and where its alias comes from."""
+    """One file's definition of an entry, and where its alias comes from.
+
+    Attributes
+    ----------
+    repo : ConfigDict
+        The expanded entry.
+    file : pathlib.Path
+        The file that defines it.
+    alias_file : pathlib.Path | None
+        The file its alias comes from, or ``None`` without an alias.
+    """
 
     repo: ConfigDict
     file: pathlib.Path
@@ -2020,7 +2030,15 @@ _SkipReason: t.TypeAlias = t.Literal[
 
 
 class _Skip(t.NamedTuple):
-    """Why a project file is skipped, and the entry that causes it."""
+    """Why a project file is skipped, and the entry that causes it.
+
+    Attributes
+    ----------
+    reason : _SkipReason
+        The limit of project files that it breaks.
+    entry : str | None
+        The place in the file, or ``None`` when the whole file is the cause.
+    """
 
     reason: _SkipReason
     entry: str | None = None
@@ -2363,7 +2381,15 @@ _LOAD_ERRORS = (exc.VCSPullError, TypeError, ValueError, OSError)
 
 
 def _load_silently(file: pathlib.Path, cwd: pathlib.Path) -> list[ConfigDict]:
-    """Return the entries of *file* without printing a warning about it."""
+    r"""Return the entries of *file* without printing a warning about it.
+
+    Examples
+    --------
+    >>> file = tmp_path / "silent.yaml"
+    >>> _ = file.write_text("/c/: {jq: git+https://example.com/jq.git}", "utf-8")
+    >>> [repo["name"] for repo in _load_silently(file, tmp_path)]
+    ['jq']
+    """
     return _load_file_repos(
         file,
         cwd,

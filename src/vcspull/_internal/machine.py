@@ -57,7 +57,15 @@ def read_machine() -> Machine:
 
 
 def _username() -> str:
-    """Return the login name, or an empty string when there is none."""
+    """Return the login name, or an empty string when there is none.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("LOGNAME", "ana")
+    ...     _username()
+    'ana'
+    """
     try:
         return getpass.getuser()
     except (ImportError, KeyError, OSError):
@@ -65,7 +73,14 @@ def _username() -> str:
 
 
 def _unix_groups() -> frozenset[str] | None:
-    """Return the names ``id -Gn`` prints, or ``None`` without Unix groups."""
+    """Return the names ``id -Gn`` prints, or ``None`` without Unix groups.
+
+    Examples
+    --------
+    >>> groups = _unix_groups()
+    >>> groups is None or all(isinstance(name, str) for name in groups)
+    True
+    """
     try:
         import grp
     except ImportError:

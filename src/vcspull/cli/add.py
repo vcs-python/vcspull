@@ -2511,7 +2511,15 @@ def handle_add_command(args: argparse.Namespace) -> int:
 
 
 def _warn_conditional(name: str, file: pathlib.Path) -> None:
-    """Say why *name*, which has an ``if:`` in *file*, is not added again."""
+    """Say why *name*, which has an ``if:`` in *file*, is not added again.
+
+    Examples
+    --------
+    >>> caplog = getfixture("caplog")
+    >>> _warn_conditional("jq", pathlib.Path("/c/work.yaml"))
+    >>> caplog.messages[0].partition(",")[0]
+    "Repository 'jq' already exists in /c/work.yaml with an 'if:'"
+    """
     log.warning(
         "Repository '%s' already exists in %s with an 'if:', and a second entry "
         "without one would apply on every machine. To change it, edit that file.",
