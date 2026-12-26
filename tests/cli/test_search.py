@@ -957,3 +957,93 @@ def test_no_selection_prints_help(
     captured = capsys.readouterr()
     assert captured.out.startswith(f"usage: vcspull {command}")
     assert captured.err == ""
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("workspace:~/code/", ["flask"]),
+        ("workspace:~/code", ["flask"]),
+        ("ws:~/code/", ["flask"]),
+        ("root:^~/code/$", ["flask"]),
+        ("workspace:^~/code$", ["flask"]),
+        ("workspace:~/study/", ["click"]),
+        ("workspace:./vendor/", ["jinja"]),
+        ("workspace:~/cod/", []),
+        ("--fixed-strings workspace:~/code/", ["flask"]),
+        ("--fixed-strings workspace:./vendor/", ["jinja"]),
+        ("--fixed-strings workspace:~/cod/", []),
+    ],
+)
+def test_search_finds_a_workspace_root_as_the_config_spells_it(
+    query: str,
+    found: list[str],
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A workspace root matches with and without its trailing slash."""
+    config_file = user_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {
+            "~/code/": {"flask": "git+https://github.com/pallets/flask.git"},
+            f"{user_path}/study/": {
+                "click": "git+https://github.com/pallets/click.git"
+            },
+            "./vendor/": {"jinja": "git+https://github.com/pallets/jinja.git"},
+        },
+    )
+
+    cli(["search", "--ndjson", *query.split(), "--file", str(config_file)])
+
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["name"] for row in rows] == found
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("/$", ["flask"]),
+        ("--invert-match /$", ["click"]),
+        ("--field name,workspace /$", []),
+        ("--field workspace /$", ["click", "flask"]),
+    ],
+)
+def test_search_adds_a_trailing_slash_only_for_a_workspace_term(
+    query: str,
+    found: list[str],
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A term for several fields searches a workspace root as it is shown."""
+    config_file = user_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {
+            "~/code/": {
+                "flask": "git+https://e.com/flask/",
+                "click": "git+https://e.com/click.git",
+            }
+        },
+    )
+
+    cli(["search", "--ndjson", *query.split(), "--file", str(config_file)])
+
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["name"] for row in rows] == found
+
+
+def test_search_ignores_a_home_the_config_spells_out(
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The home directory is shown as ``~``, so its name is not a match."""
+    config_file = user_path / ".vcspull.yaml"
+    create_test_config(
+        config_file,
+        {f"{user_path}/code/": {"flask": "git+https://e.com/pallets/flask.git"}},
+    )
+
+    cli(["search", "--ndjson", str(user_path), "--file", str(config_file)])
+
+    assert capsys.readouterr().out == ""

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
+import os
 import pathlib
 import sys
 import typing as t
@@ -577,6 +579,78 @@ def test_import_repos_user_abort(
 
     assert "Aborted by user" in caplog.text
     assert not config_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("repos", "answers", "options"),
+    [
+        (["new"], [], {}),
+        ([], [], {"sync": True}),
+        (["new"], ["y"], {"prune": True, "prune_untracked": True}),
+    ],
+    ids=["import", "prune-stale", "prune-untracked"],
+)
+def test_import_stops_before_a_question_nobody_can_see(
+    repos: list[str],
+    answers: list[str],
+    options: dict[str, t.Any],
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A pipe that closes before any of the questions leaves the config alone."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    workspace = tmp_path / "repos"
+    workspace.mkdir()
+    config_file = tmp_path / ".vcspull.yaml"
+    save_config_yaml(
+        config_file,
+        {
+            "~/repos/": {
+                "stale": {
+                    "repo": "git+https://example.com/stale.git",
+                    "metadata": {"imported_from": "github:testuser"},
+                },
+                "manual": {"repo": "git+https://example.com/manual.git"},
+            },
+        },
+    )
+    before = config_file.read_text(encoding="utf-8")
+    reader, writer = os.pipe()
+    if not answers:
+        os.close(reader)
+
+    def answer(_prompt: str) -> str:
+        assert answers, "asked a question that nobody can see"
+        if len(answers) == 1:
+            os.close(reader)
+        return answers.pop()
+
+    # Mock builtins.input: close the pipe after the last answer
+    monkeypatch.setattr("builtins.input", answer)
+    # Mock sys.stdin: fake interactive TTY so confirmation prompts run
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
+
+    with (
+        os.fdopen(writer, "w", encoding="utf-8") as stream,
+        contextlib.redirect_stdout(stream),
+        pytest.raises(VCSPullError, match="use --yes to skip the question"),
+    ):
+        _run_import_defaults(
+            _MockInactiveImporter(inactive=True)
+            if not repos
+            else MockImporter(repos=[_make_repo(name) for name in repos]),
+            workspace=str(workspace),
+            config_path_str=str(config_file),
+            yes=False,
+            import_source="github:testuser",
+            **options,
+        )
+
+    assert answers == []
+    assert config_file.read_text(encoding="utf-8") == before
 
 
 def test_import_repos_eoferror_aborts(

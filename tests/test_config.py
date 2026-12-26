@@ -1338,3 +1338,49 @@ def test_duplicate_workspace_section_validates_dropped_aliases_and_ignores_self_
     assert len(repos) == 1
     assert "alias" not in repos[0]
     assert [n for n in notices if n.kind == "dropped"] == []
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("~/src/hello", "{home}/src/hello"),
+        ("/srv/hello", "/srv/hello"),
+        ("/srv/~/hello", "/srv/~/hello"),
+        ("$HOME/hello", "$HOME/hello"),
+        ("~nosuchuser/hello", "~nosuchuser/hello"),
+    ],
+)
+def test_entry_path_expands_only_the_home_directory(
+    path: str,
+    expected: str,
+    tmp_path: pathlib.Path,
+    user_path: pathlib.Path,
+) -> None:
+    """``path:`` expands a leading ``~`` and keeps everything else as written."""
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"~/code/:\n  hello: {{repo: git+https://e.com/hello.git, path: {path}}}\n",
+    )
+
+    [repo] = config.load_configs([config_file])
+
+    assert str(repo["path"]) == expected.format(home=user_path)
+
+
+def test_entry_paths_that_reach_one_checkout_are_one_entry(
+    tmp_path: pathlib.Path,
+    user_path: pathlib.Path,
+) -> None:
+    """A nearer file overrides an entry however each file spells its ``path:``."""
+    files = [
+        write_config(
+            tmp_path / f"{name}.yaml",
+            "~/code/:\n"
+            f"  hello: {{repo: git+https://e.com/{name}.git, path: {path}}}\n",
+        )
+        for name, path in (("far", "~/src/hello"), ("near", f"{user_path}/src/hello"))
+    ]
+
+    repos = config.load_configs(files)
+
+    assert [repo["url"] for repo in repos] == ["git+https://e.com/near.git"]

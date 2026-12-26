@@ -116,6 +116,42 @@ the old and the new URL, in text and in JSON. It also names remotes that
 `remotes:` adds or changes. `drift: keep` and `drift: warn` still plan nothing,
 because `sync` leaves the remotes alone there.
 
+#### A `--file` that does not exist is named (#573)
+
+{ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
+{ref}`cli-worktree` ended in a traceback when the file given with `--file` was
+missing, could not be read, or was not YAML or JSON. They now print the file and
+the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
+{exc}`~vcspull.exc.VCSPullError` for such a file instead of
+{exc}`FileNotFoundError` or {exc}`NotImplementedError`.
+
+#### `search workspace:~/code/` finds the workspace root (#647)
+
+{ref}`cli-search` matched `workspace:` terms against the root without its
+trailing slash, so a root copied from the configuration file found nothing. Both
+spellings now match, and so does the leading `./` of a relative root.
+
+#### `vcspull list | head` no longer ends in a traceback (#648)
+
+A reader that closed the pipe early, such as `head`, made every command print a
+`BrokenPipeError` traceback and exit 120 or 1. vcspull now drops the output that
+nobody reads and finishes its work, so `vcspull sync --all | head` still syncs
+every repository. The exit status is the one the command would have had anyway,
+also with `2>&1 | head`.
+
+{ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` stop with exit status
+1 when a question at the terminal can no longer be seen, and name `--yes`. An
+answer that is piped in still counts.
+
+#### `path:` expands `~` (#646)
+
+`path: ~/src/hello` made {ref}`cli-sync` clone into a folder named `~` in the
+current directory, and then fail. The path now starts in your home directory, as
+workspace roots and the `dir` of a worktree do, so one file can set `path:` on
+several machines. `$HOME` and other variables in `path:` are still not expanded.
+If an earlier sync left a folder named `~` behind, delete it as `./~`; an
+unquoted `~` means your home directory.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

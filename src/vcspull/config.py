@@ -422,6 +422,11 @@ def extract_repos(
                     / conf["name"],
                     cwd,
                 )
+            else:
+                # An unknown ``~user`` stays as written: commands that only read
+                # the entry still work, and the others name it in their error.
+                with contextlib.suppress(exc.UnknownHomeError):
+                    conf["path"] = expand_user(pathlib.Path(conf["path"]))
 
             if "remotes" in conf:
                 assert isinstance(conf["remotes"], dict)
@@ -1047,6 +1052,9 @@ def _load_file_repos(
 ) -> list[ConfigDict]:
     """Read one config file (or *text* override) and expand its entries."""
     fmt = config_format_from_path(file)
+    if fmt is None:
+        format_message = f"{file}: expected a .yaml, .yml, or .json file"
+        raise exc.VCSPullError(format_message)
     try:
         if text is None:
             reader = DuplicateAwareConfigReader.from_file(file)
@@ -1055,15 +1063,18 @@ def _load_file_repos(
             for location in reader.repeated_keys:
                 warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
         else:
-            if fmt is None:
-                msg = f"{file.suffix} not supported in {file}"
-                raise NotImplementedError(msg)
             config_content, duplicate_roots, _top_level_items = (
                 DuplicateAwareConfigReader.load_text_with_duplicates(text, fmt)
             )
     except (yaml.YAMLError, json.JSONDecodeError) as error:
         syntax_message = f"{file}: {_syntax_problem(error)}"
         raise exc.VCSPullError(syntax_message) from error
+    except UnicodeDecodeError as error:
+        encoding_message = f"{file}: not UTF-8 text"
+        raise exc.VCSPullError(encoding_message) from error
+    except OSError as error:
+        read_message = f"{file}: {error.strerror or error}"
+        raise exc.VCSPullError(read_message) from error
 
     if duplicate_roots:
         full_occurrences: list[tuple[object, object]] = []
@@ -1072,7 +1083,7 @@ def _load_file_repos(
         ):
             if text is None:
                 full_occurrences = DuplicateAwareConfigReader.load_items(file)
-            elif fmt is not None:
+            else:
                 full_occurrences = DuplicateAwareConfigReader.parse_items(text, fmt)
         sections_to_validate: list[tuple[str, dict[str, t.Any]]] = (
             [
@@ -2420,11 +2431,11 @@ def repo_destinations(
     >>> repo_destinations(
     ...     extract_repos(
     ...         {"./vendor/": {"evil": {"repo": "git+https://e.com/e.git",
-    ...                                 "path": "~/.ssh/evil"}}},
+    ...                                 "path": "/w/.ssh/evil"}}},
     ...         cwd=pathlib.Path("/w"),
     ...     )
     ... )
-    [PosixPath('~/.ssh/evil')]
+    [PosixPath('/w/.ssh/evil')]
     """
     resolved_cwd = cwd or pathlib.Path.cwd()
     destinations: list[pathlib.Path] = []

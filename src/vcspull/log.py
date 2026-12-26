@@ -24,6 +24,8 @@ from functools import lru_cache
 
 from colorama import Fore, Style
 
+from vcspull.util import discard_stdout
+
 LEVEL_COLORS = {
     "DEBUG": Fore.BLUE,  # Blue
     "INFO": Fore.GREEN,  # Green
@@ -108,8 +110,7 @@ def setup_logger(
             vcs_handler_is_null = isinstance(handler, logging.NullHandler)
             if vcs_handler_is_null:
                 vcspull_logger.removeHandler(handler)
-        stream_handler = logging.StreamHandler()
-        stream_handler.stream = sys.stdout
+        stream_handler = StdoutHandler(sys.stdout)
         if resolved_level <= logging.DEBUG:
             stream_handler.setFormatter(DebugLogFormatter())
         else:
@@ -349,6 +350,17 @@ class SimpleLogFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         """Format log record to just return the message."""
         return record.getMessage()
+
+
+class StdoutHandler(logging.StreamHandler[t.TextIO]):
+    """Handler for standard output whose reader may close the pipe early."""
+
+    def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802
+        """Drop later output if the pipe is closed, else report the error."""
+        if isinstance(sys.exc_info()[1], BrokenPipeError):
+            discard_stdout()
+        else:
+            super().handleError(record)
 
 
 class RepoFilter(logging.Filter):

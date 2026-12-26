@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import io
 import json
 import logging
+import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 import typing as t
 
 import pytest
 import yaml
 from libvcs.pytest_plugin import (
+    git_remote_repo_single_commit_post_init,
     hg_remote_repo_single_commit_post_init,
     skip_if_hg_missing,
     skip_if_svn_missing,
@@ -2380,3 +2384,213 @@ def test_sync_human_output_redacts_repo_paths(
     captured = capsys.readouterr()
     expected_path = str(PrivatePath(repo_path))
     assert expected_path in captured.out
+
+
+def _exit_status_with_closed_stdout(args: list[str]) -> object:
+    """Run *args* while standard output is a pipe that nobody reads."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    with (
+        os.fdopen(writer, "w", encoding="utf-8") as stream,
+        contextlib.redirect_stdout(stream),
+    ):
+        try:
+            cli(args)
+        except SystemExit as error:
+            return error.code
+    return 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list",
+        "list --json",
+        "list --ndjson",
+        "search flask",
+        "status",
+        "sync --all --dry-run",
+        "fmt",
+        "config ls",
+        "worktree",
+        "--help",
+    ],
+)
+def test_closed_pipe_ends_quietly(
+    command: str,
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``vcspull list | head`` succeeds once ``head`` has read enough."""
+    write_config(
+        user_path / ".vcspull.yaml",
+        "~/code/:\n  flask: git+https://github.com/pallets/flask.git\n",
+    )
+
+    status = _exit_status_with_closed_stdout(command.split())
+
+    assert (status, capsys.readouterr().err) == (0, "")
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+def test_closed_pipe_does_not_stop_a_sync(
+    jobs: str,
+    tmp_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """Every repository is synced, and a failure still sets the exit status."""
+    remote = create_git_remote_repo(
+        remote_repo_post_init=git_remote_repo_single_commit_post_init
+    )
+    # Two workers that both create the workspace root can collide.
+    (tmp_path / "code").mkdir()
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"{tmp_path}/code/:\n"
+        f"  first: git+file://{remote}\n"
+        f"  second: git+file://{remote}\n"
+        f"  third: git+file://{remote}-missing\n",
+    )
+
+    status = _exit_status_with_closed_stdout(
+        ["sync", "--all", "--jobs", jobs, "-x", "--file", str(config_file)]
+    )
+
+    assert (tmp_path / "code" / "first" / "testfile.test").is_file()
+    assert (tmp_path / "code" / "second" / "testfile.test").is_file()
+    assert status == 1
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("list", 0),
+        ("list --file nope.yaml", 1),
+        ("sync --all -x --file unreachable.yaml", 1),
+        ("import github octocat", 1),
+        ("list --nope", 2),
+    ],
+)
+def test_closed_stderr_keeps_the_exit_status(
+    command: str,
+    expected: int,
+    tmp_path: pathlib.Path,
+) -> None:
+    """``2>&1 | head`` ends with the status the command has without it."""
+    write_config(
+        tmp_path / "unreachable.yaml",
+        f"{tmp_path}/code/:\n  flask: git+file://{tmp_path}/missing\n",
+    )
+    reader, writer = os.pipe()
+    os.close(reader)
+
+    # Python flushes both streams after cli() returns, so it takes a process.
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from vcspull.cli import cli; cli()",
+            *command.split(),
+        ],
+        stdout=writer,
+        stderr=writer,
+        cwd=tmp_path,
+        check=False,
+    )
+    os.close(writer)
+
+    assert process.returncode == expected
+
+
+def _checkout_with_remote(path: pathlib.Path) -> pathlib.Path:
+    """Create a Git repository at *path* that names where it came from."""
+    subprocess.run(["git", "init", "--quiet", str(path)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(path),
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/pallets/flask.git",
+        ],
+        check=True,
+    )
+    return path
+
+
+class _Terminal(io.StringIO):
+    """Standard input that someone types into."""
+
+    def isatty(self) -> bool:
+        """Return ``True``, as a terminal does."""
+        return True
+
+
+@pytest.mark.parametrize("command", ["discover", "add"])
+def test_closed_pipe_stops_before_a_question_nobody_can_see(
+    command: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``vcspull discover ~/code | head`` says why it stops, and writes nothing."""
+    config_file = tmp_path / "repos.yaml"
+    checkout = _checkout_with_remote(tmp_path / "code" / "flask")
+    target = checkout if command == "add" else checkout.parent
+    # Fake a terminal: an answer that is piped in needs no question.
+    monkeypatch.setattr("sys.stdin", _Terminal("y\n"))
+
+    status = _exit_status_with_closed_stdout(
+        [command, str(target), "--file", str(config_file)]
+    )
+
+    assert status == 1
+    assert capsys.readouterr().err == (
+        "vcspull: cannot ask for confirmation, because the reader of the output "
+        "closed the pipe; use --yes to skip the question\n"
+    )
+    assert not config_file.exists()
+
+
+@pytest.mark.parametrize("command", ["discover", "add"])
+def test_closed_pipe_still_takes_an_answer_that_is_piped_in(
+    command: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``yes | vcspull discover ~/code | head`` needs nobody to see the question."""
+    config_file = tmp_path / "repos.yaml"
+    checkout = _checkout_with_remote(tmp_path / "code" / "flask")
+    target = checkout if command == "add" else checkout.parent
+    # Replace stdin: pytest closes the real one.
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+
+    status = _exit_status_with_closed_stdout(
+        [command, str(target), "--file", str(config_file)]
+    )
+
+    assert status == 0
+    assert "flask" in config_file.read_text(encoding="utf-8")
+
+
+def test_sync_checks_out_into_a_path_in_the_home_directory(
+    tmp_path: pathlib.Path,
+    user_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """``path: ~/src/hello`` is a checkout at home, not a folder named ``~``."""
+    remote = create_git_remote_repo(
+        remote_repo_post_init=git_remote_repo_single_commit_post_init
+    )
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"~/code/:\n  hello:\n    repo: git+file://{remote}\n    path: ~/src/hello\n",
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(["sync", "--all", "--exit-on-error", "--file", str(config_file)])
+
+    assert not (pathlib.Path.cwd() / "~").exists()
+    assert (user_path / "src" / "hello" / "testfile.test").is_file()

@@ -41,6 +41,8 @@ from vcspull.config import (
 )
 from vcspull.exc import VCSPullError
 
+from ._output import ask
+
 log = logging.getLogger(__name__)
 
 
@@ -897,7 +899,7 @@ def discover_repos(
         return
 
     if not yes:
-        confirm = input(
+        confirm = ask(
             f"\n{Fore.CYAN}Import these repositories? [y/N]: {Style.RESET_ALL}",
         ).lower()
         if confirm not in {"y", "yes"}:

@@ -10,6 +10,9 @@ import typing as t
 from dataclasses import dataclass, field
 from enum import Enum
 
+from vcspull.exc import VCSPullError
+from vcspull.util import write_stdout
+
 JsonPrimitive: t.TypeAlias = str | int | float | bool | None
 JsonValue: t.TypeAlias = JsonPrimitive | dict[str, "JsonValue"] | list["JsonValue"]
 JsonObject: t.TypeAlias = t.Mapping[str, JsonValue]
@@ -394,8 +397,7 @@ class OutputFormatter:
 
         if self.mode == OutputMode.NDJSON:
             # Stream one JSON object per line immediately
-            sys.stdout.write(json.dumps(payload) + "\n")
-            sys.stdout.flush()
+            write_stdout(json.dumps(payload) + "\n")
         elif self.mode == OutputMode.JSON:
             # Buffer for later output as single array
             self._json_buffer.append(payload)
@@ -413,15 +415,46 @@ class OutputFormatter:
             if self._text_sink is not None:
                 self._text_sink(text + "\n")
             else:
-                sys.stdout.write(text + "\n")
-                sys.stdout.flush()
+                write_stdout(text + "\n")
 
     def finalize(self) -> None:
         """Finalize output (flush JSON buffer if needed)."""
         if self.mode == OutputMode.JSON:
-            sys.stdout.write(json.dumps(self._json_buffer, indent=2) + "\n")
-            sys.stdout.flush()
+            write_stdout(json.dumps(self._json_buffer, indent=2) + "\n")
             self._json_buffer.clear()
+
+
+def ask(prompt: str) -> str:
+    r"""Show *prompt* and return the answer typed after it.
+
+    An answer that is piped in counts even if nobody reads the output.
+
+    Raises
+    ------
+    EOFError
+        When standard input ends before an answer.
+    vcspull.exc.VCSPullError
+        When someone at a terminal would have to answer a question they cannot
+        see, because the reader of standard output closed the pipe.
+
+    Examples
+    --------
+    >>> import io
+    >>> monkeypatch = getfixture("monkeypatch")
+    >>> monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    >>> ask("Import? [y/N]: ")
+    Import? [y/N]: 'y'
+    """
+    if sys.stdin.isatty() and not sys.stdout.isatty():
+        # input() does not say that its prompt could not be written.
+        if not write_stdout(prompt):
+            msg = (
+                "cannot ask for confirmation, because the reader of the output "
+                "closed the pipe; use --yes to skip the question"
+            )
+            raise VCSPullError(msg)
+        prompt = ""
+    return input(prompt)
 
 
 def get_output_mode(json_flag: bool, ndjson_flag: bool) -> OutputMode:

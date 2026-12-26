@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import pathlib
-import sys
 import typing as t
 
 from vcspull import exc
@@ -27,6 +26,7 @@ from vcspull.config import (
     load_scoped_configs,
     unique_repos,
 )
+from vcspull.util import write_stderr
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, repo_label
@@ -228,8 +228,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
             )
         except KeyboardInterrupt:
             formatter.finalize()
-            sys.stderr.write("Interrupted by user.\n")
-            sys.stderr.flush()
+            write_stderr("Interrupted by user.\n")
             _exit_on_sigint()
     elif args.worktree_action == "prune":
         # Use found_repos (not repos_with_worktrees) so repos whose worktree

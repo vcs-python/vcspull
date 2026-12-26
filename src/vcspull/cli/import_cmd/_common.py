@@ -54,7 +54,7 @@ from vcspull.exc import MultipleConfigError
 from vcspull.util import expand_user
 
 from .._colors import Colors, get_color_mode
-from .._output import OutputFormatter, get_output_mode
+from .._output import OutputFormatter, ask, get_output_mode
 
 log = logging.getLogger(__name__)
 
@@ -1058,7 +1058,7 @@ def _run_import(
                 )
                 return 1
             try:
-                confirm = input(
+                confirm = ask(
                     f"\n{colors.info('Import')} {len(repos)} repositories to "
                     f"{display_config_path}? [y/N]: ",
                 ).lower()
@@ -1173,7 +1173,7 @@ def _run_import(
                 return 1
             entry_word = "entry" if stale_to_prune == 1 else "entries"
             try:
-                confirm = input(
+                confirm = ask(
                     f"\n{colors.warning('Prune')} {stale_to_prune} stale "
                     f"{entry_word} from {display_config_path}? [y/N]: ",
                 ).lower()
@@ -1535,7 +1535,7 @@ def _run_import(
                         return 1
                 else:
                     try:
-                        confirm = input("   Remove? [y/N]: ").lower()
+                        confirm = ask("   Remove? [y/N]: ").lower()
                     except EOFError:
                         confirm = ""
                     if confirm in {"y", "yes"}:

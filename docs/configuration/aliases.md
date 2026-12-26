@@ -43,9 +43,9 @@ and keep `docs` matching both entries as before.
   `sync`, {ref}`list <cli-list>`, `status`, and {ref}`worktree <cli-worktree>`
   (anchor regexes such as `'name:^docs$'` in
   {ref}`vcspull search <cli-search>`).
-- `path:` overrides the entry's destination path verbatim without `~` or `$HOME`
-  expansion, so pairing `name:` with `path:` requires a machine-specific
-  absolute path, and unscoped `vcspull search` still matches `path` and `url`.
+- `path:` overrides the entry's destination path. A leading `~` is expanded,
+  but `$HOME` and other variables are not. Pairing `name:` with `path:` keeps
+  the directory, and unscoped `vcspull search` still matches `path` and `url`.
 - `alias:` adds a second command-line handle and leaves the directory and
   `name` unchanged.
 
