@@ -20,6 +20,7 @@ from libvcs._internal.types import VCSLiteral
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import checkout_settings, create_sync_project
 from vcspull.config import (
+    GroupNames,
     filter_by_group,
     filter_repos,
     load_scoped_configs,
@@ -445,7 +446,7 @@ def status_repos(
     concurrent: bool = True,
     max_concurrent: int | None = None,
     include_project: bool = True,
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
 ) -> None:
     """Check status of configured repositories.
 
@@ -471,7 +472,7 @@ def status_repos(
         Maximum concurrent status checks (default: based on CPU count)
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
-    groups : list[str] | tuple[str, ...]
+    groups : GroupNames
         Only repositories in at least one of these groups
     """
     # Load configs

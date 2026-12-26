@@ -95,6 +95,8 @@ HandleNoticeKind: t.TypeAlias = t.Literal[
     "shared", "kept", "ignored", "lost", "dropped", "ungrouped"
 ]
 ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
+# The names of ``--group``. Not any sequence, since a bare string is one.
+GroupNames: t.TypeAlias = list[str] | tuple[str, ...]
 
 
 def _unknown_home_in_entry(
@@ -622,7 +624,7 @@ def load_configs(
     scope_labels: Mapping[pathlib.Path, str] | None = None,
     report: bool = True,
     terms: Sequence[str] = (),
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return repos from a list of files, nearest file winning.
@@ -654,7 +656,7 @@ def load_configs(
         writing machine-readable JSON or NDJSON streams to ``stdout``.
     terms : Sequence[str]
         Command-line terms used to decide whether handle warnings are due.
-    groups : list[str] | tuple[str, ...]
+    groups : GroupNames
         Groups to warn about when a stronger file took an entry out of one.
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
@@ -1488,7 +1490,7 @@ def _lost_group_notices(
 
 def _warn_lost_groups(
     notices: Sequence[HandleNotice],
-    groups: list[str] | tuple[str, ...],
+    groups: GroupNames,
 ) -> None:
     """Warn once per group in *groups* that a stronger file took entries out of.
 
@@ -1994,7 +1996,7 @@ def load_scoped_configs(
     warn_legacy_options: bool = True,
     report: bool = True,
     terms: Sequence[str] = (),
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
     notices_out: list[HandleNotice] | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
@@ -2021,7 +2023,7 @@ def load_scoped_configs(
         streams on ``stdout``.
     terms : Sequence[str]
         Terms of the command; see :func:`load_configs`.
-    groups : list[str] | tuple[str, ...]
+    groups : GroupNames
         Groups the command selects; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
@@ -3023,7 +3025,7 @@ def filter_repos(
 
 def filter_by_group(
     repos: list[ConfigDict],
-    groups: list[str] | tuple[str, ...],
+    groups: GroupNames,
 ) -> list[ConfigDict]:
     """Return the *repos* in at least one of *groups*, in their original order.
 
@@ -3034,8 +3036,8 @@ def filter_by_group(
     repos : list[ConfigDict]
         Expanded entries of the whole configuration, so that a group whose
         members are filtered out elsewhere is not mistaken for an unknown one.
-    groups : list[str] | tuple[str, ...]
-        Group names to select. Not any sequence, since a bare string is one.
+    groups : GroupNames
+        Group names to select.
 
     Returns
     -------

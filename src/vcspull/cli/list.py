@@ -8,6 +8,7 @@ import pathlib
 
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
+    GroupNames,
     filter_by_group,
     filter_repos,
     load_scoped_configs,
@@ -96,7 +97,7 @@ def list_repos(
     color: str,
     include_worktrees: bool = False,
     include_project: bool = True,
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
 ) -> None:
     """List configured repositories.
 
@@ -120,7 +121,7 @@ def list_repos(
         Include configured worktrees in the listing (default: False)
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
-    groups : list[str] | tuple[str, ...]
+    groups : GroupNames
         Only repositories in at least one of these groups
     """
     # Load configs

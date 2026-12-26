@@ -50,6 +50,7 @@ from vcspull._internal.worktree_sync import (
     sync_all_worktrees,
 )
 from vcspull.config import (
+    GroupNames,
     check_entry_homes,
     expand_dir,
     filter_by_group,
@@ -1529,7 +1530,7 @@ def sync(
     jobs: int | None = None,
     yes: bool = False,
     include_project: bool = True,
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
 ) -> None:
     """Entry point for ``vcspull sync``."""
     # Prevent git from blocking on credential prompts during batch sync
@@ -1643,7 +1644,7 @@ def _sync_impl(
     jobs: int = 1,
     yes: bool = False,
     include_project: bool = True,
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
 ) -> None:
     """Run the core body of :func:`sync`.
 

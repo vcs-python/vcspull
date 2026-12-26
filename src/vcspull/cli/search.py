@@ -11,7 +11,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import HandleNotice, filter_by_group, load_scoped_configs
+from vcspull.config import (
+    GroupNames,
+    HandleNotice,
+    filter_by_group,
+    load_scoped_configs,
+)
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user
 
@@ -675,7 +680,7 @@ def search_repos(
     match_any: bool,
     emit_output: bool = True,
     include_project: bool = True,
-    groups: list[str] | tuple[str, ...] = (),
+    groups: GroupNames = (),
 ) -> list[dict[str, t.Any]]:
     """Search configured repositories.
 
@@ -711,7 +716,7 @@ def search_repos(
         Whether to emit human/JSON output
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
-    groups : list[str] | tuple[str, ...]
+    groups : GroupNames
         Only repositories in at least one of these groups
 
     Returns
