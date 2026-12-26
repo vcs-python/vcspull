@@ -18,7 +18,6 @@ from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
     _check_project_write_target,
     active_scope_files,
-    all_conditional,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
@@ -848,7 +847,7 @@ def discover_repos(
     for (
         repo_name,
         repo_url,
-        workspace_path,
+        _workspace_path,
         repo_shallow,
         repo_depth,
     ) in shown_to_add:
@@ -875,11 +874,6 @@ def discover_repos(
                 "    %s shallow: %s",
                 colors.muted("•"),
                 colors.warning("true"),
-            )
-        if all_conditional(raw_config.get(workspace_map.get(workspace_path, ""))):
-            log.info(
-                "    %s no 'if:', so it applies on every machine",
-                colors.muted("•"),
             )
     if remaining_to_add > 0:
         log.info(
