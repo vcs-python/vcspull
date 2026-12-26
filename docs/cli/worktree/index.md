@@ -187,6 +187,15 @@ $ vcspull worktree sync 'myproject' 'another-repo'
 
 Use `'*'` to match all repositories with worktrees configured.
 
+## Group filtering
+
+Every action accepts `--group` to work on the members of a
+{ref}`repository group <config-groups>`:
+
+```console
+$ vcspull worktree sync --group web
+```
+
 ## Workspace filtering
 
 Filter by workspace root directory:

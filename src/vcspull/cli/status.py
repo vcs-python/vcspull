@@ -19,13 +19,19 @@ from libvcs._internal.types import VCSLiteral
 
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import checkout_settings, create_sync_project
-from vcspull.config import filter_repos, load_scoped_configs, unique_repos
+from vcspull.config import (
+    GroupNames,
+    filter_by_group,
+    filter_repos,
+    load_scoped_configs,
+    unique_repos,
+)
 from vcspull.types import ConfigDict
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
 from ._output import JsonObject, OutputFormatter, get_output_mode, repo_label
-from ._workspaces import filter_by_workspace
+from ._workspaces import add_group_argument, filter_by_workspace
 
 log = logging.getLogger(__name__)
 
@@ -184,6 +190,7 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help="filter by workspace root directory",
     )
+    add_group_argument(parser)
     parser.add_argument(
         "repo_patterns",
         metavar="term",
@@ -439,6 +446,7 @@ def status_repos(
     concurrent: bool = True,
     max_concurrent: int | None = None,
     include_project: bool = True,
+    groups: GroupNames = (),
 ) -> None:
     """Check status of configured repositories.
 
@@ -464,6 +472,8 @@ def status_repos(
         Maximum concurrent status checks (default: based on CPU count)
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
+    groups : GroupNames
+        Only repositories in at least one of these groups
     """
     # Load configs
     configs = load_scoped_configs(
@@ -471,7 +481,9 @@ def status_repos(
         include_project=include_project,
         report=not (output_json or output_ndjson),
         terms=repo_patterns or (),
+        groups=groups,
     )
+    configs = filter_by_group(configs, groups)
 
     # Filter by patterns if provided
     if repo_patterns:

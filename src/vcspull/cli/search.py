@@ -11,13 +11,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import HandleNotice, load_scoped_configs
+from vcspull.config import (
+    GroupNames,
+    HandleNotice,
+    filter_by_group,
+    load_scoped_configs,
+)
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode
-from ._workspaces import filter_by_workspace
+from ._workspaces import add_group_argument, filter_by_workspace
 
 log = logging.getLogger(__name__)
 
@@ -503,6 +508,7 @@ def find_search_matches(
                 "url": url,
                 "workspace": workspace,
                 "workspace_root": str(workspace_raw or ""),
+                "groups": repo.get("groups", []),
                 "matched_fields": matched_fields,
                 "matches": matches_by_field,
             },
@@ -591,6 +597,7 @@ def create_search_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help="filter by workspace root directory",
     )
+    add_group_argument(parser)
     parser.add_argument(
         "--field",
         dest="fields",
@@ -673,6 +680,7 @@ def search_repos(
     match_any: bool,
     emit_output: bool = True,
     include_project: bool = True,
+    groups: GroupNames = (),
 ) -> list[dict[str, t.Any]]:
     """Search configured repositories.
 
@@ -708,6 +716,8 @@ def search_repos(
         Whether to emit human/JSON output
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
+    groups : GroupNames
+        Only repositories in at least one of these groups
 
     Returns
     -------
@@ -746,8 +756,10 @@ def search_repos(
         config_path,
         include_project=include_project,
         report=emit_output and not (output_json or output_ndjson),
+        groups=groups,
         notices_out=notices,
     )
+    configs = filter_by_group(configs, groups)
 
     if workspace_root:
         configs = filter_by_workspace(configs, workspace_root)
@@ -803,6 +815,7 @@ def search_repos(
                 "url": result["url"],
                 "path": result["path"],
                 "workspace_root": result["workspace_root"],
+                "groups": result["groups"],
                 "matched_fields": result["matched_fields"],
             },
         )

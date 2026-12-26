@@ -46,6 +46,12 @@ Multiple patterns are supported:
 $ vcspull list django flask
 ```
 
+List the members of a {ref}`repository group <config-groups>` with `--group`:
+
+```console
+$ vcspull list --group web
+```
+
 ## Tree view
 
 Group repositories by workspace root with `--tree`:
@@ -119,14 +125,18 @@ Output format:
     "alias": null,
     "url": "git+https://github.com/openai/tiktoken.git",
     "path": "~/study/ai/tiktoken",
-    "workspace_root": "~/study/ai/"
+    "workspace_root": "~/study/ai/",
+    "groups": []
   },
   {
     "name": "flask",
     "alias": null,
     "url": "git+https://github.com/pallets/flask.git",
     "path": "~/code/flask",
-    "workspace_root": "~/code/"
+    "workspace_root": "~/code/",
+    "groups": [
+      "web"
+    ]
   }
 ]
 ```
@@ -149,8 +159,8 @@ $ vcspull list --ndjson
 ```
 
 ```vcspull-output
-{"name":"tiktoken","alias":null,"url":"git+https://github.com/openai/tiktoken.git","path":"~/study/ai/tiktoken","workspace_root":"~/study/ai/"}
-{"name":"flask","alias":null,"url":"git+https://github.com/pallets/flask.git","path":"~/code/flask","workspace_root":"~/code/"}
+{"name": "tiktoken", "alias": null, "url": "git+https://github.com/openai/tiktoken.git", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "groups": []}
+{"name": "flask", "alias": null, "url": "git+https://github.com/pallets/flask.git", "path": "~/code/flask", "workspace_root": "~/code/", "groups": ["web"]}
 ```
 
 Each line is a complete JSON object, making it ideal for:

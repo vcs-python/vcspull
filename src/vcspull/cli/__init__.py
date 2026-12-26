@@ -85,6 +85,7 @@ CLI_DESCRIPTION = build_description(
                 "vcspull sync --jobs 4 --all",
                 'vcspull sync "django-*"',
                 "vcspull sync libtmux-docs",
+                "vcspull sync --group web",
                 "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
                 "vcspull sync -f ./myrepos.yaml --all",
@@ -97,6 +98,7 @@ CLI_DESCRIPTION = build_description(
                 "vcspull list",
                 'vcspull list "django-*"',
                 "vcspull list libtmux-docs",
+                "vcspull list --group maintained --group web",
                 "vcspull list --tree",
                 "vcspull list --json",
             ],
@@ -165,6 +167,7 @@ SYNC_DESCRIPTION = build_description(
                 "vcspull sync --jobs 4 --all",
                 'vcspull sync "django-*"',
                 "vcspull sync libtmux-docs",
+                "vcspull sync --group web",
                 "vcspull sync --include-worktrees --all",
                 "vcspull sync --dry-run --all",
                 "vcspull sync -f ./myrepos.yaml --all",
@@ -187,6 +190,7 @@ LIST_DESCRIPTION = build_description(
                 "vcspull list",
                 'vcspull list "django-*"',
                 "vcspull list libtmux-docs",
+                "vcspull list --group maintained --group web",
                 "vcspull list --tree",
                 "vcspull list --json",
             ],
@@ -209,6 +213,7 @@ SEARCH_DESCRIPTION = build_description(
                 "vcspull search django",
                 "vcspull search name:django url:github",
                 "vcspull search alias:libtmux-docs",
+                "vcspull search --group web url:github",
                 "vcspull search --fixed-strings 'git+https://github.com/org/repo.git'",
                 "vcspull search --ignore-case --any django flask",
             ],
@@ -229,6 +234,7 @@ STATUS_DESCRIPTION = build_description(
                 "vcspull status",
                 'vcspull status "django-*"',
                 "vcspull status libtmux-docs",
+                "vcspull status --group web",
                 "vcspull status --detailed",
                 "vcspull status --json",
             ],
@@ -374,7 +380,8 @@ CONFIG_DESCRIPTION = build_description(
     'vcspull config ls' prints every configuration file vcspull would load
     from the current directory, weakest first, with its scope, its repository
     count, and whether a nearer file overrode any of its entries. It then lists
-    every shared, kept, ignored, lost, or dropped alias.
+    every shared, kept, ignored, lost, or dropped alias, and every entry that
+    is not in a group because a nearer file states other groups for it.
     """,
     (
         (
@@ -401,6 +408,7 @@ WORKTREE_DESCRIPTION = build_description(
                 "vcspull worktree list",
                 "vcspull worktree sync",
                 "vcspull worktree sync --dry-run",
+                "vcspull worktree sync --group web",
                 "vcspull worktree prune",
             ],
         ),
@@ -670,6 +678,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             jobs=getattr(args, "jobs", None),
             yes=getattr(args, "yes", False),
             include_project=not getattr(args, "no_project", False),
+            groups=args.groups,
         )
     elif args.subparser_name == "list":
         list_repos(
@@ -682,6 +691,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             color=args.color,
             include_worktrees=getattr(args, "include_worktrees", False),
             include_project=not getattr(args, "no_project", False),
+            groups=args.groups,
         )
     elif args.subparser_name == "status":
         status_repos(
@@ -695,11 +705,14 @@ def _run(_args: builtins.list[str] | None) -> None:
             concurrent=not getattr(args, "no_concurrent", False),
             max_concurrent=getattr(args, "max_concurrent", None),
             include_project=not getattr(args, "no_project", False),
+            groups=args.groups,
         )
     elif args.subparser_name == "search":
         if not args.query_terms:
             if getattr(args, "workspace_root", None):
                 search_parser.error("--workspace needs a query to search for")
+            if args.groups:
+                search_parser.error("--group needs a query to search for")
             search_parser.print_help()
             return
         search_repos(
@@ -717,6 +730,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             invert_match=getattr(args, "invert_match", False),
             match_any=getattr(args, "match_any", False),
             include_project=not getattr(args, "no_project", False),
+            groups=args.groups,
         )
     elif args.subparser_name == "add":
         if not args.repo_path:

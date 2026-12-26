@@ -1,4 +1,4 @@
-"""Workspace filtering helpers for vcspull CLI."""
+"""Workspace and group selection helpers for vcspull CLI."""
 
 from __future__ import annotations
 
@@ -10,7 +10,33 @@ from vcspull.config import canonicalize_workspace_path, workspace_root_label
 from vcspull.util import expand_user
 
 if t.TYPE_CHECKING:
+    import argparse
+
     from vcspull.types import ConfigDict
+
+
+def add_group_argument(parser: argparse.ArgumentParser) -> None:
+    """Add the repeatable ``--group`` option to *parser*.
+
+    Examples
+    --------
+    >>> import argparse
+    >>> parser = argparse.ArgumentParser()
+    >>> add_group_argument(parser)
+    >>> parser.parse_args(["--group", "web", "--group", "docs"]).groups
+    ['web', 'docs']
+    """
+    parser.add_argument(
+        "--group",
+        action="append",
+        default=[],
+        dest="groups",
+        metavar="NAME",
+        help=(
+            "only repos in this group ('groups:' key); repeat it to include "
+            "more groups. Terms and --workspace narrow the groups further"
+        ),
+    )
 
 
 def _normalize_workspace_label(

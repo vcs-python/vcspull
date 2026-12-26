@@ -275,6 +275,16 @@
           "maxLength": 255,
           "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,254}(?![\\s\\S])"
         },
+        "groups": {
+          "description": "Names of the sets this entry belongs to, selected with ``--group``.\n\nEach name follows the character rule of ``alias`` and is case-sensitive.\nIn a stronger file, leaving the key out keeps the groups of a weaker one, and\nstating it replaces them. A project file only adds.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.\\-]{0,254}(?![\\s\\S])"
+          }
+        },
         "path": {
           "description": "Override the default checkout path computed from the workspace and name.",
           "title": "Path",

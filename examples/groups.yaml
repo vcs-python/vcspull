@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+#
+# Name sets of repositories that cut across workspace roots:
+#   vcspull sync --group web                      -> django, flask, caddy
+#   vcspull sync --group maintained               -> flask, ripgrep
+#   vcspull sync --group maintained --group web   -> django, flask, ripgrep, caddy
+#   vcspull sync --group web 'd*'                 -> django
+
+~/code/python/:
+  django:
+    repo: git+https://github.com/django/django.git
+    groups: [web]
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    groups: [maintained, web]
+  requests: git+https://github.com/psf/requests.git
+
+~/code/rust/:
+  ripgrep:
+    repo: git+https://github.com/BurntSushi/ripgrep.git
+    groups: [maintained]
+
+~/code/web/:
+  caddy:
+    repo: git+https://github.com/caddyserver/caddy.git
+    groups: [web]
