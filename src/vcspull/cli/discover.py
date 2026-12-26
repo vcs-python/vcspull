@@ -8,7 +8,6 @@ import logging
 import os
 import pathlib
 import subprocess
-import sys
 import traceback
 import typing as t
 
@@ -884,12 +883,6 @@ def discover_repos(
         return 0
 
     if not yes:
-        if not sys.stdin.isatty():
-            log.info(
-                "%s Non-interactive mode: use --yes to skip confirmation.",
-                colors.error("✗"),
-            )
-            return 1
         try:
             confirm = ask(
                 f"\n{colors.info('Import these repositories? [y/N]: ')}",

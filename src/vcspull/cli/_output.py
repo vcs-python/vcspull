@@ -424,33 +424,77 @@ class OutputFormatter:
             self._json_buffer.clear()
 
 
-def ask(prompt: str) -> str:
-    r"""Show *prompt* and return the answer typed after it.
-
-    An answer that is piped in counts even if nobody reads the output.
-
-    Raises
-    ------
-    EOFError
-        When standard input ends before an answer.
-    vcspull.exc.VCSPullError
-        When someone at a terminal would have to answer a question they cannot
-        see, because the reader of standard output closed the pipe.
+def stdin_is_terminal() -> bool:
+    """Return whether someone can type an answer on standard input.
 
     Examples
     --------
     >>> import io
     >>> monkeypatch = getfixture("monkeypatch")
-    >>> monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    >>> monkeypatch.setattr("sys.stdin", io.StringIO("a line of a script"))
+    >>> stdin_is_terminal()
+    False
+
+    Python has no standard input at all after ``<&-``:
+
+    >>> monkeypatch.setattr("sys.stdin", None)
+    >>> stdin_is_terminal()
+    False
+    """
+    return sys.stdin is not None and bool(sys.stdin.isatty())
+
+
+def ask(prompt: str, *, hint: str = "use --yes to skip the question") -> str:
+    r"""Show *prompt* and return the answer typed after it.
+
+    Input that does not come from a terminal is left unread. It may be the list
+    that a shell loop reads, or a pipe that never sends anything.
+
+    Parameters
+    ----------
+    prompt : str
+        The question.
+    hint : str
+        What to type instead, for the error message.
+
+    Raises
+    ------
+    EOFError
+        When the terminal ends the input before an answer, as Ctrl-D does.
+    vcspull.exc.VCSPullError
+        When standard input is not a terminal, or when nobody can see the
+        question because the reader of standard output closed the pipe.
+
+    Examples
+    --------
+    >>> import io
+    >>> class Terminal(io.StringIO):
+    ...     def isatty(self) -> bool:
+    ...         return True
+    >>> monkeypatch = getfixture("monkeypatch")
+    >>> monkeypatch.setattr("sys.stdin", Terminal("y\n"))
     >>> ask("Import? [y/N]: ")
     Import? [y/N]: 'y'
+
+    >>> monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    >>> ask("Import? [y/N]: ")
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: cannot ask for confirmation, because standard
+    input is not a terminal; use --yes to skip the question
     """
-    if sys.stdin.isatty() and not sys.stdout.isatty():
+    if not stdin_is_terminal():
+        msg = (
+            "cannot ask for confirmation, because standard input is not a "
+            f"terminal; {hint}"
+        )
+        raise VCSPullError(msg)
+    if not sys.stdout.isatty():
         # input() does not say that its prompt could not be written.
         if not write_stdout(prompt):
             msg = (
                 "cannot ask for confirmation, because the reader of the output "
-                "closed the pipe; use --yes to skip the question"
+                f"closed the pipe; {hint}"
             )
             raise VCSPullError(msg)
         prompt = ""

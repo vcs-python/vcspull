@@ -3272,7 +3272,5 @@ def test_add_respects_no_color_and_non_tty_stdin(
         cli(["add", str(repo_path), "--file", str(config_file)])
 
     assert excinfo.value.code == 1
-    non_tty_logged = "\n".join(record.getMessage() for record in caplog.records)
-    assert "Non-interactive mode" in non_tty_logged
-    assert "\x1b[" not in non_tty_logged
+    assert "\x1b[" not in "\n".join(record.getMessage() for record in caplog.records)
     assert not config_file.exists()

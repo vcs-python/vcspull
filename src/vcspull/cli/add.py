@@ -11,7 +11,6 @@ import logging
 import os
 import pathlib
 import subprocess
-import sys
 import traceback
 import typing as t
 
@@ -63,7 +62,7 @@ from vcspull.types import ConfigDict
 from vcspull.validator import alias_problem
 
 from ._colors import Colors, get_color_mode
-from ._output import ask
+from ._output import ask, stdin_is_terminal
 
 log = logging.getLogger(__name__)
 
@@ -2202,7 +2201,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
     interactive = (
         not args.dry_run
         and not getattr(args, "assume_yes", False)
-        and sys.stdin.isatty()
+        and stdin_is_terminal()
     )
     has_more_workspaces = len(workspace_candidates) > preview.LIST_PREVIEW_LIMIT
     if not (offer_choice and interactive):
@@ -2417,19 +2416,16 @@ def handle_add_command(args: argparse.Namespace) -> int:
             answers,
             colors.success("y (auto-confirm)"),
         )
-    elif not sys.stdin.isatty():
-        log.info(
-            "%s Non-interactive mode: use --yes to skip confirmation.",
-            colors.error("✗"),
-        )
-        return 1
     else:
         prompted = True
+        hint = "use --yes to skip the question"
+        if offer_choice:
+            hint += ", and --workspace to choose a workspace root"
         expanded_workspaces = not has_more_workspaces
         while True:
             prompt_text = f"{colors.info('?')} {question} {answers}: "
             try:
-                response = ask(prompt_text)
+                response = ask(prompt_text, hint=hint)
             except EOFError:
                 response = ""
             answer = response.strip().lower()
