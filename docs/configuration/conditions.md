@@ -165,9 +165,9 @@ and does not look for uncommitted changes in it.
 {ref}`vcspull worktree prune <cli-worktree-prune>` keeps the worktrees that a
 skipped entry names.
 
-The `path:` of an entry can be in the home of a user who exists only where the
-entry applies, such as `~deploy/app`. A workspace root cannot: `~deploy/code/`
-is an error on every machine without a user `deploy`.
+The `path:` of an entry with `if:` can be in the home of a user who exists only
+where the entry applies, such as `~deploy/app`. A workspace root cannot:
+`~deploy/code/` is an error on every machine without a user `deploy`.
 
 The reason for an `env` condition names the variable and never prints its value,
 because output ends up in logs.

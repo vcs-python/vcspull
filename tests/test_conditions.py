@@ -830,6 +830,65 @@ def test_skipped_entry_can_be_in_the_home_of_another_machines_user(
     assert not (home / "~nosuchuser").exists()
 
 
+def test_status_reports_a_skipped_entry_in_a_home_that_may_not_be_read(
+    home: pathlib.Path,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Python before 3.14 raises an error when asked if such a path exists."""
+    other = tmp_path / "bob"
+    (other / "flask").mkdir(parents=True)
+    write_config(
+        home / ".vcspull.yaml",
+        f"~/code/:\n  django: {DJANGO}\n"
+        f"  flask: {{repo: {FLASK}, path: {other}/flask, if: {{username: bob}}}}\n",
+    )
+    other.chmod(0)
+    try:
+        cli(["status"])
+    finally:
+        other.chmod(0o700)
+
+    output = capsys.readouterr().out
+    assert "username 'ana' does not match 'bob'" in output
+    assert "django" in output
+
+
+def test_commands_that_write_accept_the_home_of_another_machines_user(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One entry for another machine does not stop work on the others."""
+    entry = f"  app: {{repo: {DJANGO}, path: ~nosuchuser/app"
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"~/code/:\n{entry}, alias: web, if: {{username: nosuchuser}}}}\n",
+    )
+    for name, url in (("ripgrep", RIPGREP), ("jq", "git+https://github.com/jqlang/jq")):
+        checkout = str(home / "code" / name)
+        subprocess.run(["git", "init", "--quiet", checkout], check=True)
+        subprocess.run(
+            ["git", "-C", checkout, "remote", "add", "origin", url[4:]], check=True
+        )
+
+    cli(["add", "~/code/ripgrep", "--alias", "rg", "--yes"])
+    cli(["discover", "~/code", "--yes"])
+    assert _import_flask(path) == 0
+
+    section = yaml.safe_load(path.read_text(encoding="utf-8"))["~/code/"]
+    assert section.keys() == {"app", "flask", "jq", "ripgrep"}
+    assert section["ripgrep"]["alias"] == "rg"
+
+    # Its alias is still taken, and without a condition its home is a mistake.
+    cli(["add", "~/code/jq", "--alias", "web", "--yes"])
+    assert "alias 'web' equals the alias of '~nosuchuser/app'" in caplog.text
+    write_config(path, f"~/code/:\n{entry}}}\n")
+    with pytest.raises(SystemExit):
+        cli(["discover", "~/code", "--yes"])
+    assert "'app' -> path: no home directory for '~nosuch" in capsys.readouterr().err
+
+
 def test_unknown_home_is_reported_in_the_definition_that_applies(
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
