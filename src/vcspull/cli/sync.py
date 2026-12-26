@@ -58,7 +58,7 @@ from vcspull.config import (
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
-from vcspull.util import expand_user, write_stdout
+from vcspull.util import expand_user, write_stderr, write_stdout
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
@@ -1539,11 +1539,9 @@ def sync(
         # pre-loop case; skip it when the inner layer already printed a
         # coloured summary through the formatter.
         if not isinstance(err, _SyncInterruptedAfterSummary):
-            sys.stderr.write("\nInterrupted by user.\n")
-            sys.stderr.flush()
+            write_stderr("\nInterrupted by user.\n")
             if log_file_path is not None:
-                sys.stderr.write(f"Full debug log: {log_file_path}\n")
-                sys.stderr.flush()
+                write_stderr(f"Full debug log: {log_file_path}\n")
         # Python ``atexit`` and ``finally`` do NOT run once
         # ``_exit_on_sigint`` terminates via ``SIG_DFL`` at the C level, so
         # close the debug log inline. Nulling the handle makes the outer

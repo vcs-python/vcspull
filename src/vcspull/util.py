@@ -6,6 +6,7 @@ import os
 import pathlib
 import sys
 import typing as t
+import weakref
 from collections.abc import Mapping, MutableMapping
 
 from . import exc
@@ -59,36 +60,104 @@ def expand_user(path: pathlib.Path) -> pathlib.Path:
         raise exc.UnknownHomeError(str(path)) from error
 
 
+#: Streams whose reader closed the pipe, so nobody sees what is written to them.
+_discarded: weakref.WeakSet[t.TextIO] = weakref.WeakSet()
+
+
+def _write(stream: t.TextIO | None, text: str) -> bool:
+    r"""Write *text* to *stream* at once; return whether anyone can read it.
+
+    Once the reader has closed the pipe, the buffered text and later writes go
+    nowhere, instead of failing again at exit.
+
+    Examples
+    --------
+    >>> reader, writer = os.pipe()
+    >>> stream = os.fdopen(writer, "w")
+    >>> _write(stream, "flask\n")
+    True
+    >>> os.close(reader)
+    >>> _write(stream, "click\n"), _write(stream, "jinja\n")
+    (False, False)
+    >>> stream.close()
+    """
+    if stream is None:
+        return False
+    try:
+        stream.write(text)
+        stream.flush()
+    except BrokenPipeError:
+        _discard(stream)
+    return stream not in _discarded
+
+
+def _discard(stream: t.TextIO) -> None:
+    r"""Drop everything written to *stream* from now on.
+
+    Examples
+    --------
+    >>> reader, writer = os.pipe()
+    >>> with os.fdopen(writer, "w") as stream:
+    ...     _discard(stream)
+    ...     _ = stream.write("flask\n")
+    >>> os.read(reader, 9)
+    b''
+    >>> os.close(reader)
+    """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, stream.fileno())
+    finally:
+        os.close(devnull)
+    _discarded.add(stream)
+
+
 def discard_stdout() -> None:
     """Drop everything written to standard output from now on.
 
     Call this when the reader of a pipe has closed it. The buffered text and
     later writes then go nowhere, instead of failing again at exit.
     """
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    try:
-        os.dup2(devnull, sys.stdout.fileno())
-    finally:
-        os.close(devnull)
+    _discard(sys.stdout)
 
 
-def write_stdout(text: str) -> None:
+def write_stdout(text: str) -> bool:
     r"""Write *text* to standard output at once.
 
     A reader such as ``head`` may close the pipe early. That does not stop the
     command, which may still have repositories to sync; the rest of its output
     is dropped.
 
+    Returns
+    -------
+    bool
+        ``False`` once the reader has closed the pipe.
+
     Examples
     --------
     >>> write_stdout("flask\n")
     flask
+    True
     """
-    try:
-        sys.stdout.write(text)
-        sys.stdout.flush()
-    except BrokenPipeError:
-        discard_stdout()
+    return _write(sys.stdout, text)
+
+
+def write_stderr(text: str) -> bool:
+    r"""Write *text* to standard error at once, as :func:`write_stdout` does.
+
+    With ``2>&1 | head`` both streams lose their reader, and an error that
+    cannot be printed must not change the exit status.
+
+    Examples
+    --------
+    >>> import contextlib, io
+    >>> with contextlib.redirect_stderr(io.StringIO()) as stderr:
+    ...     write_stderr("vcspull: flask\n")
+    True
+    >>> stderr.getvalue()
+    'vcspull: flask\n'
+    """
+    return _write(sys.stderr, text)
 
 
 T = t.TypeVar("T", bound=MutableMapping[str, object])

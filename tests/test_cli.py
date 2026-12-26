@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 import typing as t
 
@@ -2457,6 +2458,47 @@ def test_closed_pipe_does_not_stop_a_sync(
     assert (tmp_path / "code" / "first" / "testfile.test").is_file()
     assert (tmp_path / "code" / "second" / "testfile.test").is_file()
     assert status == 1
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("list", 0),
+        ("list --file nope.yaml", 1),
+        ("sync --all -x --file unreachable.yaml", 1),
+        ("import github octocat", 1),
+        ("list --nope", 2),
+    ],
+)
+def test_closed_stderr_keeps_the_exit_status(
+    command: str,
+    expected: int,
+    tmp_path: pathlib.Path,
+) -> None:
+    """``2>&1 | head`` ends with the status the command has without it."""
+    write_config(
+        tmp_path / "unreachable.yaml",
+        f"{tmp_path}/code/:\n  flask: git+file://{tmp_path}/missing\n",
+    )
+    reader, writer = os.pipe()
+    os.close(reader)
+
+    # Python flushes both streams after cli() returns, so it takes a process.
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from vcspull.cli import cli; cli()",
+            *command.split(),
+        ],
+        stdout=writer,
+        stderr=writer,
+        cwd=tmp_path,
+        check=False,
+    )
+    os.close(writer)
+
+    assert process.returncode == expected
 
 
 def test_sync_checks_out_into_a_path_in_the_home_directory(

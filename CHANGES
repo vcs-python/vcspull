@@ -136,7 +136,8 @@ spellings now match, and so does the leading `./` of a relative root.
 A reader that closed the pipe early, such as `head`, made every command print a
 `BrokenPipeError` traceback and exit 120 or 1. vcspull now drops the output that
 nobody reads and finishes its work, so `vcspull sync --all | head` still syncs
-every repository. The exit status is the one the command would have had anyway.
+every repository. The exit status is the one the command would have had anyway,
+also with `2>&1 | head`.
 
 #### `path:` expands `~` (#646)
 

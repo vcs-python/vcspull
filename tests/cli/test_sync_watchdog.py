@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
+import os
 import signal
 import socket
 import sys
@@ -15,6 +17,7 @@ import typing as t
 import pytest
 
 from vcspull._internal import sync_process
+from vcspull.cli import cli
 from vcspull.cli._colors import ColorMode, Colors
 from vcspull.cli._output import OutputFormatter, OutputMode
 from vcspull.cli.sync import (
@@ -772,6 +775,33 @@ def test_sync_handles_keyboard_interrupt_during_config_load(
     assert excinfo.value.code == 130
     err = capsys.readouterr().err
     assert "Interrupted by user." in err
+
+
+@pytest.mark.usefixtures("_fake_sigint_escalation")
+@pytest.mark.parametrize("command", ["sync --all", "worktree sync"])
+def test_interrupt_with_closed_stderr_keeps_the_exit_status(
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ctrl-C after ``2>&1 | head`` has ended is still an interrupt."""
+
+    def interrupt(*_args: object, **_kwargs: object) -> t.NoReturn:
+        raise KeyboardInterrupt
+
+    # Interrupt each command at its first step that it guards against Ctrl-C.
+    monkeypatch.setattr(sync_module, "load_scoped_configs", interrupt)
+    monkeypatch.setattr("vcspull.cli.worktree._handle_sync", interrupt)
+    reader, writer = os.pipe()
+    os.close(reader)
+
+    with (
+        os.fdopen(writer, "w", encoding="utf-8") as stream,
+        contextlib.redirect_stderr(stream),
+        pytest.raises(SystemExit) as excinfo,
+    ):
+        cli(command.split())
+
+    assert excinfo.value.code == 130
 
 
 def test_exit_on_sigint_posix_installs_sig_dfl_and_raises(
