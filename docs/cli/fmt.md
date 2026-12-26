@@ -88,7 +88,7 @@ $ vcspull fmt \
 ```
 
 Entries carrying `alias`, {ref}`groups <config-groups>`, or
-{ref}`when <config-conditions>` keep the mapping form without a warning,
+{ref}`if <config-conditions>` keep the mapping form without a warning,
 because a bare URL string cannot hold any of them. Entries carrying other
 configuration
 (`working_copy`, `git`/`hg`/`svn` blocks, `shell_command_after`, custom remotes,

@@ -1423,7 +1423,7 @@ def _run_import(
     if is_human:
         for root in dict.fromkeys(conditional_roots):
             log.info(
-                "New entries under %s have no 'when:', so they apply on every machine",
+                "New entries under %s have no 'if:', so they apply on every machine",
                 root,
             )
 

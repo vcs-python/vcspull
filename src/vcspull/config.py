@@ -26,7 +26,7 @@ from vcspull.validator import (
     alias_problem,
     is_valid_config,
     match_vcs_url,
-    misplaced_when,
+    misplaced_conditions,
     validate_legacy_options,
     validate_metadata,
     validate_repo_entry,
@@ -42,7 +42,7 @@ from ._internal.config_reader import (
 )
 from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
-from .types import ConfigDict, WhenDict, WorktreeConfigDict
+from .types import ConditionsDict, ConfigDict, WorktreeConfigDict
 from .util import expand_user, get_config_dir
 
 log = logging.getLogger(__name__)
@@ -664,7 +664,7 @@ def load_configs(
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
     machine : Machine, optional
-        Facts to check ``when:`` against. Defaults to the current machine, read
+        Facts to check ``if:`` against. Defaults to the current machine, read
         once and only if an entry has conditions.
 
     Returns
@@ -686,7 +686,7 @@ def load_configs(
         gate=gate,
         scope_labels=scope_labels,
         report=report,
-        check_when=True,
+        check_conditions=True,
         machine=machine,
     )
     if report:
@@ -1156,7 +1156,9 @@ def _load_file_repos(
         for root_label, occurrence in sections_to_validate:
             section = {root_label: occurrence}
             if not is_valid_config(section):
-                problem = misplaced_when(section.items()) or _shape_problem(section)
+                problem = misplaced_conditions(section.items()) or _shape_problem(
+                    section
+                )
                 invalid_message = f"{file}: {problem}"
                 raise exc.VCSPullError(invalid_message)
             try:
@@ -1218,7 +1220,7 @@ def _load_file_repos(
                 },
             )
 
-    if problem := misplaced_when(config_content.items()):
+    if problem := misplaced_conditions(config_content.items()):
         misplaced_message = f"{file}: {problem}"
         raise exc.VCSPullError(misplaced_message)
     if not is_valid_config(config_content):
@@ -1282,12 +1284,12 @@ def _merge_files(
     report: bool = True,
     texts: Mapping[pathlib.Path, str] | None = None,
     expanded: dict[str, list[ConfigDict]] | None = None,
-    check_when: bool = False,
+    check_conditions: bool = False,
     machine: Machine | None = None,
 ) -> _Merged:
     """Read *files* weakest first and merge them nearest-wins by destination.
 
-    With *check_when*, an entry whose ``when:`` does not match *machine* is
+    With *check_conditions*, an entry whose ``if:`` does not match *machine* is
     marked with a ``skip_reason`` and never replaces one that applies. Writers
     leave it off: which entries a file defines does not depend on the machine.
     """
@@ -1345,7 +1347,7 @@ def _merge_files(
             emit_fn(*emit_args, **emit_kwargs)
         notices.extend(file_notices)
 
-        if check_when:
+        if check_conditions:
             repos, machine = mark_skipped_repos(repos, machine)
 
         is_project = labels.get(file) == "project"
@@ -1772,7 +1774,7 @@ def handle_notices(
         gate=gate,
         scope_labels=scope_labels,
         report=False,
-        check_when=True,
+        check_conditions=True,
         machine=machine,
     ).notices
 
@@ -2002,13 +2004,13 @@ def _project_limit(
     >>> _project_limit(_Skip("outside directory"))
     ('target', 'paths outside their directory')
     >>> _project_limit(_Skip("env condition", "flask"))
-    ('use', "when.env, as 'flask' does")
+    ('use', "if.env, as 'flask' does")
     """
     root = PrivatePath(os.path.realpath(source.root)) if source else "their directory"
     limits: dict[_SkipReason, tuple[str, str]] = {
         "outside directory": ("target", f"paths outside {root}"),
         "hg command option": ("set", "hg.ssh or hg.remote_cmd"),
-        "env condition": ("use", "when.env"),
+        "env condition": ("use", "if.env"),
     }
     verb, what = limits[skip.reason]
     return verb, f"{what}, as {skip.entry!r} does" if skip.entry else what
@@ -2042,15 +2044,15 @@ def _entry_limit(value: object) -> _SkipReason | None:
     >>> _entry_limit({"repo": "hg+https://hg.nginx.org/nginx", "hg": {"ssh": "ssh"}})
     'hg command option'
     >>> flask = "git+https://github.com/pallets/flask.git"
-    >>> _entry_limit({"repo": flask, "when": {"env": {"CI": "*"}}})
+    >>> _entry_limit({"repo": flask, "if": {"env": {"CI": "*"}}})
     'env condition'
     """
     if _has_command_options(value):
         return "hg command option"
     # What a clone syncs is visible to the hosts it names, so a condition on a
     # variable would tell them its value.
-    if isinstance(value, Mapping) and isinstance(when := value.get("when"), Mapping):
-        return "env condition" if "env" in when else None
+    if isinstance(value, Mapping) and isinstance(value.get("if"), Mapping):
+        return "env condition" if "env" in value["if"] else None
     return None
 
 
@@ -2141,7 +2143,7 @@ def load_scoped_configs(
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
     machine : Machine, optional
-        Facts to check ``when:`` against; see :func:`load_configs`.
+        Facts to check ``if:`` against; see :func:`load_configs`.
     """
     cwd = cwd or pathlib.Path.cwd()
 
@@ -2699,7 +2701,7 @@ def check_entry_homes(
                         gate=None,
                         scope_labels=dict(stack),
                         report=False,
-                        check_when=True,
+                        check_conditions=True,
                     ).origins[_identity(repo)]
                 raise _unknown_home_in_entry(error, file, repo, field) from error
 
@@ -3194,15 +3196,15 @@ def filter_by_group(
     return [repo for repo in repos if not wanted.isdisjoint(repo.get("groups", []))]
 
 
-def unmet_conditions(when: WhenDict, machine: Machine) -> list[str]:
-    """Return why an entry with *when* does not apply on *machine*.
+def unmet_conditions(conditions: ConditionsDict, machine: Machine) -> list[str]:
+    """Return why an entry with *conditions* does not apply on *machine*.
 
     The value of an environment variable stays out of the reasons, because
     status output ends up in logs.
 
     Parameters
     ----------
-    when : WhenDict
+    conditions : ConditionsDict
         Conditions of an entry, already validated.
     machine : Machine
         Facts to compare them with.
@@ -3245,29 +3247,31 @@ def unmet_conditions(when: WhenDict, machine: Machine) -> list[str]:
         ):
             unmet.append(f"{subject} {' or '.join(map(repr, patterns))}")
 
-    for name, wanted in when.get("env", {}).items():
+    for name, wanted in conditions.get("env", {}).items():
         if name in machine.env:
             compare(f"env {name} does not match", [machine.env[name]], wanted)
         else:
             unmet.append(f"env {name} is not set")
-    if "hostname" in when:
+    if "hostname" in conditions:
         compare(
             f"hostname {machine.hostname!r} does not match",
             [machine.hostname],
-            when["hostname"],
+            conditions["hostname"],
             ignore_case=True,
         )
-    if "username" in when:
+    if "username" in conditions:
         compare(
             f"username {machine.username!r} does not match",
             [machine.username],
-            when["username"],
+            conditions["username"],
         )
-    if "unix_group" in when:
+    if "unix_group" in conditions:
         if machine.unix_groups is None:
             unmet.append("this system has no Unix groups")
         else:
-            compare("not in the Unix group", machine.unix_groups, when["unix_group"])
+            compare(
+                "not in the Unix group", machine.unix_groups, conditions["unix_group"]
+            )
     return unmet
 
 
@@ -3279,13 +3283,13 @@ def mark_skipped(repo: ConfigDict, machine: Machine) -> ConfigDict:
     >>> laptop = Machine(
     ...     env={}, hostname="laptop", username="ana", unix_groups=frozenset()
     ... )
-    >>> entry = {"name": "tmux", "when": {"username": "deploy"}}
+    >>> entry = {"name": "tmux", "if": {"username": "deploy"}}
     >>> mark_skipped(entry, laptop)["skip_reason"]
     "username 'ana' does not match 'deploy'"
     >>> mark_skipped({"name": "flask"}, laptop)
     {'name': 'flask'}
     """
-    unmet = unmet_conditions(repo.get("when", {}), machine)
+    unmet = unmet_conditions(repo.get("if", {}), machine)
     if not unmet:
         return repo
     marked = copy.copy(repo)
@@ -3299,7 +3303,7 @@ def mark_skipped_repos(
 ) -> tuple[list[ConfigDict], Machine | None]:
     """Mark the *repos* that do not apply, and return the machine they were checked on.
 
-    Without a *machine*, this one is read, and only if a repository has ``when:``.
+    Without a *machine*, this one is read, and only if a repository has ``if:``.
     Pass the result on so that one command reads it once.
 
     Examples
@@ -3307,7 +3311,7 @@ def mark_skipped_repos(
     >>> mark_skipped_repos([{"name": "flask"}], None)
     ([{'name': 'flask'}], None)
     """
-    if not any("when" in repo for repo in repos):
+    if not any("if" in repo for repo in repos):
         return repos, machine
     machine = machine or read_machine()
     return [mark_skipped(repo, machine) for repo in repos], machine
@@ -3630,20 +3634,20 @@ def resolve_clone_depth(
 
 
 def all_conditional(section: object) -> bool:
-    """Return whether *section* has entries and every one of them has ``when:``.
+    """Return whether *section* has entries and every one of them has ``if:``.
 
     A new entry has none, so there it would be the only one for every machine.
 
     Examples
     --------
-    >>> flask = {"repo": "u", "when": {"username": "ana"}}
+    >>> flask = {"repo": "u", "if": {"username": "ana"}}
     >>> all_conditional({"flask": flask}), all_conditional({"flask": flask, "jq": "u"})
     (True, False)
     >>> all_conditional({}), all_conditional(None)
     (False, False)
     """
     entries = section.values() if isinstance(section, dict) else ()
-    return bool(entries) and all(isinstance(e, dict) and "when" in e for e in entries)
+    return bool(entries) and all(isinstance(e, dict) and "if" in e for e in entries)
 
 
 def build_repo_entry(
@@ -4367,18 +4371,18 @@ def _only_groups_differ(first: object, second: object) -> bool:
     return bool(stated[0] != stated[1]) and entries[0] == entries[1]
 
 
-def _when_fate(kept: object, dropped: object) -> str:
+def _split_hint(kept: object, dropped: object) -> str:
     """Say how to keep both definitions, if a condition was meant to choose.
 
     Examples
     --------
-    >>> _when_fate("u", {"repo": "v", "when": {"username": "ana"}})
-    "; for 'when:' to choose between two definitions, put them in two files"
-    >>> _when_fate("u", {"repo": "v"})
+    >>> _split_hint("u", {"repo": "v", "if": {"username": "ana"}})
+    "; for 'if:' to choose between two definitions, put them in two files"
+    >>> _split_hint("u", {"repo": "v"})
     ''
     """
-    if any(isinstance(entry, dict) and "when" in entry for entry in (kept, dropped)):
-        return "; for 'when:' to choose between two definitions, put them in two files"
+    if any(isinstance(entry, dict) and "if" in entry for entry in (kept, dropped)):
+        return "; for 'if:' to choose between two definitions, put them in two files"
     return ""
 
 
@@ -4469,7 +4473,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{label}': pinned entry for '{repo_name}'"
                         f" displaced earlier definition{suffix}"
                         f"{_alias_fate(repo_config, displaced, key=repo_name)}"
-                        f"{_when_fate(repo_config, displaced)}"
+                        f"{_split_hint(repo_config, displaced)}"
                     )
                 else:  # KEEP_EXISTING
                     reason = get_pin_reason(merged[repo_name])
@@ -4483,7 +4487,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{label}': keeping {qualifier}entry for "
                         f"'{repo_name}'{suffix}"
                         f"{_alias_fate(merged[repo_name], repo_config, key=repo_name)}"
-                        f"{_when_fate(merged[repo_name], repo_config)}"
+                        f"{_split_hint(merged[repo_name], repo_config)}"
                     )
                     merged[repo_name] = _keep_groups(
                         merged[repo_name], merged[repo_name], repo_config
@@ -4656,7 +4660,7 @@ def normalize_workspace_roots(
                             f"Workspace root '{label}' contains conflicting "
                             f"definitions for repository '{repo_name}'. Keeping the "
                             "existing entry"
-                            f"{_when_fate(existing_value[repo_name], repo_config)}."
+                            f"{_split_hint(existing_value[repo_name], repo_config)}."
                         )
             elif existing_value != value:
                 conflict_message = (

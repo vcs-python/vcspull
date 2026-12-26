@@ -40,7 +40,7 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
-from vcspull.validator import misplaced_when
+from vcspull.validator import misplaced_conditions
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
@@ -488,7 +488,7 @@ def discover_repos(
                 display_config_path,
             )
             return 0
-        if problem := misplaced_when(top_level_items or raw_config.items()):
+        if problem := misplaced_conditions(top_level_items or raw_config.items()):
             log.error("%s: %s", display_config_path, problem)
             return 0
         warn_repeated_keys(config_file_path)
@@ -873,7 +873,7 @@ def discover_repos(
             )
         if all_conditional(raw_config.get(workspace_map.get(workspace_path, ""))):
             log.info(
-                "    %s no 'when:', so it applies on every machine",
+                "    %s no 'if:', so it applies on every machine",
                 colors.muted("•"),
             )
     if remaining_to_add > 0:

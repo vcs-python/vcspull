@@ -110,7 +110,7 @@ class PlanAction(Enum):
     BLOCKED = "blocked"
     ERROR = "error"
     SKIPPED = "skipped"
-    """The entry's ``when:`` does not match this machine, so nothing is planned."""
+    """The entry's ``if:`` does not match this machine, so nothing is planned."""
 
 
 @dataclass
@@ -255,7 +255,7 @@ class PlanSummary:
         Repositories that could not be planned, such as when refreshing
         remotes failed.
     skipped : int
-        Repositories whose ``when:`` does not match this machine. They are not
+        Repositories whose ``if:`` does not match this machine. They are not
         planned, so :meth:`total` leaves them out.
     duration_ms : int | None
         Wall-clock time spent building the plan, in milliseconds; ``None``

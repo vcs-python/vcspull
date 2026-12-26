@@ -25,7 +25,7 @@ from vcspull.config import (
     merge_duplicate_workspace_roots,
     warn_repeated_keys,
 )
-from vcspull.validator import is_valid_config, misplaced_when
+from vcspull.validator import is_valid_config, misplaced_conditions
 
 from ._output import OutputFormatter, repo_label
 
@@ -122,7 +122,9 @@ def _declared_repos(
         )
         if duplicates and isinstance(content, dict):
             content, *_ = merge_duplicate_workspace_roots(content, duplicates)
-        if misplaced_when(items or content.items()) or not is_valid_config(content):
+        if misplaced_conditions(items or content.items()) or not is_valid_config(
+            content
+        ):
             log.warning("could not read %s", PrivatePath(path))
             return []
         warn_repeated_keys(path)
