@@ -85,7 +85,6 @@ def short_home(tmp_path: pathlib.Path) -> t.Iterator[pathlib.Path]:
 def _reset_cli_loggers() -> t.Iterator[None]:
     """Reset ``vcspull`` and ``libvcs`` logger handlers around each test."""
     managed = [
-        "",
         "vcspull",
         *get_cli_logger_names(include_self=True),
         "libvcs",
