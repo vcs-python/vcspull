@@ -1456,8 +1456,10 @@ def test_add_alias_counts_a_definition_that_a_condition_hands_over_to(
     )
     stronger = write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
+        f"~/code/:\n  flask: {{repo: {FLASK}, rev: main, if: {{username: root}}}}\n",
     )
+    [in_use] = load_scoped_configs()
+    assert "rev" not in in_use
     subprocess.run(["git", "init", "-q", str(home / "code" / "jq")], check=True)
     add = ["add", "~/code/jq", "--url", RIPGREP, "--alias", "fl", "--yes"]
     add += ["--file", str(home / target)]
@@ -1498,11 +1500,13 @@ def test_add_alias_warns_about_a_project_that_hands_over_to_the_alias(
     )
     write_config(
         project / "sub" / ".vcspull.yaml",
-        f"./vendor/: {{{entry}, if: {{username: root}}}}}}\n",
+        f"./vendor/: {{{entry}, rev: main, if: {{username: root}}}}}}\n",
     )
     subprocess.run(["git", "init", "-q", str(home / "code" / "jq")], check=True)
     monkeypatch.chdir(project / "sub")
     user = write_config(home / ".vcspull.yaml", "~/code/: {}\n")
+    [in_use] = load_scoped_configs()
+    assert "rev" not in in_use
 
     add = ["add", "~/code/jq", "--url", RIPGREP, "--alias", "fl", "--yes"]
     cli([*add, "--file", str(user)])
@@ -1711,13 +1715,13 @@ def test_mistake_in_a_file_hides_no_condition(
     home: pathlib.Path,
 ) -> None:
     """``user`` is no condition, so the file does not load until it is corrected."""
-    entry = "  {}: {{repo: {}, if: {{username: root}}}}\n"
+    entry = "  {0}-dev: {{repo: {1}, path: ~/code/{0}, if: {{username: root}}}}\n"
     entries = entry.format("flask", FLASK) + entry.format("django", DJANGO)
     write_config(
         home / ".config" / "vcspull" / "work.yaml",
         "~/code/:\n"
         + entries.replace(
-            f"{mistaken}.git, if: {{username", f"{mistaken}.git, if: {{user"
+            f"~/code/{mistaken}, if: {{username", f"~/code/{mistaken}, if: {{user"
         ),
     )
     path = write_config(home / ".vcspull.yaml", "{}\n")
@@ -1769,24 +1773,34 @@ def test_writers_ignore_conditions_of_files_not_in_use(
     subprocess.run(
         ["git", "-C", str(checkout), "remote", "add", "origin", FLASK[4:]], check=True
     )
-    entry = f"{{flask: {{repo: {FLASK}, if: {{hostname: 'nowhere-*'}}}}}}\n"
+    monkeypatch.chdir(home / "code")
+    conditional, root = home / ".config" / "vcspull" / "work.yaml", "~/code/"
+    if option == "--no-project":
+        conditional, root = home / "code" / ".vcspull.yaml", "./"
+    write_config(
+        conditional,
+        f"{root}: {{flask: {{repo: {FLASK}, if: {{hostname: 'nowhere-*'}}}}}}\n",
+    )
+    in_use = write_config(home / ".vcspull.yaml", "{}\n")
+    alone = in_use
     if option == "--file":
-        write_config(home / ".vcspull.yaml", f"~/code/: {entry}")
-        path = write_config(home / "server.yaml", "{}\n")
-        arguments = [option, str(path)]
-    else:
-        write_config(home / "code" / ".vcspull.yaml", f"./: {entry}")
-        monkeypatch.chdir(home / "code")
-        path = write_config(home / ".vcspull.yaml", "{}\n")
-        arguments = [option]
+        alone = write_config(home / "server.yaml", "{}\n")
 
-    if command == "import":
-        assert _import_flask(path, include_project=option != "--no-project") == 0
-    else:
+    def write(path: pathlib.Path, *, include_project: bool) -> None:
+        if command == "import":
+            assert _import_flask(path, include_project=include_project) == 0
+            return
+        arguments = [] if include_project else ["--no-project"]
+        if path != in_use:
+            arguments += ["--file", str(path)]
         target = str(checkout if command == "add" else checkout.parent)
         cli([command, target, *arguments, "--yes"])
 
-    assert [repo["name"] for repo in load_configs([path])] == ["flask"]
+    write(in_use, include_project=True)
+    assert in_use.read_text(encoding="utf-8") == "{}\n"
+
+    write(alone, include_project=option != "--no-project")
+    assert [repo["name"] for repo in load_configs([alone])] == ["flask"]
 
 
 def test_alias_is_shared_only_between_entries_that_apply(
