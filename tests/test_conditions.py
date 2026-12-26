@@ -777,6 +777,23 @@ def test_worktree_prune_keeps_what_every_skipped_definition_names(
     assert len(list(worktrees.glob("flask-*"))) == 2
 
 
+def test_worktree_prune_keeps_what_a_skipped_entry_of_another_name_names(
+    worktrees: pathlib.Path,
+) -> None:
+    """Two entries can share a checkout, and with it the worktrees of its clone."""
+    config_path = worktrees / ".vcspull.yaml"
+    content = config_path.read_text(encoding="utf-8")
+    content = content.replace("  flask:\n", "  flask-dev:\n    path: ~/code/flask\n")
+    config_path.write_text(content)
+
+    cli(["worktree", "prune"])
+    assert len(list(worktrees.glob("flask-*"))) == 2
+
+    config_path.write_text(content.replace("~/code/flask\n", "~/code/other\n"))
+    cli(["worktree", "prune"])
+    assert not list(worktrees.glob("flask-*"))
+
+
 @pytest.mark.parametrize("action", ["list", "sync", "prune"])
 def test_worktree_commands_skip_an_entry_that_does_not_apply(
     action: str,

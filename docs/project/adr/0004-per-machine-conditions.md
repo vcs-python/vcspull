@@ -159,8 +159,9 @@ $ vcspull list
     per worktree and none for a skipped entry.
 11. No command deletes a checkout or a worktree because its entry does not
     apply. {ref}`vcspull worktree prune <cli-worktree-prune>` keeps every
-    worktree that a skipped definition names. A variable that is not set in one
-    shell must not cost a worktree. A definition that is replaced, not skipped,
+    worktree that a skipped definition names, also one that reaches the checkout
+    under another name. A variable that is not set in one shell must not cost a
+    worktree. A definition that is replaced, not skipped,
     gets no such protection, as in v1.74.0.
 
 ### Scopes
