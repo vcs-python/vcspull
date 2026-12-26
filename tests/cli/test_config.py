@@ -861,6 +861,8 @@ def test_file_argument_expands_the_home_directory(
         ("nope.yaml", "No such file or directory"),
         ("nope", "expected a .yaml, .yml, or .json file"),
         ("folder.yaml", "Is a directory"),
+        ("latin1.yaml", "not UTF-8 text"),
+        ("latin1.json", "not UTF-8 text"),
     ],
 )
 def test_file_argument_that_cannot_be_read_is_one_line(
@@ -872,6 +874,8 @@ def test_file_argument_that_cannot_be_read_is_one_line(
 ) -> None:
     """A mistyped ``--file`` names the file and the reason."""
     (scoped_cli / "folder.yaml").mkdir()
+    (scoped_cli / "latin1.yaml").write_bytes(b"~/caf\xe9/: {}\n")
+    (scoped_cli / "latin1.json").write_bytes(b'{"~/caf\xe9/": {}}\n')
 
     status = _exit_status([*command.split(), "--file", name])
 

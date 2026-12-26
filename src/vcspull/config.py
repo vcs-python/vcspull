@@ -1069,6 +1069,9 @@ def _load_file_repos(
     except (yaml.YAMLError, json.JSONDecodeError) as error:
         syntax_message = f"{file}: {_syntax_problem(error)}"
         raise exc.VCSPullError(syntax_message) from error
+    except UnicodeDecodeError as error:
+        encoding_message = f"{file}: not UTF-8 text"
+        raise exc.VCSPullError(encoding_message) from error
     except OSError as error:
         read_message = f"{file}: {error.strerror or error}"
         raise exc.VCSPullError(read_message) from error
