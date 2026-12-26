@@ -116,6 +116,15 @@ the old and the new URL, in text and in JSON. It also names remotes that
 `remotes:` adds or changes. `drift: keep` and `drift: warn` still plan nothing,
 because `sync` leaves the remotes alone there.
 
+#### A `--file` that does not exist is named (#573)
+
+{ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
+{ref}`cli-worktree` ended in a traceback when the file given with `--file` was
+missing, could not be read, or was not YAML or JSON. They now print the file and
+the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
+{exc}`~vcspull.exc.VCSPullError` for such a file instead of
+{exc}`FileNotFoundError` or {exc}`NotImplementedError`.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`

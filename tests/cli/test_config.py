@@ -841,3 +841,40 @@ def test_file_argument_expands_the_home_directory(
     )
 
     assert _exit_status([*command.split(), "--file=~/repos.yaml"]) == 0
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list",
+        "list --json",
+        "status",
+        "search flask",
+        "sync --all",
+        "sync --all --dry-run",
+        "worktree list",
+    ],
+)
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        ("nope.yaml", "No such file or directory"),
+        ("nope", "expected a .yaml, .yml, or .json file"),
+        ("folder.yaml", "Is a directory"),
+    ],
+)
+def test_file_argument_that_cannot_be_read_is_one_line(
+    name: str,
+    reason: str,
+    command: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mistyped ``--file`` names the file and the reason."""
+    (scoped_cli / "folder.yaml").mkdir()
+
+    status = _exit_status([*command.split(), "--file", name])
+
+    captured = capsys.readouterr()
+    assert (status, captured.out) == (1, "")
+    assert captured.err == f"vcspull: {name}: {reason}\n"
