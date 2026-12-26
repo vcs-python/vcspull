@@ -1476,15 +1476,9 @@ def _lost_group_notices(
             checkout = entry_directory(definition, cwd)
         except exc.UnknownHomeError:
             checkout = pathlib.Path(definition["path"])
+        scope = scope_labels.get(origin)
         holders.append(
-            Holder(
-                checkout,
-                "name",
-                origin,
-                scope_labels.get(origin),
-                definition.get("workspace_root"),
-                definition["name"],
-            )
+            _holder_of(definition, "name", origin, scope, cwd, checkout=checkout)
         )
     summary = f"'{repo['name']}' is not in {', '.join(sorted(lost))}"
     return [
@@ -1641,10 +1635,12 @@ def _holder_of(
     file: pathlib.Path,
     scope: ScopeLabel | None,
     cwd: pathlib.Path,
+    *,
+    checkout: pathlib.Path | None = None,
 ) -> Holder:
-    """Return the :class:`Holder` for an expanded entry."""
+    """Return the :class:`Holder` for an expanded entry, by default at its path."""
     return Holder(
-        entry_directory(repo, cwd, file=file),
+        checkout or entry_directory(repo, cwd, file=file),
         kind,
         file,
         scope,
