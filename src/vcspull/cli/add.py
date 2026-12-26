@@ -40,6 +40,7 @@ from vcspull.config import (
     expand_single_entry,
     find_home_config_files,
     get_pin_reason,
+    in_active_stack,
     is_pinned_for_op,
     known_entries_for_writer,
     loader_order,
@@ -2689,11 +2690,7 @@ def add_repo(
     conditional_file: pathlib.Path | None = None
     if alias is None and (
         not named
-        or os.path.realpath(config_file_path)
-        in {
-            os.path.realpath(file)
-            for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
-        }
+        or in_active_stack(config_file_path, cwd=cwd, include_project=include_project)
     ):
         conditional_file = conditional_checkouts(
             cwd=cwd, include_project=include_project

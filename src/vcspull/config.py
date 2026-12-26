@@ -2121,6 +2121,48 @@ def active_scope_files(
     ]
 
 
+def in_active_stack(
+    file: pathlib.Path,
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+) -> bool:
+    r"""Return whether a command without ``--file`` reads *file*.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     file = tmp_path / ".vcspull.yaml"
+    ...     _ = file.write_text("{}\n", encoding="utf-8")
+    ...     in_active_stack(file, cwd=tmp_path)
+    ...     in_active_stack(tmp_path / "server.yaml", cwd=tmp_path)
+    True
+    False
+    """
+    return os.path.realpath(file) in {
+        os.path.realpath(active)
+        for active, _ in active_scope_files(cwd=cwd, include_project=include_project)
+    }
+
+
+# What stops one file from loading, where the caller goes on without it.
+_LOAD_ERRORS = (exc.VCSPullError, TypeError, ValueError, OSError)
+
+
+def _load_silently(file: pathlib.Path, cwd: pathlib.Path) -> list[ConfigDict]:
+    """Return the entries of *file* without printing a warning about it."""
+    return _load_file_repos(
+        file,
+        cwd,
+        merge_duplicates=True,
+        warn_legacy_options=False,
+        warn=_no_log,
+        info=_no_log,
+    )
+
+
 def _load_known_entries(
     *,
     cwd: pathlib.Path | None = None,
@@ -2150,15 +2192,8 @@ def _load_known_entries(
             )
             continue
         try:
-            repos = _load_file_repos(
-                source.path,
-                cwd,
-                merge_duplicates=True,
-                warn_legacy_options=False,
-                warn=_no_log,
-                info=_no_log,
-            )
-        except (exc.VCSPullError, TypeError, ValueError, OSError) as e:
+            repos = _load_silently(source.path, cwd)
+        except _LOAD_ERRORS as e:
             reason = shorten_reason(
                 " ".join(str(e).split()).removeprefix(f"{source.path}: ")
             )
@@ -2505,13 +2540,15 @@ def conditional_checkouts(
     *,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
+    expanded: dict[str, list[ConfigDict]] | None = None,
 ) -> dict[pathlib.Path, pathlib.Path]:
     r"""Return the checkouts of entries with ``if:``, each with the file it is in.
 
     A second definition without ``if:`` in another file would apply on every
     machine, so commands that write configuration add none. Of two such files the
     stronger is returned. One that does not load is left out: the commands that
-    use it report it.
+    use it report it. *expanded* is the cache of :func:`known_entries_for_writer`,
+    where the caller has one.
 
     Examples
     --------
@@ -2531,17 +2568,12 @@ def conditional_checkouts(
     cwd = cwd or pathlib.Path.cwd()
     found: dict[pathlib.Path, pathlib.Path] = {}
     for file, _scope in active_scope_files(cwd=cwd, include_project=include_project):
-        try:
-            repos = _load_file_repos(
-                file,
-                cwd,
-                merge_duplicates=True,
-                warn_legacy_options=False,
-                warn=_no_log,
-                info=_no_log,
-            )
-        except (exc.VCSPullError, TypeError, ValueError, OSError):
-            continue
+        repos = (expanded or {}).get(os.path.realpath(file))
+        if repos is None:
+            try:
+                repos = _load_silently(file, cwd)
+            except _LOAD_ERRORS:
+                continue
         for repo in repos:
             if "if" in repo:
                 found[entry_directory(repo, cwd, file=file)] = file
