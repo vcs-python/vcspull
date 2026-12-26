@@ -318,6 +318,23 @@ def _run_git_command(
         return None
 
 
+def _exists(path: pathlib.Path) -> bool:
+    """Return whether *path* exists, as far as the current user may see.
+
+    Before Python 3.14, :meth:`pathlib.Path.exists` raises an error for a path in
+    a directory that the user may not enter, such as another user's home.
+
+    Examples
+    --------
+    >>> _exists(tmp_path), _exists(tmp_path / "flask")
+    (True, False)
+    """
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
     """Check the status of a single repository.
 
@@ -358,11 +375,11 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         "skip_reason": repo.get("skip_reason"),
     }
 
-    if not repo_path.exists():
+    if not _exists(repo_path):
         return status
     status["exists"] = True
     vcs: VCSLiteral | None = next(
-        (name for name in ("git", "hg", "svn") if (repo_path / ("." + name)).exists()),
+        (name for name in ("git", "hg", "svn") if _exists(repo_path / f".{name}")),
         None,
     )
     status["vcs"] = vcs

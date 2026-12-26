@@ -130,12 +130,13 @@ def entry_directory(
     Returns
     -------
     pathlib.Path
-        Normalized absolute checkout directory.
+        Normalized absolute checkout directory. An unknown home stays as written
+        in an entry with ``if:``, whose user may exist only where it applies.
 
     Raises
     ------
     exc.VCSPullError
-        When ``path`` is in the home of an unknown user.
+        When ``path`` of an entry without ``if:`` is in the home of an unknown user.
 
     Examples
     --------
@@ -143,13 +144,17 @@ def entry_directory(
     PosixPath('/w/docs')
     >>> entry_directory({"path": "docs"}, pathlib.Path("/c"))
     PosixPath('/c/docs')
+    >>> entry_directory({"path": "~nosuchuser/docs", "if": {"username": "bob"}})
+    PosixPath('~nosuchuser/docs')
     """
+    path = pathlib.Path(str(repo["path"]))
     try:
-        path = expand_dir(pathlib.Path(str(repo["path"])), cwd)
+        path = expand_dir(path, cwd)
     except exc.UnknownHomeError as error:
-        if file is None:
-            raise
-        raise _unknown_home_in_entry(error, file, repo, "path") from error
+        if "if" not in repo:
+            if file is None:
+                raise
+            raise _unknown_home_in_entry(error, file, repo, "path") from error
     return pathlib.Path(os.path.normpath(path))
 
 
