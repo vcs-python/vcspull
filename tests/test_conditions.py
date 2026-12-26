@@ -982,6 +982,12 @@ def test_unknown_home_is_reported_in_the_definition_that_applies(
         "no home directory for '~nosuchuser/flask'\n"
     )
 
+    # Asked about another machine, it is the file with the definition for that one.
+    web = dataclasses.replace(LAPTOP, env={"VCSPULL_ROLE": "web"})
+    repos = load_scoped_configs(machine=web)
+    with pytest.raises(exc.VCSPullError, match=r"^~/\.vcspull\.yaml: "):
+        config.check_entry_homes(repos, worktrees=False, machine=web)
+
 
 @pytest.mark.parametrize(
     ("role", "url"),
