@@ -1317,7 +1317,7 @@ def _merge_files(
             displaced = merged.get(key)
             if "skip_reason" in repo:
                 root = expand_dir(pathlib.Path(repo["workspace_root"]), cwd=cwd)
-                skipped_worktrees.setdefault(key, []).extend(
+                skipped_worktrees.setdefault(entry_directory(repo, cwd), []).extend(
                     _worktree_destinations(repo.get("worktrees"), root)
                 )
             if displaced is not None and "skip_reason" not in displaced:
@@ -1370,10 +1370,12 @@ def _merge_files(
             merged[key] = repo
             origins[key] = file
 
-    for key, paths in skipped_worktrees.items():
-        if paths:
-            merged[key] = copy.copy(merged[key])
-            merged[key]["skipped_worktrees"] = paths
+    if any(skipped_worktrees.values()):
+        # By checkout, because entries of different names can share one.
+        for key, repo in merged.items():
+            if paths := skipped_worktrees.get(entry_directory(repo, cwd)):
+                merged[key] = copy.copy(repo)
+                merged[key]["skipped_worktrees"] = paths
     here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
     notices.extend(_shared_handle_notices(here, origins, alias_origins, labels, cwd))
     return _Merged(merged, origins, alias_origins, notices)
