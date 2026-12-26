@@ -2440,6 +2440,8 @@ def test_closed_pipe_does_not_stop_a_sync(
     remote = create_git_remote_repo(
         remote_repo_post_init=git_remote_repo_single_commit_post_init
     )
+    # Two workers that both create the workspace root can collide.
+    (tmp_path / "code").mkdir()
     config_file = write_config(
         tmp_path / "repos.yaml",
         f"{tmp_path}/code/:\n"
