@@ -4072,39 +4072,57 @@ def _alias_fate(kept: object, dropped: object, *, key: str = "") -> str:
     return f"; {held}, alias '{dropped_alias}' dropped"
 
 
-def _keep_groups(
-    kept: object,
-    dropped: object,
-    *,
-    dropped_first: bool = False,
-) -> object:
-    """Return the raw *kept* entry with the groups of the *dropped* one added.
+def _keep_groups(kept: object, *sections: object) -> object:
+    """Return the raw *kept* entry with the groups of all its *sections*.
 
-    The names stay in the order of the file, where the dropped entry may come
-    first.
+    The *sections* are the raw entries that one file has for it, *kept* included,
+    in the order of the file.
 
     Examples
     --------
     >>> url = "git+https://github.com/pallets/flask.git"
-    >>> _keep_groups(url, {"repo": url, "groups": ["web"]})["groups"]
-    ['web']
     >>> web, docs = {"repo": url, "groups": ["web"]}, {"repo": url, "groups": ["docs"]}
-    >>> _keep_groups(web, docs)["groups"]
+    >>> _keep_groups(url, url, web)["groups"]
+    ['web']
+    >>> _keep_groups(docs, web, docs)["groups"]
     ['web', 'docs']
-    >>> _keep_groups(web, docs, dropped_first=True)["groups"]
-    ['docs', 'web']
-    >>> _keep_groups(url, url) == url
+    >>> _keep_groups(url, url, url) == url
     True
     """
-    if not isinstance(dropped, Mapping) or "groups" not in dropped:
+    stated = [
+        section["groups"]
+        for section in sections
+        if isinstance(section, Mapping) and "groups" in section
+    ]
+    if not stated:
         return kept
     entry = dict(kept) if isinstance(kept, Mapping) else {"repo": kept}
-    stated = [entry.get("groups", []), dropped["groups"]]
-    if dropped_first:
-        stated.reverse()
     # Writers merge without validating: carry a value that is not a list along.
-    sections = [names if isinstance(names, list) else [names] for names in stated]
-    return {**entry, "groups": _add_up(*sections)}
+    names = [value if isinstance(value, list) else [value] for value in stated]
+    return {**entry, "groups": _add_up(*names)}
+
+
+def _only_groups_differ(first: object, second: object) -> bool:
+    """Return whether ``groups`` is all that tells two raw entries apart.
+
+    Groups add up, so such entries do not contradict each other.
+
+    Examples
+    --------
+    >>> url = "git+https://github.com/pallets/flask.git"
+    >>> _only_groups_differ(url, {"repo": url, "groups": ["web"]})
+    True
+    >>> _only_groups_differ({"repo": url, "alias": "fl"}, {"repo": url, "groups": []})
+    False
+    >>> _only_groups_differ(url, {"repo": url})
+    False
+    """
+    entries: list[dict[object, object]] = [
+        dict(entry) if isinstance(entry, Mapping) else {"repo": entry}
+        for entry in (first, second)
+    ]
+    stated = [entry.pop("groups", None) for entry in entries]
+    return bool(stated[0] != stated[1]) and entries[0] == entries[1]
 
 
 def duplicate_alias_drops(
@@ -4177,12 +4195,16 @@ def merge_duplicate_workspace_root_entries(
         for repo_name, repo_config in entry.items():
             if repo_name not in merged:
                 merged[repo_name] = copy.deepcopy(repo_config)
+            elif _only_groups_differ(merged[repo_name], repo_config):
+                merged[repo_name] = _keep_groups(
+                    merged[repo_name], merged[repo_name], repo_config
+                )
             elif merged[repo_name] != repo_config:
                 action = _classify_merge_action(merged[repo_name], repo_config)
                 if action == MergeAction.KEEP_INCOMING:
                     displaced = merged[repo_name]
                     merged[repo_name] = _keep_groups(
-                        copy.deepcopy(repo_config), displaced, dropped_first=True
+                        copy.deepcopy(repo_config), displaced, repo_config
                     )
                     reason = get_pin_reason(repo_config)
                     suffix = f" ({reason})" if reason else ""
@@ -4204,7 +4226,9 @@ def merge_duplicate_workspace_root_entries(
                         f"'{repo_name}'{suffix}"
                         f"{_alias_fate(merged[repo_name], repo_config, key=repo_name)}"
                     )
-                    merged[repo_name] = _keep_groups(merged[repo_name], repo_config)
+                    merged[repo_name] = _keep_groups(
+                        merged[repo_name], merged[repo_name], repo_config
+                    )
 
     return merged, conflicts, change_count
 
@@ -4363,9 +4387,12 @@ def normalize_workspace_roots(
                         existing_value[repo_name] = copy.deepcopy(repo_config)
                         change_count += 1
                     elif existing_value[repo_name] != repo_config:
+                        existing = existing_value[repo_name]
                         existing_value[repo_name] = _keep_groups(
-                            existing_value[repo_name], repo_config
+                            existing, existing, repo_config
                         )
+                        if _only_groups_differ(existing, repo_config):
+                            continue
                         conflict_message = (
                             f"Workspace root '{label}' contains conflicting "
                             "definitions for repository '{repo}'. Keeping the existing "

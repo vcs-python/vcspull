@@ -971,6 +971,33 @@ def test_sections_for_one_workspace_root_add_their_groups(
     assert _flask_groups() == ["web", "maintained"]
 
 
+@pytest.mark.parametrize("second_root", ["~/code/", "$HOME/code/"])
+@pytest.mark.parametrize(
+    ("second_entry", "conflicts"),
+    [("groups: [docs]", 0), ("groups: [docs], alias: fl", 1)],
+    ids=["groups", "groups-and-alias"],
+)
+def test_sections_conflict_only_beyond_their_groups(
+    second_entry: str,
+    conflicts: int,
+    second_root: str,
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Groups add up, so a message that one entry was kept would be wrong."""
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"~/code/:\n  flask: {FLASK}\n"
+        f"{second_root}:\n  flask: {{repo: {FLASK}, {second_entry}}}\n",
+    )
+
+    cli(["fmt", "--write"])
+
+    messages = [record.getMessage().lower() for record in caplog.records]
+    assert sum("keeping" in message for message in messages) == conflicts
+    assert _groups_in(path) == {"flask": ["docs"]}
+
+
 @pytest.mark.parametrize(
     "command",
     ["fmt --write --no-merge", "discover ~/code --yes --no-merge"],

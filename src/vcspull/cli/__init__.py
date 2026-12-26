@@ -381,7 +381,7 @@ CONFIG_DESCRIPTION = build_description(
     from the current directory, weakest first, with its scope, its repository
     count, and whether a nearer file overrode any of its entries. It then lists
     every shared, kept, ignored, lost, or dropped alias, and every entry that
-    lost a group to a nearer file.
+    is not in a group because a nearer file states other groups for it.
     """,
     (
         (
