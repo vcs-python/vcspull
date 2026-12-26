@@ -1054,7 +1054,8 @@ def _shape_problem(config: object) -> str:
     "'~/code/' -> 'groups': groups go on each entry, next to 'repo'"
     >>> _shape_problem({"~/code/": {"flask": {"groups": ["web"]}}})
     "'~/code/' -> 'flask': expected a 'repo' key next to 'groups'"
-    >>> _shape_problem({"~/code/": ["flask"]})
+    >>> flask = "git+https://github.com/pallets/flask.git"
+    >>> _shape_problem({"groups": {"flask": flask}, "~/code/": ["flask"]})
     'expected workspace mappings with repository URLs or entries'
     """
     advice = "groups go on each entry, next to 'repo'"

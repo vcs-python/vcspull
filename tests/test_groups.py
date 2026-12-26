@@ -938,18 +938,6 @@ def test_groups_outside_an_entry_say_where_they_go(
     assert not SCHEMA.is_valid(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-def test_directory_named_groups_is_not_blamed(tmp_path: pathlib.Path) -> None:
-    """``groups`` can be a workspace root, and then another root is at fault."""
-    path = write_config(
-        tmp_path / "invalid.yaml",
-        f"groups: {{flask: {FLASK}}}\n~/code/: [django]\n",
-    )
-    with pytest.raises(exc.VCSPullError) as error:
-        load_configs([path])
-
-    assert "groups go on each entry" not in str(error.value)
-
-
 def test_entry_with_groups_and_no_repo_is_named(tmp_path: pathlib.Path) -> None:
     """A second file cannot add a group without saying which repository it means."""
     path = write_config(
