@@ -7,6 +7,7 @@ import logging
 import pathlib
 import re
 import typing as t
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from vcspull._internal.private_path import PrivatePath
@@ -250,7 +251,7 @@ def compile_search_patterns(
 
 
 def evaluate_match(
-    fields: dict[str, str],
+    fields: Mapping[str, str | tuple[str, ...]],
     patterns: list[SearchPattern],
     *,
     match_any: bool,
@@ -259,8 +260,9 @@ def evaluate_match(
 
     Parameters
     ----------
-    fields : dict[str, str]
-        Field values to search
+    fields : Mapping[str, str | tuple[str, ...]]
+        Field values to search. A tuple holds spellings of one value; the first
+        that matches counts.
     patterns : list[SearchPattern]
         Compiled search patterns
     match_any : bool
@@ -303,15 +305,16 @@ def evaluate_match(
         token_matched = False
         for field in pattern.fields:
             value = fields.get(field, "")
-            if not value:
-                continue
-            if pattern.regex.search(value):
+            for spelling in (value,) if isinstance(value, str) else value:
+                if not spelling or not pattern.regex.search(spelling):
+                    continue
                 token_matched = True
                 field_matches = matches.setdefault(field, [])
-                for match in pattern.regex.finditer(value):
+                for match in pattern.regex.finditer(spelling):
                     text = match.group(0)
                     if text and text not in field_matches:
                         field_matches.append(text)
+                break
         token_hits.append(token_matched)
         if not match_any and not token_matched:
             return False, {}
@@ -459,13 +462,17 @@ def find_search_matches(
             if workspace_path:
                 workspace_path = expand_user(workspace_path).parent
         workspace = str(PrivatePath(workspace_path)) if workspace_path else ""
+        # A path drops the trailing slash and the "./" a config may spell.
+        workspace_spellings = (workspace, f"{workspace}/")
+        if not workspace_path.is_absolute():
+            workspace_spellings += (f"./{workspace}/",)
 
-        field_values = {
+        field_values: dict[str, str | tuple[str, ...]] = {
             "name": name,
             "alias": alias,
             "path": str(path_value),
             "url": url,
-            "workspace": workspace,
+            "workspace": workspace_spellings,
         }
 
         matched, matches_by_field = evaluate_match(

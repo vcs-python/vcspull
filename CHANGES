@@ -125,6 +125,12 @@ the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
 {exc}`~vcspull.exc.VCSPullError` for such a file instead of
 {exc}`FileNotFoundError` or {exc}`NotImplementedError`.
 
+#### `search workspace:~/code/` finds the workspace root (#647)
+
+{ref}`cli-search` matched `workspace:` terms against the root without its
+trailing slash, so a root copied from the configuration file found nothing. Both
+spellings now match, and so does the leading `./` of a relative root.
+
 ## vcspull v1.74.0 (2026-12-06)
 
 vcspull v1.74.0 replaces interactive project trust prompts and `vcspull trust`
