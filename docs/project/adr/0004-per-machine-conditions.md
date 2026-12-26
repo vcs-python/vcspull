@@ -179,7 +179,7 @@ $ vcspull list
     same entry, the strongest definition that applies here wins. A stronger file
     can replace `flask` with a fork on one machine, and every other machine
     keeps the original. If no definition applies, the strongest one is reported
-    as skipped. Six things follow:
+    as skipped. Seven things follow:
 
     - A definition that is skipped hands over to a weaker one. If a job forgets
       to set the variable, `sync` points `origin` at the original in place of
@@ -198,6 +198,12 @@ $ vcspull list
       {ref}`ADR 0001 <adr-repository-aliases>` gives an alias that a stronger
       file takes away a warning of its own, with both definitions listed. There
       the alias is gone; here it is in use on another machine.
+    - A definition that is skipped neither gives groups to one that applies nor
+      takes any away. Rule 8 of {ref}`ADR 0003 <adr-repository-groups>` stops
+      `--group` with an error if no entry carries the name. A name that a
+      skipped definition would add is no such error, because one script has to
+      work on every machine. It selects nothing here, and a line gives the entry
+      and the reason.
     - A stronger entry without `if:` applies everywhere. A project file can
       lift a condition this way. An alias is protected from that, and a
       condition is not: it says where one definition applies, not what the
@@ -306,9 +312,9 @@ questions that this record does not answer, such as whether a condition on an
 entry adds to the one on its root or replaces it. Rule 4 keeps the place free. A
 root that holds a repository called `if` could not have a condition as well.
 
-Groups do not exist yet
-([#626](https://github.com/vcs-python/vcspull/issues/626)). If they get a
-definition of their own, a condition could go there. Deferred until then.
+Groups ({ref}`ADR 0003 <adr-repository-groups>`) are names on entries and have
+no definition of their own. If they get one, a condition could go there.
+Deferred until then.
 
 ### Letting the command line override a condition
 

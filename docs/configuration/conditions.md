@@ -222,7 +222,8 @@ sync forgets the variable, it uses the weaker definition: `origin` in the
 checkout then points at the original, and the commits of the fork stay. Where
 the fork has commits of its own and the original has moved on, `sync` fails for
 that checkout because the two diverge. An alias that only the skipped definition
-has selects nothing here.
+has selects nothing here, and neither does a
+{ref}`group <config-groups-scopes>` that only it names.
 
 Put the second definition in another file. Within one file, sections that spell
 a workspace root the same way are joined, and the first definition of an entry

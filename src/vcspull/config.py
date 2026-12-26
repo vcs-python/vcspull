@@ -697,6 +697,7 @@ def load_configs(
     if report:
         _emit_handle_notices(result.notices, terms)
         _warn_lost_groups(result.notices, groups)
+        _warn_skipped_groups(result.entries.values(), groups)
     if notices_out is not None:
         notices_out.extend(result.notices)
     return list(result.entries.values())
@@ -1334,6 +1335,7 @@ def _merge_files(
     alias_origins: dict[pathlib.Path, pathlib.Path] = {}
     fallbacks: dict[pathlib.Path, list[_Definition]] = {}
     skipped_worktrees: dict[pathlib.Path, list[pathlib.Path]] = {}
+    skipped_groups: dict[pathlib.Path, dict[str, str]] = {}
     # Held back, because a stronger file can still replace the entry in use.
     not_overriding: dict[pathlib.Path, list[tuple[object, ...]]] = {}
     notices: list[HandleNotice] = []
@@ -1391,14 +1393,17 @@ def _merge_files(
 
         for repo in _add_up_groups(repos):
             key = _identity(repo)
-            if "groups" in repo and not is_project:
-                grouped.setdefault(key, []).append((file, repo))
             displaced = merged.get(key)
             if "skip_reason" in repo:
                 root = expand_dir(pathlib.Path(repo["workspace_root"]), cwd=cwd)
                 skipped_worktrees.setdefault(entry_directory(repo, cwd), []).extend(
                     _worktree_destinations(repo.get("worktrees"), root)
                 )
+                skipped_groups.setdefault(key, {}).update(
+                    dict.fromkeys(repo.get("groups", []), repo["skip_reason"])
+                )
+            elif displaced is not None and "skip_reason" in displaced:
+                grouped.pop(key, None)
             if displaced is not None and "skip_reason" not in displaced:
                 if "skip_reason" in repo:
                     if any(
@@ -1422,6 +1427,10 @@ def _merge_files(
                         PrivatePath(origins[key]),
                         PrivatePath(key),
                     )
+            if "groups" in repo and not is_project:
+                grouped.setdefault(key, []).append((file, repo))
+                if "skip_reason" not in repo:
+                    skipped_groups.pop(key, None)
             protected = outside.get(key) if is_project else None
             if "if" not in repo:
                 fallbacks.pop(key, None)
@@ -1440,7 +1449,8 @@ def _merge_files(
                     notices=notices,
                     cwd=cwd,
                 )
-                repo = _settle_groups(repo, displaced, adds=is_project)
+                if ("skip_reason" in repo) == ("skip_reason" in displaced):
+                    repo = _settle_groups(repo, displaced, adds=is_project)
             if not is_project:
                 if repo.get("alias"):
                     outside[key] = (repo["alias"], file, repo)
@@ -1470,6 +1480,11 @@ def _merge_files(
             if paths := skipped_worktrees.get(entry_directory(repo, cwd)):
                 merged[key] = copy.copy(repo)
                 merged[key]["skipped_worktrees"] = paths
+    for key, named in skipped_groups.items():
+        kept = merged[key].get("groups", [])
+        if elsewhere := {name: why for name, why in named.items() if name not in kept}:
+            merged[key] = copy.copy(merged[key])
+            merged[key]["skipped_groups"] = elsewhere
     here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
     notices.extend(_shared_handle_notices(here, origins, alias_origins, labels, cwd))
     for key, definitions in grouped.items():
@@ -1502,6 +1517,8 @@ def _add_up(*stated: Iterable[_Name]) -> list[_Name]:
 def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
     """Return the *repos* of one file, each with every group the file gives it.
 
+    A definition that is skipped here adds nothing to one that applies.
+
     Examples
     --------
     >>> flask = {"name": "flask", "path": pathlib.Path("flask")}
@@ -1509,13 +1526,14 @@ def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
     >>> [repo["groups"] for repo in _add_up_groups(repos)]
     [['web', 'docs'], ['web', 'docs'], ['web', 'docs']]
     """
-    stated: dict[pathlib.Path, list[list[str]]] = {}
-    for repo in repos:
+    stated: dict[tuple[pathlib.Path, bool], list[list[str]]] = {}
+    keys = [(_identity(repo), "skip_reason" in repo) for repo in repos]
+    for key, repo in zip(keys, repos, strict=True):
         if "groups" in repo:
-            stated.setdefault(_identity(repo), []).append(repo["groups"])
+            stated.setdefault(key, []).append(repo["groups"])
     summed: list[ConfigDict] = []
-    for repo in repos:
-        if (sections := stated.get(_identity(repo))) is not None:
+    for key, repo in zip(keys, repos, strict=True):
+        if (sections := stated.get(key)) is not None:
             repo = copy.copy(repo)
             repo["groups"] = _add_up(*sections)
         summed.append(repo)
@@ -1630,6 +1648,33 @@ def _warn_lost_groups(
                 group,
                 _HANDLE_POINTER,
             )
+
+
+def _warn_skipped_groups(repos: Iterable[ConfigDict], groups: GroupNames) -> None:
+    """Warn about each entry that only a definition skipped here puts in *groups*.
+
+    Examples
+    --------
+    >>> caplog = getfixture("caplog")
+    >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
+    >>> flask["skipped_groups"] = {"web": "hostname 'laptop' does not match 'web-*'"}
+    >>> _warn_skipped_groups([flask], ["docs"])
+    >>> _warn_skipped_groups([flask], ["web", "web"])
+    >>> [record.getMessage().partition(",")[0] for record in caplog.records]
+    ["/code/flask: not in the group 'web' here"]
+    """
+    for group in dict.fromkeys(groups):
+        for repo in repos:
+            reason = repo.get("skipped_groups", {}).get(group)
+            if reason:
+                log.warning(
+                    "%s: not in the group '%s' here, because the definition that "
+                    "adds it is skipped: %s (%s)",
+                    PrivatePath(repo["path"]),
+                    group,
+                    reason,
+                    _HANDLE_POINTER,
+                )
 
 
 def _settle_alias(
@@ -3363,6 +3408,8 @@ def filter_by_group(
     """Return the *repos* in at least one of *groups*, in their original order.
 
     Names are exact and case-sensitive. Without *groups*, every repo is returned.
+    A group that only a definition skipped here names selects nothing, and is no
+    error: the same command has to work on every machine.
 
     Parameters
     ----------
@@ -3380,7 +3427,7 @@ def filter_by_group(
     Raises
     ------
     vcspull.exc.VCSPullError
-        When no entry in *repos* belongs to one of the *groups*.
+        When no definition of an entry in *repos* names one of the *groups*.
 
     Examples
     --------
@@ -3391,6 +3438,8 @@ def filter_by_group(
     ... ]
     >>> [repo["name"] for repo in filter_by_group(repos, ["web", "maintained"])]
     ['flask', 'ripgrep']
+    >>> filter_by_group([{"name": "tmux", "skipped_groups": {"cli": "..."}}], ["cli"])
+    []
     >>> filter_by_group(repos, ["wbe"])
     Traceback (most recent call last):
     ...
@@ -3400,8 +3449,9 @@ def filter_by_group(
     if not groups:
         return repos
     known = {group for repo in repos for group in repo.get("groups", [])}
+    elsewhere = {group for repo in repos for group in repo.get("skipped_groups", {})}
     for group in groups:
-        if group in known:
+        if group in known or group in elsewhere:
             continue
         example = group if alias_problem(group) is None else "web"
         remedy = (

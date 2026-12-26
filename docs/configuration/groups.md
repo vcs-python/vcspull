@@ -178,6 +178,11 @@ leaves it out. {ref}`vcspull config ls <cli-config>` lists every entry that lost
 a group this way, with the files involved. Neither reports an entry with
 `groups: []`, which is out of every group on purpose.
 
+A definition that is {ref}`skipped on this machine <config-conditions-scopes>`
+does not change the groups of one that applies. A group that only a skipped
+definition names selects nothing here. `--group` then says why and does not
+stop, so one command works on every machine.
+
 A project's `.vcspull.yaml` can only add. While you work inside that project, it
 can put entries checked out under the project's directory into your groups, also
 one that `groups: []` in your own file keeps out, and it cannot take any out. To
@@ -216,7 +221,8 @@ $ vcspull list --json ripgrep
     "workspace_root": "~/code/rust/",
     "groups": [
       "maintained"
-    ]
+    ],
+    "skip_reason": null
   }
 ]
 ```

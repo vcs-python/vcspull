@@ -1144,6 +1144,139 @@ def test_only_a_stronger_skipped_definition_is_announced(
     assert caplog.messages == [overrides]
 
 
+def _groups_here(
+    home: pathlib.Path, capsys: pytest.CaptureFixture[str], *definitions: str
+) -> list[str]:
+    """Return the groups of ``flask``, defined in these files, weakest first."""
+    names = [".config/vcspull/base.yaml", ".vcspull.yaml", "code/.vcspull.yaml"]
+    for name, definition in zip(names, definitions, strict=False):
+        root = "./" if name.startswith("code/") else "~/code/"
+        content = f"{root}: {{flask: {{repo: {FLASK}{definition}}}}}\n"
+        (home / name).parent.mkdir(parents=True, exist_ok=True)
+        write_config(home / name, content)
+    cli(["list", "--json"])
+    [row] = json.loads(capsys.readouterr().out)
+    return list(row["groups"])
+
+
+HERE, ELSEWHERE = ", if: {username: ana}", ", if: {username: root}"
+
+
+@pytest.mark.parametrize(
+    ("definitions", "groups"),
+    [
+        ([f", groups: [web]{ELSEWHERE}", ""], []),
+        ([f", groups: [web]{ELSEWHERE}", ", groups: [docs]"], ["docs"]),
+        ([f", groups: [web]{HERE}", ""], ["web"]),
+        ([", groups: [web]", f", groups: [docs]{ELSEWHERE}"], ["web"]),
+        ([", groups: [web]", f", groups: []{ELSEWHERE}"], ["web"]),
+        ([f", groups: [web]{ELSEWHERE}", ELSEWHERE], ["web"]),
+        ([f", groups: [web]{ELSEWHERE}", "", ", groups: [docs]"], ["docs"]),
+        ([", groups: [web]", "", f", groups: [docs]{ELSEWHERE}"], ["web"]),
+    ],
+    ids=[
+        "weaker-skipped",
+        "weaker-skipped-stronger-states",
+        "weaker-applies",
+        "stronger-skipped",
+        "emptied-elsewhere",
+        "both-skipped",
+        "project-adds",
+        "project-skipped",
+    ],
+)
+def test_groups_come_from_definitions_that_apply(
+    definitions: list[str],
+    groups: list[str],
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A definition for another machine neither gives groups nor takes them."""
+    (home / "code").mkdir()
+    monkeypatch.chdir(home / "code")
+
+    assert _groups_here(home, capsys, *definitions) == groups
+
+    for group in groups:
+        cli(["list", "--group", group])
+        assert "flask" in capsys.readouterr().out
+    cli(["config", "ls"])
+    assert "groups lost" not in capsys.readouterr().out
+    assert "left out of the group" not in caplog.text
+
+
+@pytest.mark.parametrize("command", ["sync --dry-run", "list", "status", "search o"])
+def test_group_named_only_for_another_machine_is_no_error(
+    command: str,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One script works on every machine, and a typo still stops it."""
+    _groups_here(home, capsys, ", groups: [docs]", f", groups: [web]{ELSEWHERE}")
+
+    cli([*command.split(), "--group", "web"])
+    assert "No repositories" in capsys.readouterr().out
+    reason = (
+        "~/code/flask: not in the group 'web' here, because the definition that adds "
+        "it is skipped: username 'ana' does not match 'root' (see 'vcspull config ls')"
+    )
+    assert caplog.messages == [reason]
+
+    with pytest.raises(SystemExit) as stopped:
+        cli([*command.split(), "--group", "wbe"])
+    assert stopped.value.code == 1
+    assert "'wbe'; groups in effect: docs" in capsys.readouterr().err
+
+
+def test_group_of_an_entry_that_applies_nowhere_here_is_explained(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The stronger definition empties the groups, but on another machine."""
+    laptop = ", if: {hostname: no-such-laptop}"
+    _groups_here(home, capsys, f", groups: [web]{laptop}", f", groups: []{ELSEWHERE}")
+
+    cli(["list", "--group", "web"])
+
+    assert "No repositories" in capsys.readouterr().out
+    [message] = caplog.messages
+    assert "~/code/flask: not in the group 'web' here" in message
+    assert "does not match 'no-such-laptop'" in message
+
+
+def test_group_that_no_machine_gets_is_unknown(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A stronger list that applies everywhere replaces the skipped one for good."""
+    _groups_here(home, capsys, f", groups: [web]{ELSEWHERE}", ", groups: [docs]")
+
+    with pytest.raises(SystemExit) as stopped:
+        cli(["list", "--group", "web"])
+    assert stopped.value.code == 1
+
+
+def test_sections_of_one_file_add_up_only_where_they_apply(
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Two spellings of a root are two definitions, each with its condition."""
+    write_config(
+        home / ".vcspull.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}, groups: [web]}}}}\n"
+        f"$HOME/code/: {{flask: {{repo: {FLASK}, groups: [docs]{ELSEWHERE}}}}}\n",
+    )
+
+    cli(["list", "--json"])
+
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["groups"] == ["web"]
+
+
 def test_falling_back_to_another_vcs_is_announced(
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,

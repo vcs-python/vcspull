@@ -40,7 +40,7 @@ _Notes on upcoming releases will be added here_
 
 ### Breaking changes
 
-#### Conditions outside an entry are refused (#627)
+#### Conditions outside an entry are refused (#651)
 
 `if`, `env`, `hostname`, `username`, and `unix_group` now name conditions. A
 workspace root or an entry with one of these names is refused if it holds no
@@ -75,7 +75,7 @@ vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses
 `groups:`, and older releases ignore the key. Upgrade every machine that shares
 the file before adding it.
 
-#### Per-machine conditions (#627)
+#### Per-machine conditions (#651)
 
 A repository entry can carry `if:` and applies only on a machine that matches
 it. Conditions compare `env`, `hostname`, `username`, and `unix_group`, so one
