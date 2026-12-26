@@ -22,6 +22,7 @@ from vcspull.cli.import_cmd._common import _run_import
 from vcspull.config import load_configs, load_scoped_configs
 
 FLASK = "git+https://github.com/pallets/flask.git"
+FLASK_FORK = "git+https://github.com/mitsuhiko/flask.git"
 DJANGO = "git+https://github.com/django/django.git"
 CLICK = "git+https://github.com/pallets/click.git"
 RIPGREP = "git+https://github.com/BurntSushi/ripgrep.git"
@@ -318,6 +319,10 @@ def test_json_rows_carry_groups(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Rows of ``list`` and ``search`` name an entry's groups, each once."""
+    write_config(
+        home / ".config" / "vcspull" / "rust.yaml",
+        f"~/code/rust/:\n  ripgrep: {{repo: {RIPGREP}, groups: [web, docs, web]}}\n",
+    )
     for arguments in (
         ["list", "--json"],
         ["list", "--tree", "--json"],
@@ -330,6 +335,7 @@ def test_json_rows_carry_groups(
             "django": ["web"],
             "flask": ["maintained"],
             "requests": [],
+            "ripgrep": ["web", "docs"],
         }
 
 
@@ -499,6 +505,22 @@ def test_group_lost_to_a_stronger_file_is_announced(
     cli([*arguments, "--group", "maintained"])
     cli([*arguments, "--group", "web", "--json"])
     assert not caplog.records
+
+
+def test_every_lost_group_is_announced(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each group of a selection gets a line of its own."""
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        f"~/code/python/:\n  flask: {{repo: {FLASK}, groups: [api, docs]}}\n",
+    )
+
+    with pytest.raises(SystemExit):
+        cli(["list", "--group", "web", "--group", "docs", "--group", "api"])
+
+    assert re.findall(r"left out of the group '(\w+)'", caplog.text) == ["docs", "api"]
 
 
 def test_unknown_group_that_was_lost_is_announced(
@@ -916,6 +938,18 @@ def test_groups_outside_an_entry_say_where_they_go(
     assert not SCHEMA.is_valid(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
+def test_directory_named_groups_is_not_blamed(tmp_path: pathlib.Path) -> None:
+    """``groups`` can be a workspace root, and then another root is at fault."""
+    path = write_config(
+        tmp_path / "invalid.yaml",
+        f"groups: {{flask: {FLASK}}}\n~/code/: [django]\n",
+    )
+    with pytest.raises(exc.VCSPullError) as error:
+        load_configs([path])
+
+    assert "groups go on each entry" not in str(error.value)
+
+
 def test_entry_with_groups_and_no_repo_is_named(tmp_path: pathlib.Path) -> None:
     """A second file cannot add a group without saying which repository it means."""
     path = write_config(
@@ -1099,11 +1133,17 @@ def test_sections_for_one_workspace_root_add_their_groups(
 
 @pytest.mark.parametrize("second_root", ["~/code/", "$HOME/code/"])
 @pytest.mark.parametrize(
-    ("second_entry", "conflicts"),
-    [("groups: [docs]", 0), ("groups: [docs], alias: fl", 1)],
-    ids=["groups", "groups-and-alias"],
+    ("first_entry", "second_entry", "conflicts"),
+    [
+        (FLASK, f"{{repo: {FLASK}, groups: [docs]}}", 0),
+        (f"{{repo: {FLASK}, groups: [web]}}", f"{{repo: {FLASK}, groups: [docs]}}", 0),
+        (FLASK, f"{{repo: {FLASK}, groups: [docs], alias: fl}}", 1),
+        (FLASK, f"{{repo: {FLASK_FORK}, groups: [docs]}}", 1),
+    ],
+    ids=["one-states-groups", "both-state-groups", "alias-differs", "url-differs"],
 )
 def test_sections_conflict_only_beyond_their_groups(
+    first_entry: str,
     second_entry: str,
     conflicts: int,
     second_root: str,
@@ -1113,15 +1153,17 @@ def test_sections_conflict_only_beyond_their_groups(
     """Groups add up, so a message that one entry was kept would be wrong."""
     path = write_config(
         home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {FLASK}\n"
-        f"{second_root}:\n  flask: {{repo: {FLASK}, {second_entry}}}\n",
+        f"~/code/:\n  flask: {first_entry}\n{second_root}:\n  flask: {second_entry}\n",
     )
 
     cli(["fmt", "--write"])
 
     messages = [record.getMessage().lower() for record in caplog.records]
     assert sum("keeping" in message for message in messages) == conflicts
-    assert _groups_in(path) == {"flask": ["docs"]}
+    text = path.read_text(encoding="utf-8")
+    assert text.count("flask:") == 1
+    expected = ["web", "docs"] if "groups" in first_entry else ["docs"]
+    assert _groups_in(path) == {"flask": expected}
 
 
 @pytest.mark.parametrize(
@@ -1156,18 +1198,23 @@ def test_unmerged_sections_keep_their_groups(command: str, home: pathlib.Path) -
 
 
 @pytest.mark.parametrize("second_root", ["~/code/", "$HOME/code/"])
+@pytest.mark.parametrize(
+    "second_wins", [True, False], ids=["second-wins", "first-wins"]
+)
 def test_groups_keep_the_order_of_the_file(
+    second_wins: bool,
     second_root: str,
     home: pathlib.Path,
 ) -> None:
     """Which section wins the entry does not change the order of its groups."""
+    extra = "options: {pin: true}" if second_wins else "alias: fl"
     path = write_config(
         home / ".vcspull.yaml",
         f"""\
 ~/code/:
   flask: {{repo: {FLASK}, groups: [web]}}
 {second_root}:
-  flask: {{repo: {FLASK}, groups: [docs], options: {{pin: true}}}}
+  flask: {{repo: {FLASK}, groups: [docs], {extra}}}
 """,
     )
     assert _groups_in(path) == {"flask": ["web", "docs"]}
@@ -1175,6 +1222,8 @@ def test_groups_keep_the_order_of_the_file(
     cli(["fmt", "--write"])
 
     assert _groups_in(path) == {"flask": ["web", "docs"]}
+    kept = second_wins and second_root == "~/code/"
+    assert (extra.split()[0] in path.read_text(encoding="utf-8")) is kept
 
 
 def test_pinned_section_keeps_the_groups_it_displaces(home: pathlib.Path) -> None:
