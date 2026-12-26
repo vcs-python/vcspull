@@ -144,10 +144,8 @@ $ vcspull list --group maintained
 
 13. No command creates `groups:`. `add`, `discover`, `import`, `fmt`, and
     `migrate` keep the names an entry has, including where they merge two
-    sections for the same workspace root. With `--no-merge`, `fmt` and
-    `discover` still drop the earlier of two sections with the same label and
-    everything in it, as v1.74.0 does. `fmt --style concise` keeps the mapping
-    form of an entry that has groups, without a warning, as it does for
+    sections for the same workspace root. `fmt --style concise` keeps the
+    mapping form of an entry that has groups, without a warning, as it does for
     `alias:`.
 
 ## Options considered

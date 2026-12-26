@@ -947,6 +947,37 @@ def test_sections_for_one_workspace_root_add_their_groups(
     assert _flask_groups() == ["web", "maintained"]
 
 
+@pytest.mark.parametrize(
+    "command",
+    ["fmt --write --no-merge", "discover ~/code --yes --no-merge"],
+    ids=["fmt", "discover"],
+)
+def test_unmerged_sections_keep_their_groups(command: str, home: pathlib.Path) -> None:
+    """``--no-merge`` writes both sections back, each entry with its own groups."""
+    path = write_config(
+        home / ".vcspull.yaml",
+        f"""\
+~/code/:
+  flask: {{url: {FLASK}, groups: [web]}}
+~/code/:
+  flask: {{url: {FLASK}, groups: [docs]}}
+  django: {{url: {DJANGO}, groups: [web]}}
+""",
+    )
+    checkout = str(home / "code" / "ripgrep")
+    subprocess.run(["git", "init", "--quiet", checkout], check=True)
+    _git(pathlib.Path(checkout), "remote", "add", "origin", RIPGREP[len("git+") :])
+    before = path.read_text(encoding="utf-8")
+
+    cli(command.split())
+
+    text = path.read_text(encoding="utf-8")
+    assert text != before
+    assert text.count("~/code/:\n") == 2
+    assert text.count("groups:") == 3
+    assert _groups_in(path) == {"flask": ["web", "docs"], "django": ["web"]}
+
+
 def test_pinned_section_keeps_the_groups_it_displaces(home: pathlib.Path) -> None:
     """A later pinned entry wins, and its silence about groups removes none."""
     path = write_config(

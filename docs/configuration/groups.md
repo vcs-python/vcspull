@@ -189,10 +189,7 @@ still come from one of the two sections.
 No command creates groups; edit the file to change them.
 {ref}`vcspull add <cli-add>`, {ref}`vcspull discover <cli-discover>`,
 {ref}`vcspull import <cli-import>`, {ref}`vcspull fmt <cli-fmt>`, and
-{ref}`vcspull migrate <cli-migrate>` keep the ones an entry has. The exception
-is a file with two sections that spell the same workspace root alike: when
-`fmt --no-merge` or `discover --no-merge` rewrites it, the earlier section is
-lost with everything in it.
+{ref}`vcspull migrate <cli-migrate>` keep the ones an entry has.
 
 (config-groups-output)=
 
