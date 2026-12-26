@@ -283,16 +283,14 @@ def build_schema() -> dict[str, t.Any]:
     repo["anyOf"] = [{"required": ["repo"]}, {"required": ["url"]}]
     for key in ("name", "workspace_root"):
         set_prop(props, key, nonempty)
-    set_prop(
-        props,
-        "alias",
-        {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": ALIAS_MAX_LENGTH,
-            "pattern": ALIAS_PATTERN,
-        },
-    )
+    handle = {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": ALIAS_MAX_LENGTH,
+        "pattern": ALIAS_PATTERN,
+    }
+    set_prop(props, "alias", handle)
+    set_prop(props, "groups", {"type": "array", "items": handle})
     set_prop(
         props,
         "metadata",

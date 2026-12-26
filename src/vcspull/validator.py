@@ -434,6 +434,51 @@ def alias_problem(value: object) -> str | None:
     return f"expected a string; an alias {ALIAS_RULE} ({got})"
 
 
+def groups_problem(value: object) -> str | None:
+    """Return why ``value`` cannot be ``groups``, or ``None`` when valid.
+
+    Parameters
+    ----------
+    value : object
+        Candidate ``groups`` value from a configuration file.
+
+    Returns
+    -------
+    str | None
+        Human-readable validation failure naming the fix, or ``None`` when
+        ``value`` is a list of valid group names. An empty list is valid.
+
+    Examples
+    --------
+    >>> groups_problem(["maintained", "web"])
+    >>> groups_problem([])
+    >>> groups_problem("maintained")
+    'expected a list of group names, for example groups: [maintained]'
+    >>> groups_problem([["web"]])
+    'item 1 is not a name; expected a list of group names, for example groups: [web]'
+    >>> groups_problem(["web", 2026])
+    'item 2 was read as 2026, not as text; put the name in quotes'
+    >>> groups_problem(["web apps"])
+    "'web apps' is not a group name; a group must start with a letter, ..."
+    """
+    named = isinstance(value, str) and _ALIAS_RE.search(value)
+    example = value if named else "web"
+    expected = f"expected a list of group names, for example groups: [{example}]"
+    if not isinstance(value, list):
+        return expected
+    for position, name in enumerate(value, start=1):
+        if name is None or isinstance(name, (list, dict)):
+            return f"item {position} is not a name; {expected}"
+        if not isinstance(name, str):
+            return (
+                f"item {position} was read as {name}, not as text; "
+                "put the name in quotes"
+            )
+        if not _ALIAS_RE.search(name):
+            return f"{name!r} is not a group name; a group {ALIAS_RULE}"
+    return None
+
+
 def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     """Validate canonical repository fields before any checkout is constructed.
 
@@ -460,6 +505,7 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         "url",
         "name",
         "alias",
+        "groups",
         "path",
         "workspace_root",
         "vcs",
@@ -518,6 +564,10 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
         problem = alias_problem(value["alias"])
         if problem is not None:
             fail("alias", problem)
+    if "groups" in value:
+        problem = groups_problem(value["groups"])
+        if problem is not None:
+            fail("groups", problem)
     if "path" in value and not isinstance(value["path"], (str, pathlib.Path)):
         fail("path", "expected a path string")
     if "metadata" in value:

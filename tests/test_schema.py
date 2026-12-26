@@ -320,6 +320,9 @@ CASES: list[SchemaCase] = [
     SchemaCase("alias-invalid-null", False, {"alias": None}),
     SchemaCase("alias-invalid-list", False, {"alias": ["a", "b"]}),
     SchemaCase("alias-invalid-mapping", False, {"alias": {"a": "b"}}),
+    SchemaCase("groups-valid", True, {"groups": ["maintained", "web", "2026"]}),
+    SchemaCase("groups-valid-empty", True, {"groups": []}),
+    SchemaCase("groups-valid-repeated", True, {"groups": ["web", "web"]}),
 ]
 
 

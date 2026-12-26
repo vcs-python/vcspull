@@ -1882,7 +1882,6 @@
 # name: test_vcspull_help_formatter_vt_snapshots[ansi_theme]
   libvt-frame 2 14x76
   ┌────────────────────────────────────────────────────────────────────────────┐
-  │Synchronize VCS repositories.                                               │
   │                                                                            │
   │A term matches an entry's name or its alias ('alias:' key). A term that     │
   │names an alias two entries share selects both.                              │
@@ -1892,32 +1891,36 @@
   │  vcspull sync --jobs 4 --all                                               │
   │  vcspull sync "django-*"                                                   │
   │  vcspull sync libtmux-docs                                                 │
+  │  vcspull sync --group web                                                  │
   │  vcspull sync --include-worktrees --all                                    │
   │  vcspull sync --dry-run --all                                              │
   │  vcspull sync -f ./myrepos.yaml --all                                      │
   │  vcspull sync -w ~/code myproject                                          │
   └────────────────────────────────────────────────────────────────────────────┘
-  row 0 used=29 written=29
-  row 2 used=71 written=71
-  row 3 used=46 written=46
-  row 5 used=9 written=9
-  style 5,0:9 fg=ansi:blue bg=default bold
-  row 6 used=20 written=20
+  row 1 used=71 written=71
+  row 2 used=46 written=46
+  row 4 used=9 written=9
+  style 4,0:9 fg=ansi:blue bg=default bold
+  row 5 used=20 written=20
+  style 5,2:9 fg=ansi:magenta bg=default bold
+  style 5,10:14 fg=ansi:green bg=default bold
+  style 5,15:20 fg=ansi:cyan bg=default bold
+  row 6 used=29 written=29
   style 6,2:9 fg=ansi:magenta bg=default bold
   style 6,10:14 fg=ansi:green bg=default bold
-  style 6,15:20 fg=ansi:cyan bg=default bold
-  row 7 used=29 written=29
+  style 6,15:21 fg=ansi:cyan bg=default bold
+  style 6,22:23 fg=ansi:yellow bg=default bold
+  style 6,24:29 fg=ansi:cyan bg=default bold
+  row 7 used=25 written=25
   style 7,2:9 fg=ansi:magenta bg=default bold
   style 7,10:14 fg=ansi:green bg=default bold
-  style 7,15:21 fg=ansi:cyan bg=default bold
-  style 7,22:23 fg=ansi:yellow bg=default bold
-  style 7,24:29 fg=ansi:cyan bg=default bold
-  row 8 used=25 written=25
+  row 8 used=27 written=27
   style 8,2:9 fg=ansi:magenta bg=default bold
   style 8,10:14 fg=ansi:green bg=default bold
-  row 9 used=27 written=27
+  row 9 used=26 written=26
   style 9,2:9 fg=ansi:magenta bg=default bold
   style 9,10:14 fg=ansi:green bg=default bold
+  style 9,15:22 fg=ansi:cyan bg=default bold
   row 10 used=40 written=40
   style 10,2:9 fg=ansi:magenta bg=default bold
   style 10,10:14 fg=ansi:green bg=default bold
@@ -1944,7 +1947,6 @@
 # name: test_vcspull_help_formatter_vt_snapshots[no_color_plain]
   libvt-frame 2 14x76
   ┌────────────────────────────────────────────────────────────────────────────┐
-  │Synchronize VCS repositories.                                               │
   │                                                                            │
   │A term matches an entry's name or its alias ('alias:' key). A term that     │
   │names an alias two entries share selects both.                              │
@@ -1954,19 +1956,20 @@
   │  vcspull sync --jobs 4 --all                                               │
   │  vcspull sync "django-*"                                                   │
   │  vcspull sync libtmux-docs                                                 │
+  │  vcspull sync --group web                                                  │
   │  vcspull sync --include-worktrees --all                                    │
   │  vcspull sync --dry-run --all                                              │
   │  vcspull sync -f ./myrepos.yaml --all                                      │
   │  vcspull sync -w ~/code myproject                                          │
   └────────────────────────────────────────────────────────────────────────────┘
-  row 0 used=29 written=29
-  row 2 used=71 written=71
-  row 3 used=46 written=46
-  row 5 used=9 written=9
-  row 6 used=20 written=20
-  row 7 used=29 written=29
-  row 8 used=25 written=25
-  row 9 used=27 written=27
+  row 1 used=71 written=71
+  row 2 used=46 written=46
+  row 4 used=9 written=9
+  row 5 used=20 written=20
+  row 6 used=29 written=29
+  row 7 used=25 written=25
+  row 8 used=27 written=27
+  row 9 used=26 written=26
   row 10 used=40 written=40
   row 11 used=30 written=30
   row 12 used=38 written=38

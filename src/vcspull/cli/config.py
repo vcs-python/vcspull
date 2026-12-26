@@ -141,6 +141,7 @@ _AUDIT_SECTIONS = (
             "entry again (the first definition is kept):"
         ),
     ),
+    ("ungrouped", "groups lost because a nearer file states other groups:"),
 )
 
 

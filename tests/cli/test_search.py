@@ -915,19 +915,29 @@ def test_search_prints_workspace_root_as_list_does(
     [
         (
             "sync --workspace ~/code/",
-            "vcspull sync: error: --workspace needs --all or a repository pattern",
+            (
+                "vcspull sync: error: --workspace needs --all, --group, or a "
+                "repository pattern"
+            ),
         ),
         (
             "sync --dry-run --json -w ~/code/",
-            "vcspull sync: error: --workspace needs --all or a repository pattern",
+            (
+                "vcspull sync: error: --workspace needs --all, --group, or a "
+                "repository pattern"
+            ),
         ),
         (
             "search --workspace-root ~/code/",
             "vcspull search: error: --workspace needs a query to search for",
         ),
+        (
+            "search --group web",
+            "vcspull search: error: --group needs a query to search for",
+        ),
     ],
 )
-def test_workspace_alone_says_what_to_add(
+def test_filter_alone_says_what_to_add(
     command: str,
     message: str,
     user_path: pathlib.Path,

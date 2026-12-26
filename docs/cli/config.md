@@ -89,3 +89,6 @@ aliases lost because a nearer file replaced the entry:
     '~/work/libtmux/assets' (alias, entry 'assets' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))
     '~/work/libtmux/assets' (name, entry 'assets' under '~/work/libtmux/', ~/.vcspull.yaml (user scope))
 ```
+
+An entry that lost a {ref}`group <config-groups-scopes>`, because a nearer file
+states other groups for it, is listed in the same way.

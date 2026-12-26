@@ -23,6 +23,10 @@ named by more than one scope comes from the strongest.
 | user dotfile | `~/.vcspull.yaml` or `~/.vcspull.json` | unrestricted |
 | project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | inside project directory |
 
+The files of a system or user directory are read in the order of their names, so
+`work.yaml` is stronger than `personal.yaml` beside it. The files of one project
+are read in the order `.yaml`, `.yml`, `.json`.
+
 Passing `-f/--file` replaces that entire stack with the one file you name, so
 existing scripts and CI jobs behave exactly as they always have. Symlinked user
 configurations — such as `~/.vcspull.yaml` or `~/.config/vcspull/` pointing into
@@ -101,6 +105,10 @@ rule across your own files — redefining an entry in `~/.vcspull.yaml` without
 guard for the project tier: a project `.vcspull.*` file never removes or
 replaces an alias declared in a user or system file, so your personal handle
 keeps working inside a project that redefines the entry.
+
+{ref}`Repository groups <config-groups-scopes>` are the exception to whole-entry
+replacement: an entry that leaves `groups:` out keeps the groups a weaker file
+gave it, and a project file only adds groups.
 
 ## Project containment
 

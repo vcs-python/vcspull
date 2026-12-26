@@ -417,14 +417,16 @@ $ vcspull list --json docs
     "alias": "libtmux-docs",
     "url": "git+https://github.com/tmux-python/libtmux-docs.git",
     "path": "~/work/libtmux/docs",
-    "workspace_root": "~/work/libtmux/"
+    "workspace_root": "~/work/libtmux/",
+    "groups": []
   },
   {
     "name": "docs",
     "alias": null,
     "url": "git+https://github.com/python/cpython-docs.git",
     "path": "~/study/python/docs",
-    "workspace_root": "~/study/python/"
+    "workspace_root": "~/study/python/",
+    "groups": []
   }
 ]
 ```

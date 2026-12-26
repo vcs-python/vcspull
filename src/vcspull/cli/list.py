@@ -7,12 +7,18 @@ import logging
 import pathlib
 
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import filter_repos, load_scoped_configs, unique_repos
+from vcspull.config import (
+    GroupNames,
+    filter_by_group,
+    filter_repos,
+    load_scoped_configs,
+    unique_repos,
+)
 from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, repo_label
-from ._workspaces import filter_by_workspace
+from ._workspaces import add_group_argument, filter_by_workspace
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +46,7 @@ def create_list_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="DIR",
         help="filter by workspace root directory",
     )
+    add_group_argument(parser)
     parser.add_argument(
         "repo_patterns",
         metavar="term",
@@ -90,6 +97,7 @@ def list_repos(
     color: str,
     include_worktrees: bool = False,
     include_project: bool = True,
+    groups: GroupNames = (),
 ) -> None:
     """List configured repositories.
 
@@ -113,6 +121,8 @@ def list_repos(
         Include configured worktrees in the listing (default: False)
     include_project : bool
         Include ``.vcspull.*`` files found above the working directory
+    groups : GroupNames
+        Only repositories in at least one of these groups
     """
     # Load configs
     configs = load_scoped_configs(
@@ -120,7 +130,9 @@ def list_repos(
         include_project=include_project,
         report=not (output_json or output_ndjson),
         terms=repo_patterns or (),
+        groups=groups,
     )
+    configs = filter_by_group(configs, groups)
 
     # Filter by patterns if provided
     if repo_patterns:
@@ -187,6 +199,8 @@ def _output_flat(
                 "url": str(repo_url),
                 "path": str(PrivatePath(repo_path)),
                 "workspace_root": str(repo.get("workspace_root", "")),
+                # A new list, because `list[str]` is not a `list[JsonValue]`.
+                "groups": list(repo.get("groups", [])),
             },
         )
 
@@ -273,6 +287,8 @@ def _output_tree(
                     "url": str(repo_url),
                     "path": str(PrivatePath(repo_path)),
                     "workspace_root": workspace,
+                    # A new list, because `list[str]` is not a `list[JsonValue]`.
+                    "groups": list(repo.get("groups", [])),
                 },
             )
 

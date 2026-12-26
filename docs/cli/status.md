@@ -76,6 +76,12 @@ Multiple patterns are supported:
 $ vcspull status django flask requests
 ```
 
+Check the members of a {ref}`repository group <config-groups>` with `--group`:
+
+```console
+$ vcspull status --group web
+```
+
 ## Detailed status
 
 Show additional information with `--detailed` or `-d`:

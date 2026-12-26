@@ -9,4 +9,5 @@ Significant design decisions and their rationale.
 
 0001-repository-aliases
 0002-structural-project-containment
+0003-repository-groups
 ```
