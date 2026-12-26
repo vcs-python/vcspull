@@ -2536,6 +2536,47 @@ def known_entries_for_writer(
     )
 
 
+def _conditional_entries(
+    file: pathlib.Path, cwd: pathlib.Path
+) -> list[Mapping[str, object]]:
+    r"""Return the entries with ``if:`` of a *file* that does not load.
+
+    A mistake in one entry must not hide the conditions of the others, so only
+    what decides the checkout is read.
+
+    Examples
+    --------
+    >>> file = tmp_path / "work.yaml"
+    >>> _ = file.write_text(
+    ...     "/c/: {jq: {repo: git+https://github.com/jqlang/jq.git, if: {user: a}}}",
+    ...     encoding="utf-8",
+    ... )
+    >>> [str(entry["path"]) for entry in _conditional_entries(file, tmp_path)]
+    ['/c/jq']
+    """
+    try:
+        items = DuplicateAwareConfigReader.load_items(file)
+    except (yaml.YAMLError, *_LOAD_ERRORS) as error:
+        log.warning(
+            "%s could not be read (%s); conditions in it were not checked",
+            PrivatePath(file),
+            shorten_reason(" ".join(str(error).split())),
+        )
+        return []
+    entries: list[Mapping[str, object]] = []
+    for label, section in items:
+        if not isinstance(label, str) or not isinstance(section, dict):
+            continue
+        for key, value in section.items():
+            if not isinstance(key, str) or not isinstance(value, dict):
+                continue
+            place = {name: value[name] for name in ("repo", "path") if name in value}
+            repo = expand_single_entry(label, key, place, cwd=cwd)
+            if "if" in value and repo is not None:
+                entries.append({**repo, "if": value["if"]})
+    return entries
+
+
 def conditional_checkouts(
     *,
     cwd: pathlib.Path | None = None,
@@ -2546,9 +2587,8 @@ def conditional_checkouts(
 
     A second definition without ``if:`` in another file would apply on every
     machine, so commands that write configuration add none. Of two such files the
-    stronger is returned. One that does not load is left out: the commands that
-    use it report it. *expanded* is the cache of :func:`known_entries_for_writer`,
-    where the caller has one.
+    stronger is returned. *expanded* is the cache of
+    :func:`known_entries_for_writer`, where the caller has one.
 
     Examples
     --------
@@ -2573,7 +2613,7 @@ def conditional_checkouts(
             try:
                 repos = _load_silently(file, cwd)
             except _LOAD_ERRORS:
-                continue
+                repos = _conditional_entries(file, cwd)
         for repo in repos:
             if "if" in repo:
                 found[entry_directory(repo, cwd, file=file)] = file

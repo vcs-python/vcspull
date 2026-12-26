@@ -1641,8 +1641,41 @@ def test_writers_do_not_lift_a_condition_in_another_file(
     assert path.read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize("mistaken", ["flask", "django"], ids=["same", "other"])
+@pytest.mark.parametrize("command", ["add", "discover", "import"])
+def test_mistake_in_a_file_hides_no_condition(
+    command: str,
+    mistaken: str,
+    home: pathlib.Path,
+) -> None:
+    """``user`` is no condition, so the file does not load until it is corrected."""
+    entry = "  {}: {{repo: {}, if: {{username: root}}}}\n"
+    entries = entry.format("flask", FLASK) + entry.format("django", DJANGO)
+    write_config(
+        home / ".config" / "vcspull" / "work.yaml",
+        "~/code/:\n"
+        + entries.replace(
+            f"{mistaken}.git, if: {{username", f"{mistaken}.git, if: {{user"
+        ),
+    )
+    path = write_config(home / ".vcspull.yaml", "{}\n")
+    checkout = str(home / "code" / "flask")
+    subprocess.run(["git", "init", "-q", checkout], check=True)
+    subprocess.run(
+        ["git", "-C", checkout, "remote", "add", "origin", FLASK[4:]], check=True
+    )
+
+    if command == "import":
+        assert _import_flask(path) == 0
+    else:
+        cli([command, checkout if command == "add" else "~/code", "--yes"])
+
+    assert "flask" not in path.read_text(encoding="utf-8")
+
+
 def test_add_does_not_depend_on_other_files_that_do_not_load(
     home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """They stop the commands that use them, and adding elsewhere is not one."""
     others = home / ".config" / "vcspull"
@@ -1656,6 +1689,8 @@ def test_add_does_not_depend_on_other_files_that_do_not_load(
     cli(["add", FLASK, "--workspace", "~/code/", "--yes"])
 
     assert [repo["name"] for repo in load_configs([path])] == ["django", "flask"]
+    [warning] = [text for text in caplog.messages if "not checked" in text]
+    assert warning.startswith("~/.config/vcspull/broken.yaml could not be read (")
 
 
 def test_add_writes_to_a_file_that_is_only_used_with_the_option(
