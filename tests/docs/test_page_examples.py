@@ -204,7 +204,10 @@ def test_page_shows_the_json_about_a_checkout(
     content: str,
     tmp_path: pathlib.Path,
 ) -> None:
-    """The JSON after the command is its output, but for revisions and durations."""
+    """Each row is what the command prints, but for revisions and durations.
+
+    ``status`` prints a row when its checkout is done, so the order can differ.
+    """
     remote = tmp_path / "remote"
     author = ["-c", "user.name=ana", "-c", "user.email=ana@example.com"]
     subprocess.run(["git", "init", "--quiet", "-b", "main", str(remote)], check=True)
@@ -220,20 +223,15 @@ def test_page_shows_the_json_about_a_checkout(
 
     def rows(text: str) -> list[str]:
         text = re.sub(r'"[0-9a-f]{40}"|(?<="duration_ms": )\d+', "0", text)
-        if not text.startswith("["):
-            text = f"[{','.join(text.splitlines())}]"
-        return sorted(json.dumps(row) for row in json.loads(text))
+        return sorted(re.split(r"^(?=(?:  )?\{)", text, flags=re.MULTILINE))
 
-    shown = _json_shown(page, command)
-    assert rows(shown) == rows(_run(command, tmp_path))
-    if shown.startswith("["):
-        assert shown.strip() == json.dumps(json.loads(shown), indent=2)
+    assert rows(_json_shown(page, command)) == rows(_run(command, tmp_path))
 
 
 def test_filters_on_the_status_page_find_the_missing_repository(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Each ``select`` compares fields that exist, and leaves out a skipped entry."""
+    """Each filter fits its output, and leaves out a skipped entry."""
     write_config(
         tmp_path / ".vcspull.yaml",
         f"{TIKTOKEN}{FLASK}~/work/: {{django: {{repo: "
@@ -242,10 +240,13 @@ def test_filters_on_the_status_page_find_the_missing_repository(
     (tmp_path / "code" / "flask").mkdir(parents=True)
     rows = json.loads(_run("vcspull status --json", tmp_path))
     text = (DOCS / "cli/status.md").read_text(encoding="utf-8")
-    filters = re.findall(r"select\((.*?)\)[ ']", text, re.DOTALL)
-    assert filters
+    filters = re.findall(
+        r"--(json|ndjson)[\\\s]*\| jq (?:-r )?'(.*?)select\((.*?)\)", text, re.DOTALL
+    )
+    assert len(filters) == text.count("select(") > 0
 
-    for selector in filters:
+    for output, unpack, selector in filters:
+        assert unpack == {"json": ".[] | ", "ndjson": ""}[output]
         wanted = {
             field: json.loads(value)
             for field, value in re.findall(r"\.(\w+) == ([\w\"]+)", selector)
