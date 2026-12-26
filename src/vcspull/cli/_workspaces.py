@@ -85,7 +85,17 @@ def drop_skipped(
     *,
     quiet: bool = False,
 ) -> list[ConfigDict]:
-    """Return the *repos* that apply here, printing one line per reason for others."""
+    """Return the *repos* that apply here, printing one line per reason for others.
+
+    Examples
+    --------
+    >>> from vcspull.cli._colors import ColorMode, Colors
+    >>> from vcspull.cli._output import OutputFormatter
+    >>> repo = {"name": "jq", "path": "/c/jq", "skip_reason": "env CI is not set"}
+    >>> drop_skipped([repo], OutputFormatter(), Colors(ColorMode.NEVER))
+    - skipped /c/jq: env CI is not set
+    []
+    """
     skipped: dict[str, list[str]] = {}
     for repo in repos:
         if "skip_reason" in repo:
