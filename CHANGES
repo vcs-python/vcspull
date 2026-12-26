@@ -38,6 +38,21 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### What's new
+
+#### Repository groups (#644)
+
+`vcspull sync --group web` syncs only the repositories in the group `web`,
+wherever their workspace roots and configuration files are. An entry names its
+groups with `groups:`. {ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`,
+{ref}`cli-search`, and {ref}`cli-worktree` accept `--group`, and repeating it
+includes more groups. `list` and `search` JSON rows gain a `groups` field. See
+{ref}`config-groups`.
+
+vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses
+`groups:`, and older releases ignore the key. Upgrade every machine that shares
+the file before adding it.
+
 ### Fixes
 
 #### `vcspull migrate` keeps `worktrees:` and other lists (#628)
