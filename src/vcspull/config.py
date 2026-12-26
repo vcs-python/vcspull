@@ -3474,23 +3474,6 @@ def resolve_clone_depth(
     return False, detected
 
 
-def all_conditional(section: object) -> bool:
-    """Return whether *section* has entries and every one of them has ``if:``.
-
-    A new entry has none, so there it would be the only one for every machine.
-
-    Examples
-    --------
-    >>> flask = {"repo": "u", "if": {"username": "ana"}}
-    >>> all_conditional({"flask": flask}), all_conditional({"flask": flask, "jq": "u"})
-    (True, False)
-    >>> all_conditional({}), all_conditional(None)
-    (False, False)
-    """
-    entries = section.values() if isinstance(section, dict) else ()
-    return bool(entries) and all(isinstance(e, dict) and "if" in e for e in entries)
-
-
 def build_repo_entry(
     url: str,
     *,

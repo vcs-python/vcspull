@@ -267,12 +267,11 @@ weaker one an alias, edit its file. An alias counts as taken if an entry has it
 on any of your machines.
 
 No command writes a condition, so an entry that `add`, `discover`, or `import`
-puts in applies on every machine until you edit the file. They say so when every
-other entry under that workspace root has an `if:`. Every entry needs its own
-`if:`, which adds up. A YAML anchor can state a condition once, but a command
-that rewrites the file may write it out again on each entry. A server that needs
-two repositories out of fifty would need a condition on the other forty-eight.
-There a file of its own is shorter:
+puts in applies on every machine until you edit the file. Every entry needs its
+own `if:`, which adds up. A YAML anchor can state a condition once, but a
+command that rewrites the file may write it out again on each entry. A server
+that needs two repositories out of fifty would need a condition on the other
+forty-eight. There a file of its own is shorter:
 
 ```console
 $ vcspull sync --file ~/server.yaml --all

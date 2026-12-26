@@ -29,7 +29,6 @@ from vcspull.config import (
     ScopeLabel,
     _check_project_write_target,
     active_scope_files,
-    all_conditional,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
@@ -67,8 +66,6 @@ from ._colors import Colors, get_color_mode
 from ._output import ask, stdin_is_terminal
 
 log = logging.getLogger(__name__)
-
-_APPLIES_EVERYWHERE = "; it has no 'if:', so it applies on every machine"
 
 
 class _OrderedItem(t.TypedDict):
@@ -2959,8 +2956,6 @@ def add_repo(
             log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
             return
 
-        if all_conditional(workspace_section):
-            alias_note += _APPLIES_EVERYWHERE
         workspace_section[name] = copy.deepcopy(new_repo_entry)
 
         if dry_run:
@@ -3105,8 +3100,6 @@ def add_repo(
         log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
         return
 
-    if all_conditional(workspace_section_view):
-        alias_note += _APPLIES_EVERYWHERE
     target_section[name] = copy.deepcopy(new_repo_entry)
     workspace_section_view[name] = copy.deepcopy(new_repo_entry)
 

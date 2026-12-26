@@ -1482,43 +1482,6 @@ def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
 
 
 @pytest.mark.parametrize(
-    "command",
-    [
-        ["add", "~/code/{name}", "--yes"],
-        ["add", "~/code/{name}", "--yes", "--no-merge"],
-        ["discover", "~/code", "--yes"],
-    ],
-    ids=["add", "add-no-merge", "discover"],
-)
-def test_new_entry_among_conditional_ones_says_that_it_has_none(
-    command: list[str],
-    home: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The one entry for every machine is worth a word only where it stands out."""
-    caplog.set_level(logging.INFO)
-    write_config(
-        home / ".vcspull.yaml",
-        f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: root}}}}\n",
-    )
-    # The first new entry has no `if:`, so the second is no longer alone.
-    for name, url, stands_out in (
-        ("ripgrep", RIPGREP, True),
-        ("django", DJANGO, False),
-    ):
-        checkout = str(home / "code" / name)
-        remote = ["remote", "add", "origin", url.removeprefix("git+")]
-        subprocess.run(["git", "init", "--quiet", checkout], check=True)
-        subprocess.run(["git", "-C", checkout, *remote], check=True)
-
-        caplog.clear()
-        cli([argument.format(name=name) for argument in command])
-
-        note = "no 'if:', so it applies on every machine"
-        assert (note in caplog.text) is stands_out, name
-
-
-@pytest.mark.parametrize(
     ("root", "options"),
     [("{home}/code", ""), ("~/code/", ""), ("~/code/", ", options: {pin: true}")],
     ids=["other-spelling", "same-spelling", "pinned"],
@@ -1605,26 +1568,6 @@ def test_import_keeps_conditions(home: pathlib.Path) -> None:
     assert "pallets" in entry["repo"]
     assert entry["if"] == {"hostname": "nowhere-*"}
     assert _skipped_in(path) == {"flask"}
-
-
-def test_import_says_that_new_entries_apply_everywhere(
-    home: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """``import`` adds the most entries at once, so it says what ``add`` says."""
-    caplog.set_level(logging.INFO)
-    path = write_config(
-        home / ".vcspull.yaml",
-        f"~/code/:\n  django: {{repo: {DJANGO}, if: {{username: root}}}}\n",
-    )
-    note = "New entries under ~/code/ have no 'if:', so they apply on every machine"
-
-    assert _import_flask(path) == 0
-    assert caplog.messages.count(note) == 1
-    caplog.clear()
-    path.write_text(path.read_text(encoding="utf-8").replace("  flask:", "  jq:"))
-    assert _import_flask(path) == 0
-    assert note not in caplog.messages
 
 
 @pytest.mark.parametrize(
