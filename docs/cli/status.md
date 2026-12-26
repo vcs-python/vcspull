@@ -162,7 +162,10 @@ Output format:
       "switched": false
     },
     "configured_target": false,
-    "policy": {"drift": "follow", "dirty": "abort"},
+    "policy": {
+      "drift": "follow",
+      "dirty": "abort"
+    },
     "drifted": false,
     "errors": [],
     "clean": true,

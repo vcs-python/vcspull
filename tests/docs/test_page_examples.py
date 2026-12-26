@@ -224,7 +224,10 @@ def test_page_shows_the_json_about_a_checkout(
             text = f"[{','.join(text.splitlines())}]"
         return sorted(json.dumps(row) for row in json.loads(text))
 
-    assert rows(_json_shown(page, command)) == rows(_run(command, tmp_path))
+    shown = _json_shown(page, command)
+    assert rows(shown) == rows(_run(command, tmp_path))
+    if shown.startswith("["):
+        assert shown.strip() == json.dumps(json.loads(shown), indent=2)
 
 
 def test_filters_on_the_status_page_find_the_missing_repository(
