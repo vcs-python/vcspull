@@ -304,12 +304,11 @@ and loads `$if: {hostname: …}` as a workspace root.
 
 ### `if:` on a workspace root or a group
 
-One `if:` under `~/code/rust/` would cover every entry in that root. In a file
-of forty repositories where five whole roots belong to some machines, that is
-five conditions in place of thirty-three. The change is smaller than for a whole
-file: `add`, `migrate`, and plain `fmt` in v1.74.0 already carry an unknown key
-under a root through unchanged. The loader, `discover`, and `fmt --style` would
-have to learn that this key is not a repository. Deferred to
+One `if:` under `~/code/rust/` would cover every entry in that root. The change
+is smaller than for a whole file: `add`, `migrate`, and plain `fmt` in v1.74.0
+already carry an unknown key under a root through unchanged. The loader,
+`discover`, and `fmt --style` would have to learn that this key is not a
+repository. Deferred to
 [#642](https://github.com/vcs-python/vcspull/issues/642), because it raises
 questions that this record does not answer, such as whether a condition on an
 entry adds to the one on its root or replaces it. Rule 4 keeps the place free. A
