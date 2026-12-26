@@ -1070,7 +1070,7 @@ def test_falling_back_to_another_checkout_is_announced(
     warning = (
         "~/.vcspull.yaml does not override ~/.config/vcspull/base.yaml for "
         "'~/code/flask' here: username 'ana' does not match 'root' "
-        "(url, target, or alias differs)"
+        "(url, vcs, target, or alias differs)"
     )
 
     cli(["sync", "--dry-run", "--all"])
@@ -1083,6 +1083,25 @@ def test_falling_back_to_another_checkout_is_announced(
     write_config(home / ".vcspull.yaml", f"~/code/: {{flask: {FLASK}}}\n")
     cli(["sync", "--dry-run", "--all"])
     assert caplog.messages == []
+
+
+def test_falling_back_to_another_vcs_is_announced(
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A URL that does not name its VCS is valid with each of them."""
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        "~/code/: {flask: {repo: /srv/flask, vcs: git}}\n",
+    )
+    write_config(
+        home / ".vcspull.yaml",
+        "~/code/: {flask: {repo: /srv/flask, vcs: hg, if: {username: root}}}\n",
+    )
+
+    cli(["sync", "--dry-run", "--all"])
+
+    assert "~/.vcspull.yaml does not override" in caplog.text
 
 
 def test_new_condition_must_be_compared(tmp_path: pathlib.Path) -> None:
