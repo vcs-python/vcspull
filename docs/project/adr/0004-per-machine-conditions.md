@@ -103,7 +103,7 @@ $ vcspull list
 
    Conditions written outside an entry are an error, and {ref}`discover
    <cli-discover>`, {ref}`fmt <cli-fmt>`, and {ref}`migrate <cli-migrate>`
-   refuse to rewrite the file. {ref}`add <cli-add>` and {ref}`import
+   refuse to rewrite the file and exit with 1. {ref}`add <cli-add>` and {ref}`import
    <cli-import>` still put their entry in and leave the misplaced conditions as
    they are, so the next command that loads the file reports them. v1.74.0 reads
    a top-level `if: {hostname: laptop}` as a workspace root holding a
@@ -112,10 +112,12 @@ $ vcspull list
    condition, or if all its keys are conditions, unless something in it looks
    like a repository. Under a workspace root the same goes for each of those
    names. A repository or a directory called `if` or `env` still loads. A
-   repository is a mapping with `repo:`, or a string with a `/` or a `:`. A
-   string that starts with `/` or contains `*` is not one: v1.74.0 loads it and
-   can never sync it. So `env: {DOCKER_HOST: 'unix:///run/docker.sock'}` at the
-   top level is still read as a repository.
+   repository is a mapping with `repo:`, or a string that matches one of the
+   rules by which the loader tells Git, Mercurial, and Subversion URLs apart. The
+   JSON Schema uses the same rules. v1.74.0 loads any other string and can never
+   sync it. An `http://` address matches, so
+   `env: {HTTP_PROXY: 'http://proxy:3128'}` at the top level is still read as a
+   repository.
 
 ### What is compared
 

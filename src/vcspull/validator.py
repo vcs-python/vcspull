@@ -498,6 +498,8 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
     "'if': conditions go under 'if' on each entry, next to 'repo'"
     >>> misplaced_conditions([("env", {"SHELL": "*/zsh"})])
     "'env': conditions go under 'if' on each entry, next to 'repo'"
+    >>> misplaced_conditions([("env", {"DOCKER_HOST": "unix:///run/docker.sock"})])
+    "'env': conditions go under 'if' on each entry, next to 'repo'"
     >>> misplaced_conditions([("~/code/", {"if": {"hostname": "laptop"}})])
     "'~/code/' -> 'if': conditions go under 'if' on each entry, next to 'repo'"
     >>> url = "git+https://github.com/deep-floyd/IF.git"
@@ -507,9 +509,7 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
     def is_repo(value: object) -> bool:
         if isinstance(value, dict):
             return not value.keys().isdisjoint(("repo", "url"))
-        if not isinstance(value, str) or value.startswith("/") or "*" in value:
-            return False  # vcspull cannot sync from a path, and no URL has a `*`
-        return "/" in value or ":" in value
+        return isinstance(value, str) and bool(match_vcs_url(value))
 
     keys = ("if", *CONDITIONS)
     advice = "conditions go under 'if' on each entry, next to 'repo'"

@@ -266,10 +266,13 @@ def build_schema() -> dict[str, t.Any]:
 
     # A condition outside an entry, such as `hostname: laptop` where a URL goes.
     # Refused with `not`, because editors offer the names under `properties`.
-    no_url = {
+    # Repositories are told apart by the URL rules that the loader uses.
+    backend_names = ("git", "hg", "svn")
+    definitions["NotURL"] = {
         "type": "string",
-        "pattern": r"^(?:[^/:]*|/[\s\S]*|[^*]*\*[\s\S]*)" + STRICT_END,
+        "not": {"anyOf": [ref(f"{name.title()}URL") for name in backend_names]},
     }
+    no_url = ref("NotURL")
     keys = ("if", *CONDITIONS)
     workspace["not"] = {"anyOf": [holds(key, no_url) for key in keys]}
     only_conditions = {
@@ -479,7 +482,6 @@ def build_schema() -> dict[str, t.Any]:
         },
     )
 
-    backend_names = ("git", "hg", "svn")
     for name, patterns in url_predicates().items():
         definitions[f"{name.title()}URL"] = {
             "type": "string",

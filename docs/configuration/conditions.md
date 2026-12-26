@@ -118,9 +118,12 @@ $ vcspull list --file invalid.yaml
 vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group
 ```
 
-Conditions written at the top of the file or directly under a workspace root are
-an error too, unless a value has a colon or a slash and could be the URL of a
-repository.
+`if:` takes these keys and never an expression, so `if: hostname == 'laptop'` is
+an error too.
+
+So are conditions written at the top of the file or directly under a workspace
+root, unless a value could be the URL of a repository, as `http://proxy:3128`
+could.
 
 A pattern that matches no machine you own is not a mistake vcspull can see.
 {ref}`vcspull status <cli-status>` prints why each entry is skipped. For a
