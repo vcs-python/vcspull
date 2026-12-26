@@ -121,12 +121,10 @@ $ vcspull list
    names. A repository or a directory called `if` or `env` still loads. A
    repository is a mapping with `repo:` or `url:`, or a string that matches one
    of the rules by which the loader tells Git, Mercurial, and Subversion URLs
-   apart. Any other address with `://` counts too, except in a top-level `env:`,
-   where a variable may hold `unix:///run/docker.sock`. The JSON Schema uses the
-   same rules. v1.74.0 loads any other string and can never sync it. An
-   `http://` address matches the URL rules, so
-   `env: {HTTP_PROXY: 'http://proxy:3128'}` at the top level is still read as a
-   repository.
+   apart. Any other address with `://` counts too, so
+   `env: {HTTP_PROXY: 'http://proxy:3128'}` at the top level is read as a
+   repository. The JSON Schema uses the same rules. v1.74.0 loads any other
+   string and can never sync it.
 
 ### What is compared
 

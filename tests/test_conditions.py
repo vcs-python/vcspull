@@ -295,7 +295,7 @@ def test_env_name_read_as_a_boolean_is_an_error(tmp_path: pathlib.Path) -> None:
             "'~/code/' -> 'if'",
         ),
         (
-            "env: {{DOCKER_HOST: 'unix:///run/sock'}}\n~/code/: {{flask: {url}}}\n",
+            "env: {{PATH: '/bin:/sbin'}}\n~/code/: {{flask: {url}}}\n",
             "'env'",
         ),
     ],
@@ -444,7 +444,6 @@ def test_only_a_repository_can_be_named_like_a_condition(
     for content in (
         f"{name}: {{default: root}}\n",
         f"{name}: {{SHELL: '*/zsh', PAGER: /bin/less}}\n",
-        "env: {DOCKER_HOST: 'tcp://10.0.0.1:2375', PATH: '/bin:/sbin'}\n",
         f"~/code/: {{{name}: root, flask: {FLASK}}}\n",
         f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n",
     ):

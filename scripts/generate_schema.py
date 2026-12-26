@@ -270,12 +270,15 @@ def build_schema() -> dict[str, t.Any]:
     backend_names = ("git", "hg", "svn")
     definitions["NotURL"] = {
         "type": "string",
-        "not": {"anyOf": [ref(f"{name.title()}URL") for name in backend_names]},
+        "not": {
+            "anyOf": [
+                *(ref(f"{name.title()}URL") for name in backend_names),
+                {"pattern": "://"},
+            ]
+        },
     }
-    # Only a variable can hold an address that is no repository.
-    no_address = {**ref("NotURL"), "not": {"pattern": "://"}}
     keys = ("if", *CONDITIONS)
-    workspace["not"] = {"anyOf": [holds(key, no_address) for key in keys]}
+    workspace["not"] = {"anyOf": [holds(key, ref("NotURL")) for key in keys]}
     schema["not"] = {
         "anyOf": [
             holds(
@@ -283,9 +286,7 @@ def build_schema() -> dict[str, t.Any]:
                 {
                     "type": "object",
                     "minProperties": 1,
-                    "additionalProperties": (
-                        ref("NotURL") if key == "env" else no_address
-                    ),
+                    "additionalProperties": ref("NotURL"),
                 },
             )
             for key in keys
