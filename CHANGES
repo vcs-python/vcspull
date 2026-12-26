@@ -38,6 +38,28 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Breaking changes
+
+#### Conditions outside an entry are refused (#627)
+
+`if`, `env`, `hostname`, `username`, and `unix_group` now name conditions. A
+workspace root or an entry with one of these names is refused if it holds no
+repository URL, because it looks like a misplaced condition. vcspull could never
+sync such an entry, but it loaded the file and synced the others. Remove the
+entry, or give it a URL that vcspull can clone.
+
+```yaml
+# Before
+~/code/:
+  jq: git+https://github.com/jqlang/jq.git
+  env: /srv/git/env.git
+
+# After
+~/code/:
+  jq: git+https://github.com/jqlang/jq.git
+  env: git+file:///srv/git/env.git
+```
+
 ### What's new
 
 #### Per-machine conditions (#627)
@@ -53,10 +75,6 @@ summaries gain `skipped`. See {ref}`config-conditions`.
 vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `if:`.
 Older releases ignore the key and sync the entry everywhere. Upgrade every
 machine that shares the file before adding it.
-
-A file with conditions outside an entry is refused. That includes a workspace
-root or an entry called `if`, `env`, `hostname`, `username`, or `unix_group`
-that holds no repository URL.
 
 ### Fixes
 

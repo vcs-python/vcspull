@@ -104,7 +104,7 @@ keeps working inside a project that redefines the entry.
 
 {ref}`Conditions <config-conditions-scopes>` are checked before entries are
 replaced, so a stronger entry that does not apply on this machine leaves the
-weaker one in effect.
+weaker one in effect, with the alias of the weaker one.
 
 ## Project containment
 

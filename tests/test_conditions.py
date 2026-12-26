@@ -1268,12 +1268,19 @@ def test_project_file_can_use_other_conditions(
         assert "skip_reason" not in repo
 
 
+@pytest.mark.parametrize("weaker", [False, True], ids=["alone", "over-weaker"])
 def test_alias_stays_protected_while_its_definition_is_skipped(
+    weaker: bool,
     home: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A project file cannot take an alias away on the machines that skip it."""
+    """The project entry gets the alias of the definition it replaces."""
+    if weaker:
+        write_config(
+            home / ".config" / "vcspull" / "base.yaml",
+            f"~/clone/vendor/: {{flask: {FLASK}}}\n",
+        )
     write_config(
         home / ".vcspull.yaml",
         "~/clone/vendor/:\n"
@@ -1285,7 +1292,9 @@ def test_alias_stays_protected_while_its_definition_is_skipped(
 
     cli(["list"])
 
-    assert capsys.readouterr().out == "• flask (alias fl) → ~/clone/vendor/flask\n"
+    alias = "" if weaker else " (alias fl)"
+    row = capsys.readouterr().out.splitlines()[-1]
+    assert row == f"• flask{alias} → ~/clone/vendor/flask"
 
 
 def _skipped_in(path: pathlib.Path) -> set[str]:
