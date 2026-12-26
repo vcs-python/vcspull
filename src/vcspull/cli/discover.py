@@ -40,7 +40,6 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
-from vcspull.validator import misplaced_conditions
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
@@ -488,11 +487,10 @@ def discover_repos(
                 display_config_path,
             )
             return 0
-        if problem := misplaced_conditions(top_level_items or raw_config.items()):
-            misplaced_message = f"{display_config_path}: {problem}"
-            raise VCSPullError(misplaced_message)
         warn_repeated_keys(config_file_path)
-        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+        check_workspace_roots(
+            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+        )
     else:
         raw_config = {}
         duplicate_root_occurrences = {}

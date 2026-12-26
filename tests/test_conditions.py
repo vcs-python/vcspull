@@ -319,7 +319,10 @@ def test_condition_outside_an_entry_is_an_error(
     caplog: pytest.LogCaptureFixture,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Read as a workspace root, it would hold back nothing in the file."""
+    """Read as a workspace root, it would hold back nothing in the file.
+
+    ``add`` with only a URL picks the first root, and would write into it.
+    """
     path = write_config(home / ".vcspull.yaml", content.format(url=FLASK))
     before = path.read_text(encoding="utf-8")
     problem = f"{place}: conditions go under 'if' on each entry, next to 'repo'"
@@ -338,16 +341,53 @@ def test_condition_outside_an_entry_is_an_error(
     checkout = str(home / "code" / "ripgrep")
     subprocess.run(["git", "init", "--quiet", checkout], check=True)
     subprocess.run(["git", "-C", checkout, *remote], check=True)
-    with pytest.raises(SystemExit) as stopped:
-        cli(["discover", "~/code", "--yes"])
-    assert stopped.value.code == 1
-    assert f"vcspull: ~/.vcspull.yaml: {problem}\n" in capsys.readouterr().err
+    for arguments in (
+        ["discover", "~/code", "--yes"],
+        ["add", "~/code/ripgrep", "--url", RIPGREP, "--yes"],
+        ["add", RIPGREP, "--yes"],
+    ):
+        with pytest.raises(SystemExit) as stopped:
+            cli(arguments)
+        assert stopped.value.code == 1
+        output = capsys.readouterr()
+        assert f"vcspull: ~/.vcspull.yaml: {problem}\n" in output.err
+    assert output.out == "", "it must not offer the conditions as a workspace root"
+    with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
+        _import_flask(path)
     assert path.read_text(encoding="utf-8") == before
 
-    cli(["add", "~/code/ripgrep", "--url", RIPGREP, "--yes"])
-    assert "ripgrep" in path.read_text(encoding="utf-8")
-    with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
-        load_configs([path])
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["fmt", "--write"],
+        ["migrate", "--write"],
+        ["discover", ".", "--yes"],
+        ["add", RIPGREP, "--yes"],
+    ],
+    ids=["fmt", "migrate", "discover", "add"],
+)
+def test_writers_find_a_misplaced_condition_in_json(
+    command: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A JSON file is read another way, and holds the same mistakes."""
+    path = home / ".vcspull.json"
+    content = json.dumps({"if": {"hostname": "laptop"}, "~/code/": {"flask": FLASK}})
+    path.write_text(content, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(home / "code" / "ripgrep")], check=True)
+
+    with pytest.raises(SystemExit):
+        cli([*command, "--file", str(path)])
+
+    problem = "~/.vcspull.json: 'if': conditions go under 'if' on each entry"
+    assert problem in caplog.text + capsys.readouterr().err
+    assert path.read_text(encoding="utf-8") == content
+    with contextlib.suppress(SystemExit):
+        cli(["config", "ls"])
+    assert "user  ~/.vcspull.json  0 repos" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -1522,18 +1562,6 @@ def test_import_says_that_new_entries_apply_everywhere(
     path.write_text(path.read_text(encoding="utf-8").replace("  flask:", "  jq:"))
     assert _import_flask(path) == 0
     assert note not in caplog.messages
-
-
-def test_import_leaves_a_misplaced_condition_for_the_loader(home: pathlib.Path) -> None:
-    """Its own entry is right, and the next command that reads the file objects."""
-    path = write_config(home / ".vcspull.yaml", "~/code/: {if: {hostname: laptop}}\n")
-
-    assert _import_flask(path) == 0
-
-    section = yaml.safe_load(path.read_text(encoding="utf-8"))["~/code/"]
-    assert section.keys() == {"flask", "if"}
-    with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
-        load_configs([path])
 
 
 def test_alias_is_shared_only_between_entries_that_apply(

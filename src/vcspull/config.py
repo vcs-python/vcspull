@@ -1041,7 +1041,7 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
 
 def check_workspace_roots(
     file: pathlib.Path,
-    labels: Iterable[str],
+    sections: Sequence[tuple[str, object]],
     *,
     cwd: pathlib.Path,
 ) -> None:
@@ -1050,13 +1050,16 @@ def check_workspace_roots(
     Examples
     --------
     >>> check_workspace_roots(
-    ...     pathlib.Path("/repos.yaml"), ["~nosuchuser/c"], cwd=pathlib.Path("/")
+    ...     pathlib.Path("/repos.yaml"), [("~nosuchuser/c", {})], cwd=pathlib.Path("/")
     ... )
     Traceback (most recent call last):
     ...
     vcspull.exc.VCSPullError: /repos.yaml: no home directory for '~nosuchuser/c'
     """
-    for label in labels:
+    if problem := misplaced_conditions(sections):
+        misplaced_message = f"{PrivatePath(file)}: {problem}"
+        raise exc.VCSPullError(misplaced_message)
+    for label, _section in sections:
         try:
             canonicalize_workspace_path(label, cwd=cwd)
         except exc.UnknownHomeError as error:
