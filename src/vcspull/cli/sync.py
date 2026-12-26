@@ -1698,7 +1698,7 @@ def _sync_impl(
         groups=groups,
     )
     configs = filter_by_group(configs, groups)
-    within = f" in the group {' or '.join(groups)}" if groups else ""
+    within = f" in the group {' or '.join(dict.fromkeys(groups))}" if groups else ""
     found_repos: list[ConfigDict] = []
     unmatched_count = 0
 

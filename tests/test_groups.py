@@ -291,10 +291,11 @@ def test_sync_says_that_it_looked_inside_the_group(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``requests`` is configured, so "not found" alone would be puzzling."""
-    cli(["sync", "--group", "web", "--group", "maintained", "requests"])
+    groups = ["--group", "web", "--group", "maintained", "--group", "web"]
+    cli(["sync", *groups, "requests"])
 
     assert (
-        'No repo found in config(s) for "requests" in the group web or maintained'
+        'No repo found in config(s) for "requests" in the group web or maintained\n'
         in capsys.readouterr().out
     )
 
