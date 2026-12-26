@@ -151,8 +151,8 @@ One console script ships from this package — `vcspull`
 
 | Status | Meaning |
 | ------ | ------- |
-| `0` | Success. This includes `vcspull sync` runs where some repositories failed but `--exit-on-error`/`-x` was not passed — the summary reports the failures, but the process exits clean so a script can inspect per-repository results instead of aborting the batch. A reader that closes the pipe early, such as `head`, is not a failure either: vcspull drops the rest of its output and finishes its work. |
-| `1` | A fatal error: an unrecoverable condition (bad config, `import` handler failure), or `--exit-on-error` stopped a `sync` at the first failure. |
+| `0` | Success. This includes `vcspull sync` runs where some repositories failed but `--exit-on-error`/`-x` was not passed — the summary reports the failures, but the process exits clean so a script can inspect per-repository results instead of aborting the batch. A reader that closes the pipe early, such as `head`, is not a failure either: vcspull drops the rest of its output and finishes its work, unless it has to ask something. |
+| `1` | A fatal error: an unrecoverable condition (bad config, `import` handler failure, a question that nobody can see because the reader closed the pipe), or `--exit-on-error` stopped a `sync` at the first failure. |
 | `2` | argparse rejected the arguments — an unknown flag, a missing required value, or similar usage error. |
 | `130` | Interrupted by `SIGINT` (Ctrl-C). On POSIX this is a real signal death (`WIFSIGNALED`), not a plain `SystemExit`, so shells stop a `cmd1; cmd2` sequence the way they would for any other signalled child. |
 

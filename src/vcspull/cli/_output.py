@@ -5,10 +5,12 @@ from __future__ import annotations
 import collections.abc
 import contextlib
 import json
+import sys
 import typing as t
 from dataclasses import dataclass, field
 from enum import Enum
 
+from vcspull.exc import VCSPullError
 from vcspull.util import write_stdout
 
 JsonPrimitive: t.TypeAlias = str | int | float | bool | None
@@ -420,6 +422,39 @@ class OutputFormatter:
         if self.mode == OutputMode.JSON:
             write_stdout(json.dumps(self._json_buffer, indent=2) + "\n")
             self._json_buffer.clear()
+
+
+def ask(prompt: str) -> str:
+    r"""Show *prompt* and return the answer typed after it.
+
+    An answer that is piped in counts even if nobody reads the output.
+
+    Raises
+    ------
+    EOFError
+        When standard input ends before an answer.
+    vcspull.exc.VCSPullError
+        When someone at a terminal would have to answer a question they cannot
+        see, because the reader of standard output closed the pipe.
+
+    Examples
+    --------
+    >>> import io
+    >>> monkeypatch = getfixture("monkeypatch")
+    >>> monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    >>> ask("Import? [y/N]: ")
+    Import? [y/N]: 'y'
+    """
+    if sys.stdin.isatty() and not sys.stdout.isatty():
+        # input() does not say that its prompt could not be written.
+        if not write_stdout(prompt):
+            msg = (
+                "cannot ask for confirmation, because the reader of the output "
+                "closed the pipe; use --yes to skip the question"
+            )
+            raise VCSPullError(msg)
+        prompt = ""
+    return input(prompt)
 
 
 def get_output_mode(json_flag: bool, ndjson_flag: bool) -> OutputMode:

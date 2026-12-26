@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import io
 import json
 import logging
 import os
@@ -2499,6 +2500,79 @@ def test_closed_stderr_keeps_the_exit_status(
     os.close(writer)
 
     assert process.returncode == expected
+
+
+def _checkout_with_remote(path: pathlib.Path) -> pathlib.Path:
+    """Create a Git repository at *path* that names where it came from."""
+    subprocess.run(["git", "init", "--quiet", str(path)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(path),
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/pallets/flask.git",
+        ],
+        check=True,
+    )
+    return path
+
+
+class _Terminal(io.StringIO):
+    """Standard input that someone types into."""
+
+    def isatty(self) -> bool:
+        """Return ``True``, as a terminal does."""
+        return True
+
+
+@pytest.mark.parametrize("command", ["discover", "add"])
+def test_closed_pipe_stops_before_a_question_nobody_can_see(
+    command: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``vcspull discover ~/code | head`` says why it stops, and writes nothing."""
+    config_file = tmp_path / "repos.yaml"
+    checkout = _checkout_with_remote(tmp_path / "code" / "flask")
+    target = checkout if command == "add" else checkout.parent
+    # Fake a terminal: an answer that is piped in needs no question.
+    monkeypatch.setattr("sys.stdin", _Terminal("y\n"))
+
+    status = _exit_status_with_closed_stdout(
+        [command, str(target), "--file", str(config_file)]
+    )
+
+    assert status == 1
+    assert capsys.readouterr().err == (
+        "vcspull: cannot ask for confirmation, because the reader of the output "
+        "closed the pipe; use --yes to skip the question\n"
+    )
+    assert not config_file.exists()
+
+
+@pytest.mark.parametrize("command", ["discover", "add"])
+def test_closed_pipe_still_takes_an_answer_that_is_piped_in(
+    command: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``yes | vcspull discover ~/code | head`` needs nobody to see the question."""
+    config_file = tmp_path / "repos.yaml"
+    checkout = _checkout_with_remote(tmp_path / "code" / "flask")
+    target = checkout if command == "add" else checkout.parent
+    # Replace stdin: pytest closes the real one.
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+
+    status = _exit_status_with_closed_stdout(
+        [command, str(target), "--file", str(config_file)]
+    )
+
+    assert status == 0
+    assert "flask" in config_file.read_text(encoding="utf-8")
 
 
 def test_sync_checks_out_into_a_path_in_the_home_directory(

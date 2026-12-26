@@ -62,6 +62,8 @@ from vcspull.exc import VCSPullError
 from vcspull.types import ConfigDict
 from vcspull.validator import alias_problem
 
+from ._output import ask
+
 log = logging.getLogger(__name__)
 
 
@@ -2420,7 +2422,7 @@ def handle_add_command(args: argparse.Namespace) -> None:
     else:
         prompted = True
         try:
-            response = input(prompt_text)
+            response = ask(prompt_text)
         except EOFError:
             response = ""
         answer = response.strip().lower()

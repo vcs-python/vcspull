@@ -139,6 +139,10 @@ nobody reads and finishes its work, so `vcspull sync --all | head` still syncs
 every repository. The exit status is the one the command would have had anyway,
 also with `2>&1 | head`.
 
+{ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` stop with exit status
+1 when a question at the terminal can no longer be seen, and name `--yes`. An
+answer that is piped in still counts.
+
 #### `path:` expands `~` (#646)
 
 `path: ~/src/hello` made {ref}`cli-sync` clone into a folder named `~` in the
