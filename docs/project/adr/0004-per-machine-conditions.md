@@ -76,9 +76,13 @@ $ vcspull list
    character. Here all of these are ordinary characters, as in the patterns of
    `list`, `status`, and `sync`. Hostnames ignore case, because DNS does; git's
    [includeIf](https://git-scm.com/docs/git-config#_conditional_includes) with
-   `hostname:` does not. Everything else is case-sensitive. A pattern that
-   starts with `*` or `[` needs quotes, because YAML gives both a meaning of its
-   own. Some machines print a full name such as `laptop.example.com` for
+   `hostname:` does not. Everything else is case-sensitive. That includes the
+   names of variables, also on Windows, where Python
+   [turns them into upper case](https://docs.python.org/3/library/os.html#os.environ):
+   `env: {ProgramFiles: '*'}` never matches there, and `PROGRAMFILES` does.
+   Ignoring case on Windows alone would make one file mean two things. A pattern
+   that starts with `*` or `[` needs quotes, because YAML gives both a meaning
+   of its own. Some machines print a full name such as `laptop.example.com` for
    `hostname`, and `[laptop, laptop.*]` matches both forms. Ansible's fact of
    that name is always the short one.
 4. Any other shape fails when the file loads. An unknown key is an error and
@@ -101,21 +105,26 @@ $ vcspull list
    mapping to write instead. YAML has errors of its own here, such as a pattern
    `*` without quotes. The message for those names the file and the line too.
 
-   Conditions written outside an entry are an error, and {ref}`discover
-   <cli-discover>`, {ref}`fmt <cli-fmt>`, and {ref}`migrate <cli-migrate>`
-   refuse to rewrite the file and exit with 1. {ref}`add <cli-add>` and {ref}`import
-   <cli-import>` still put their entry in and leave the misplaced conditions as
-   they are, so the next command that loads the file reports them. v1.74.0 reads
-   a top-level `if: {hostname: laptop}` as a workspace root holding a
-   repository called `hostname`, and syncs every entry in the file. At the top
-   level, a mapping counts as misplaced if it is called `if` or like a
-   condition, or if all its keys are conditions, unless something in it looks
+   Conditions written outside an entry are an error. v1.74.0 reads a top-level
+   `if: {hostname: laptop}` as a workspace root holding a repository called
+   `hostname`, and syncs every entry in the file. The commands that write
+   configuration, {ref}`add <cli-add>`, {ref}`discover <cli-discover>`,
+   {ref}`import <cli-import>`, {ref}`fmt <cli-fmt>`, and
+   {ref}`migrate <cli-migrate>`, refuse such a file and exit with 1. Otherwise
+   `add`, which writes under the first root if none is given, could put a
+   repository inside that `if:`, and the mistake would look like a directory
+   from then on.
+
+   At the top level, a mapping counts as misplaced if it is called `if` or like
+   a condition, or if all its keys are conditions, unless something in it looks
    like a repository. Under a workspace root the same goes for each of those
    names. A repository or a directory called `if` or `env` still loads. A
-   repository is a mapping with `repo:`, or a string that matches one of the
-   rules by which the loader tells Git, Mercurial, and Subversion URLs apart. The
-   JSON Schema uses the same rules. v1.74.0 loads any other string and can never
-   sync it. An `http://` address matches, so
+   repository is a mapping with `repo:` or `url:`, or a string that matches one
+   of the rules by which the loader tells Git, Mercurial, and Subversion URLs
+   apart. Any other address with `://` counts too, except in a top-level `env:`,
+   where a variable may hold `unix:///run/docker.sock`. The JSON Schema uses the
+   same rules. v1.74.0 loads any other string and can never sync it. An
+   `http://` address matches the URL rules, so
    `env: {HTTP_PROXY: 'http://proxy:3128'}` at the top level is still read as a
    repository.
 
@@ -218,7 +227,11 @@ $ vcspull list
 14. The commands that write configuration do not check conditions. `add`,
     `discover`, `import`, `fmt`, and `migrate` see the same entries on every
     machine, so an entry skipped here is still configured, and an entry that
-    stays keeps its conditions. The cost shows in aliases. By rules 13 to 15 of
+    stays keeps its conditions. `add`, `discover`, and `import` also leave out a
+    repository whose entry in another file has `if:`. Theirs would have none,
+    and the repository would apply on every machine. Without `if:` a second
+    definition selects what the first did, and `add` still writes it, as in
+    v1.74.0. The cost shows in aliases. By rules 13 to 15 of
     {ref}`ADR 0001 <adr-repository-aliases>`, `add --alias` edits the definition
     in use and loads the file again to check. Here it edits the strongest
     definition and checks without conditions, so it does the same on every
@@ -355,7 +368,8 @@ because none of them is meant to be secret and a variable may be.
 - Configurations without `if:` select what they selected before. JSON rows
   gain a field, and the `status` and `sync` summaries gain a count. The
   exception is a workspace root or an entry named like a condition that holds no
-  URL, as rule 4 describes. It could never be synced, and is now an error.
+  URL, as rule 4 describes. It could never be synced, but the other entries in
+  its file could, and that file is now refused.
 - vcspull 1.69.0 through 1.74.0 refuse a file that uses the key, with
   `'~/code/python/' -> 'django'.if: unknown key` and exit status 1. Older
   releases ignore the key and sync the entry everywhere. Upgrade every machine

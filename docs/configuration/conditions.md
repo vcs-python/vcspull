@@ -44,8 +44,8 @@ releases ignore the key and sync the entry everywhere. Upgrade every machine
 that shares a configuration before you add it.
 :::
 
-`sync --all` prints the same reasons and clones `requests`. On `workstation-2`
-it would clone `django` as well.
+{ref}`vcspull sync <cli-sync>` with `--all` prints the same reasons and clones
+`requests`. On `workstation-2` it would clone `django` as well.
 
 (config-conditions-keys)=
 
@@ -70,16 +70,16 @@ if:
 This entry applies on `workstation-2` and on `desktop`, if you are in the
 `docker` group there.
 
-- A pattern is a glob, as in `vcspull list 'django*'`, and has to match the
-  whole value. Quote one that starts with `*` or `[`, which mean something else
-  in YAML, and values such as `'true'` or `'1'`, which YAML does not read as
-  text.
+- A pattern is a glob, as in {ref}`vcspull list <cli-list>`, and has to match
+  the whole value. Quote one that starts with `*` or `[`, which mean something
+  else in YAML, and values such as `'true'` or `'1'`, which YAML does not read
+  as text.
 - Some machines print a full name such as `laptop.example.com` for `hostname`.
   `[laptop, laptop.*]` matches both forms.
 - Hostnames ignore case. Everything else is case-sensitive.
 - A variable that is not set never matches. `'*'` matches any value, so
-  `env: {CI: '*'}` means that `CI` is set. Windows stores the names of variables
-  in upper case, so write them that way.
+  `env: {CI: '*'}` means that `CI` is set. On Windows, vcspull sees the names of
+  all variables in upper case, so write them that way.
 - Write each key under `if:` once, and list all variables under one `env:`. If
   a key is repeated, vcspull warns and uses only the last.
 - There is no "not". List the machines that should have the entry, or give them
@@ -122,8 +122,9 @@ vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; 
 an error too.
 
 So are conditions written at the top of the file or directly under a workspace
-root, unless a value could be the URL of a repository, as `http://proxy:3128`
-could.
+root. The commands that write configuration refuse such a file too. One mistake
+goes unnoticed: vcspull reads `env:` at the top of a file as a directory if one
+of its variables looks like the URL of a repository, as `http://proxy:3128` does.
 
 A pattern that matches no machine you own is not a mistake vcspull can see.
 {ref}`vcspull status <cli-status>` prints why each entry is skipped. For a
@@ -223,9 +224,11 @@ the fork has commits of its own and the original has moved on, `sync` fails for
 that checkout because the two diverge. An alias that only the skipped definition
 has selects nothing here, unless a project file defines the entry again.
 
-Put the second definition in another file. Within one file, two sections for the
-same workspace root are joined, and one definition of an entry is kept whether
-it applies or not. When a command writes the file back, the other one is gone,
+Put the second definition in another file. Within one file, sections that spell
+a workspace root the same way are joined, and the first definition of an entry
+is kept, whether it applies or not, unless a later one is pinned. `fmt` and
+`discover` also join sections that spell it differently, such as `~/code/` and
+`~/code`. When a command writes the file back, the other definition is gone,
 with a warning.
 
 A stronger entry without `if:` applies everywhere. Unlike an alias, a
@@ -254,7 +257,9 @@ set `LOGNAME` can change what they decide.
 {ref}`vcspull import <cli-import>`, {ref}`vcspull fmt <cli-fmt>`, and
 {ref}`vcspull migrate <cli-migrate>` do not check conditions. An entry skipped
 here counts as configured in the same way as one that applies, and keeps its
-`if:`.
+`if:`. That also goes for an entry in another of your files. `add`, `discover`,
+and `import` do not write a second one, because it would have no `if:` and apply
+on every machine.
 
 When two files define an entry, `add --alias` edits the stronger definition,
 also where that one is skipped, and says so if it has an `if:`. To give the

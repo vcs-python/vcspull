@@ -142,8 +142,8 @@ $ vcspull sync libtmux-docs
 
 ```
 
-`caddy` is for machines that set `VCSPULL_ROLE`. To sync it on another one, set
-the variable for one run:
+`caddy` is for machines that set `VCSPULL_ROLE` to `web`. To sync it on another
+one, set the variable for one run:
 
 ```console
 $ VCSPULL_ROLE=web vcspull sync --all

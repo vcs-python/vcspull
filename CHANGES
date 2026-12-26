@@ -54,6 +54,10 @@ vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `if:`.
 Older releases ignore the key and sync the entry everywhere. Upgrade every
 machine that shares the file before adding it.
 
+A file with conditions outside an entry is refused. That includes a workspace
+root or an entry called `if`, `env`, `hostname`, `username`, or `unix_group`
+that holds no repository URL.
+
 ### Fixes
 
 #### `vcspull migrate` keeps `worktrees:` and other lists (#628)
