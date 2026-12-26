@@ -489,8 +489,8 @@ def discover_repos(
             )
             return 0
         if problem := misplaced_conditions(top_level_items or raw_config.items()):
-            log.error("%s: %s", display_config_path, problem)
-            return 0
+            misplaced_message = f"{display_config_path}: {problem}"
+            raise VCSPullError(misplaced_message)
         warn_repeated_keys(config_file_path)
         check_workspace_roots(config_file_path, raw_config, cwd=cwd)
     else:

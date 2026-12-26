@@ -294,6 +294,10 @@ def test_env_name_read_as_a_boolean_is_an_error(tmp_path: pathlib.Path) -> None:
             "~/code/: {{flask: {url}}}\n~/code/: {{if: {{username: ana}}}}\n",
             "'~/code/' -> 'if'",
         ),
+        (
+            "env: {{DOCKER_HOST: 'unix:///run/sock'}}\n~/code/: {{flask: {url}}}\n",
+            "'env'",
+        ),
     ],
     ids=[
         "file",
@@ -305,6 +309,7 @@ def test_env_name_read_as_a_boolean_is_an_error(tmp_path: pathlib.Path) -> None:
         "workspace-root",
         "workspace-root-bare",
         "repeated-root",
+        "value-with-a-colon",
     ],
 )
 def test_condition_outside_an_entry_is_an_error(
@@ -312,6 +317,7 @@ def test_condition_outside_an_entry_is_an_error(
     place: str,
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Read as a workspace root, it would hold back nothing in the file."""
     path = write_config(home / ".vcspull.yaml", content.format(url=FLASK))
@@ -332,8 +338,10 @@ def test_condition_outside_an_entry_is_an_error(
     checkout = str(home / "code" / "ripgrep")
     subprocess.run(["git", "init", "--quiet", checkout], check=True)
     subprocess.run(["git", "-C", checkout, *remote], check=True)
-    cli(["discover", "~/code", "--yes"])
-    assert f"~/.vcspull.yaml: {problem}" in caplog.messages
+    with pytest.raises(SystemExit) as stopped:
+        cli(["discover", "~/code", "--yes"])
+    assert stopped.value.code == 1
+    assert f"vcspull: ~/.vcspull.yaml: {problem}\n" in capsys.readouterr().err
     assert path.read_text(encoding="utf-8") == before
 
     cli(["add", "~/code/ripgrep", "--url", RIPGREP, "--yes"])
@@ -361,7 +369,8 @@ def test_writers_find_a_misplaced_condition_in_an_earlier_section(
     with contextlib.suppress(SystemExit):
         cli(command)
 
-    assert "'~/code/' -> 'hostname': conditions go under 'if'" in caplog.text
+    problem = "'~/code/' -> 'hostname': conditions go under 'if'"
+    assert problem in caplog.text + capsys.readouterr().err
     assert path.read_text(encoding="utf-8") == content
     with contextlib.suppress(SystemExit):
         cli(["config", "ls"])
@@ -388,6 +397,8 @@ def test_only_a_repository_can_be_named_like_a_condition(
     for content in (
         f"{name}: {{default: root}}\n",
         f"{name}: {{SHELL: '*/zsh', PAGER: /bin/less}}\n",
+        f"{name}: {{DOCKER_HOST: 'tcp://10.0.0.1:2375', PATH: '/bin:/sbin'}}\n",
+        f"~/code/: {{{name}: 'unix:///run/docker.sock', flask: {FLASK}}}\n",
         f"~/code/: {{{name}: root, flask: {FLASK}}}\n",
         f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n",
     ):

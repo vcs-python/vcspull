@@ -1626,6 +1626,22 @@
         }
       ]
     },
+    "NotURL": {
+      "type": "string",
+      "not": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/GitURL"
+          },
+          {
+            "$ref": "#/$defs/HgURL"
+          },
+          {
+            "$ref": "#/$defs/SvnURL"
+          }
+        ]
+      }
+    },
     "JsonValue": {
       "anyOf": [
         {
@@ -3082,8 +3098,7 @@
           ],
           "properties": {
             "if": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         },
@@ -3093,8 +3108,7 @@
           ],
           "properties": {
             "env": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         },
@@ -3104,8 +3118,7 @@
           ],
           "properties": {
             "hostname": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         },
@@ -3115,8 +3128,7 @@
           ],
           "properties": {
             "username": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         },
@@ -3126,8 +3138,7 @@
           ],
           "properties": {
             "unix_group": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         }
@@ -3149,8 +3160,7 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         }
@@ -3164,8 +3174,7 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         }
@@ -3179,8 +3188,7 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         }
@@ -3194,8 +3202,7 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         }
@@ -3209,8 +3216,7 @@
             "type": "object",
             "minProperties": 1,
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^(?:[^/:]*|/[\\s\\S]*|[^*]*\\*[\\s\\S]*)(?![\\s\\S])"
+              "$ref": "#/$defs/NotURL"
             }
           }
         }
