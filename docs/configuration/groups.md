@@ -47,9 +47,9 @@ an entry can be in any number of them. An entry written as a bare URL, such as
 {ref}`vcspull fmt --write <cli-fmt>` converts the entries of a file. It also
 sorts them and removes the comments.
 
-`groups:` belongs to an entry. Directly under a workspace root, a list or a
-mapping stops the file from loading, and a bare word is read as a repository
-named `groups`.
+`groups:` belongs to an entry. Directly under a workspace root it would be a
+repository named `groups`: a list of names there stops the file from loading,
+and a bare word is read as the address of that repository.
 
 :::{warning}
 vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `groups:`, and
@@ -75,8 +75,8 @@ $ vcspull list --group maintained --group web
 • ripgrep → ~/code/rust/ripgrep
 ```
 
-Everything else on the command line narrows the groups further. Here `'r*'`
-would also match `requests`, which is in no group:
+Terms narrow the groups further. Here `'r*'` would also match `requests`, which
+is in no group:
 
 ```vcspull-console
 $ vcspull list --group maintained 'r*'
@@ -98,8 +98,8 @@ letters, digits, `_`, `.`, and `-`, starting with a letter, digit, or
 underscore. Names are case-sensitive, and patterns such as `'web*'` are not
 expanded.
 
-A value that is not a list of names stops the file from loading. If
-`invalid.yaml` contains:
+A value that is not a list of names stops the commands that select repositories.
+If `invalid.yaml` contains:
 
 ```yaml
 ~/code/python/:
@@ -171,11 +171,12 @@ $ vcspull list --group docs
 • requests → ~/code/python/requests
 ```
 
-To keep `flask` in `docs`, add the name to the list in `~/.vcspull.yaml`. The
-line is left out of `--json` and `--ndjson` output.
-{ref}`vcspull config ls <cli-config>` lists every entry that lost a group this
-way, with the files involved. Neither reports an entry with `groups: []`, which
-is out of every group on purpose.
+To keep `flask` in `docs`, add the name to the list in `~/.vcspull.yaml`. If you
+took it out on purpose, remove the name from the weaker file, because the line
+is printed on every run until the two agree. `--json` and `--ndjson` output
+leaves it out. {ref}`vcspull config ls <cli-config>` lists every entry that lost
+a group this way, with the files involved. Neither reports an entry with
+`groups: []`, which is out of every group on purpose.
 
 A project's `.vcspull.yaml` can only add. While you work inside that project, it
 can put entries checked out under the project's directory into your groups, also

@@ -26,7 +26,7 @@ and leaves five questions open:
 - What does a vcspull that predates groups do with the new key?
 
 The first question had two close answers. Both were prototyped on v1.74.0
-against one configuration of forty repositories in seven workspace roots.
+against the same configuration.
 
 ## Decision
 
@@ -63,10 +63,12 @@ $ vcspull list --group maintained
    [profiles](https://docs.docker.com/compose/how-tos/profiles/) in Docker
    Compose, only a list is accepted, and nothing has to guess what a comma
    means.
-2. Any other value stops the commands that select repositories. `add`,
-   `discover`, `import`, `fmt`, and `migrate` change a file without checking
-   entry values, as they do today. The message names the file, the entry, and
-   the fix. With a bare name in `invalid.yaml`:
+2. Any other value stops the commands that select repositories.
+   {ref}`add <cli-add>`, {ref}`discover <cli-discover>`,
+   {ref}`import <cli-import>`, {ref}`fmt <cli-fmt>`, and
+   {ref}`migrate <cli-migrate>` change a file without checking entry values, as
+   they do today. The message names the file, the entry, and the fix. With a
+   bare name in `invalid.yaml`:
 
    ```yaml
    ~/code/python/:
@@ -128,16 +130,17 @@ $ vcspull list --group maintained
     groups it had. If it states `groups:`, that list is the whole answer, and
     `groups: []` takes the entry out of every group. The weaker file still says
     that the entry is in a group it lost, so `--group` with that name prints one
-    line that names the entry, and `vcspull config ls` lists the files. The line
-    appears on every run, also when the change was meant, but not with `--json`
-    or `--ndjson`. Neither command reports `groups: []`, because it cannot mean
-    anything else.
+    line that names the entry, and {ref}`vcspull config ls <cli-config>` lists
+    the files. The line appears on every run, also when the change was meant,
+    but not with `--json` or `--ndjson`. Neither command reports `groups: []`,
+    because it cannot mean anything else.
 11. A project file can add an entry to a group and never take one out, whatever
     it states. An alias in your own files is protected the same way. Between two
     project files, the inner one replaces an alias but not groups: an entry has
     one alias, so one file has to win, and it can be in the groups of both.
     `vcspull config ls` does not report that `groups: []` in a project file had
-    no effect.
+    no effect. It reports an ignored alias because a term with that name selects
+    nothing, and here no name stops working.
 12. When one YAML file has two sections for the same workspace root, the groups
     of an entry defined in both add up. The rest of the entry still comes from
     one of the two. Nobody chooses a winner that way, so a group is not dropped
@@ -192,9 +195,9 @@ namespace, and its keys are workspace roots:
   left a file that no command could load. Every command that walks workspace
   roots would need to learn the exception.
 - Members repeat entry names, so renaming one entry stopped the whole file
-  from loading: `groups.maintained: no repository here matches 'flask'`.
-- Two entries in the forty are called `docs`. A member written as `docs`
-  selected both, and naming one took its alias or its full path.
+  from loading.
+- Entries under different roots can share a name. A member written as `docs`
+  selected all of them, and naming one took its alias or its full path.
 - If the only group is written as a string (`maintained: pytorch`), v1.74.0
   loads the file and plans to clone a repository named `maintained`.
 
@@ -203,14 +206,14 @@ places to learn why an entry is in a group.
 
 ### Calling the key `tags`
 
-In Ansible a group is defined in one central place, and a label on an item is
-called a tag, so `tags:` was the other candidate. Rejected: `tag`
-already means a version control tag in an entry's `working_copy:` and
-`worktrees:`, and `--tag` on `sync` would read as a revision to check out.
-Google's `repo` uses `groups` on each project of its manifest. `group` is not
-free of other meanings either: `vcspull import gitlab` takes `--skip-group` and
-`--flatten-groups`, where a group is a GitLab namespace. Those flags belong to
-one importer, and none of the commands that take `--group` has them.
+In an Ansible inventory a group lists its hosts, and a label on a task is called
+a tag, so `tags:` was the other candidate. Rejected: `tag` already means a
+version control tag in an entry's `working_copy:` and `worktrees:`, and `--tag`
+on `sync` would read as a revision to check out. Google's `repo` uses `groups`
+on each project of its manifest. `group` is not free of other meanings either:
+`vcspull import gitlab` takes `--skip-group` and `--flatten-groups`, where a
+group is a GitLab namespace. Those flags belong to one importer, and none of the
+commands that take `--group` has them.
 
 ### A term prefix: `@web` or `group:web`
 
@@ -247,12 +250,13 @@ it matches nothing. A lost membership only makes the result shorter.
 
 ### Adding up across your own files
 
-The opposite rule: every file adds, and none removes. Docker Compose
-[merges](https://docs.docker.com/reference/compose-file/merge/) the `profiles`
-of a service that way, and so did a prototype. Compose has the YAML tags
-`!reset` and `!override` for a file that has to remove something, and vcspull
-has none. Rejected, because `groups: [archive]` in the stronger file then left
-the entry in `web`, and `groups: []` did nothing.
+The opposite rule: every file adds, and none removes. The groups of an Ansible
+inventory made of several files work that way, and so did a prototype. Docker
+Compose [merges](https://docs.docker.com/reference/compose-file/merge/) the
+`profiles` of a service like this too, but has the YAML tags `!reset` and
+`!override` for a file that has to remove something, and vcspull has none.
+Rejected, because `groups: [archive]` in the stronger file then left the entry
+in `web`, and `groups: []` did nothing.
 
 ## Consequences
 
@@ -267,7 +271,7 @@ the entry in `web`, and `groups: []` did nothing.
   that project ({ref}`ADR 0002 <adr-structural-project-containment>`), and they
   join only while you work inside it.
 - v1.74.0 empties the lists inside an entry, such as `worktrees:`, when it
-  merges two sections for one workspace root, when `migrate` rewrites a file,
+  rewrites a file that repeats a workspace root, when `migrate` rewrites a file,
   and when `add --no-merge` does. `groups:` would have been lost the same way,
   so the reader now builds those lists before copying them.
 - The key is a list of strings, a type that YAML, JSON, and TOML all have, so a
