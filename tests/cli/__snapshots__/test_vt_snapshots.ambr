@@ -1,0 +1,1975 @@
+# serializer version: 1
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_always_pipe]
+  libvt-frame 2 11x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 1 used=7 written=7
+  style 1,0:7 fg=ansi:magenta bg=default
+  row 2 used=26 written=26
+  style 2,2:3 fg=ansi:blue bg=default
+  style 2,4:10 fg=ansi:cyan bg=default
+  style 2,11:12 fg=ansi:blue bg=default
+  row 3 used=40 written=40
+  style 3,6:8 fg=ansi:blue bg=default
+  style 3,9:12 fg=ansi:yellow bg=default
+  style 3,13:20 fg=ansi:cyan bg=default
+  style 3,21:22 fg=ansi:blue bg=default
+  row 4 used=40 written=40
+  style 4,6:8 fg=ansi:blue bg=default
+  style 4,9:15 fg=ansi:yellow bg=default
+  style 4,16:20 fg=ansi:cyan bg=default
+  style 4,21:22 fg=ansi:blue bg=default
+  row 5 used=28 written=28
+  style 5,2:3 fg=ansi:blue bg=default
+  style 5,4:11 fg=ansi:cyan bg=default
+  style 5,12:13 fg=ansi:blue bg=default
+  row 7 used=8 written=8
+  style 7,0:8 fg=ansi:magenta bg=default
+  row 8 used=25 written=25
+  style 8,2:3 fg=ansi:blue bg=default
+  style 8,4:9 fg=ansi:cyan bg=default
+  style 8,10:11 fg=ansi:blue bg=default
+  cursor 9,0 block visible
+# ---
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_auto_no_color_env]
+  libvt-frame 2 11x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 1 used=7 written=7
+  row 2 used=26 written=26
+  row 3 used=40 written=40
+  row 4 used=40 written=40
+  row 5 used=28 written=28
+  row 7 used=8 written=8
+  row 8 used=25 written=25
+  cursor 9,0 block visible
+# ---
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_auto_tty]
+  libvt-frame 2 11x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 1 used=7 written=7
+  style 1,0:7 fg=ansi:magenta bg=default
+  row 2 used=26 written=26
+  style 2,2:3 fg=ansi:blue bg=default
+  style 2,4:10 fg=ansi:cyan bg=default
+  style 2,11:12 fg=ansi:blue bg=default
+  row 3 used=40 written=40
+  style 3,6:8 fg=ansi:blue bg=default
+  style 3,9:12 fg=ansi:yellow bg=default
+  style 3,13:20 fg=ansi:cyan bg=default
+  style 3,21:22 fg=ansi:blue bg=default
+  row 4 used=40 written=40
+  style 4,6:8 fg=ansi:blue bg=default
+  style 4,9:15 fg=ansi:yellow bg=default
+  style 4,16:20 fg=ansi:cyan bg=default
+  style 4,21:22 fg=ansi:blue bg=default
+  row 5 used=28 written=28
+  style 5,2:3 fg=ansi:blue bg=default
+  style 5,4:11 fg=ansi:cyan bg=default
+  style 5,12:13 fg=ansi:blue bg=default
+  row 7 used=8 written=8
+  style 7,0:8 fg=ansi:magenta bg=default
+  row 8 used=25 written=25
+  style 8,2:3 fg=ansi:blue bg=default
+  style 8,4:9 fg=ansi:cyan bg=default
+  style 8,10:11 fg=ansi:blue bg=default
+  cursor 9,0 block visible
+# ---
+# name: test_cli_list_tree_worktrees_vt_snapshots[color_never_tty]
+  libvt-frame 2 11x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │                                                                          │
+  │~/code/                                                                   │
+  │  • libvcs → ~/code/libvcs                                                │
+  │      └─ tag:v0.48.0 → ../wt-libvcs-v048                                  │
+  │      └─ branch:next → ../wt-libvcs-next                                  │
+  │  • vcspull → ~/code/vcspull                                              │
+  │                                                                          │
+  │~/study/                                                                  │
+  │  • tmuxp → ~/study/tmuxp                                                 │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 1 used=7 written=7
+  row 2 used=26 written=26
+  row 3 used=40 written=40
+  row 4 used=40 written=40
+  row 5 used=28 written=28
+  row 7 used=8 written=8
+  row 8 used=25 written=25
+  cursor 9,0 block visible
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_always_pipe]
+  libvt-frame 2 4x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=54 written=54
+  style 0,0:1 fg=ansi:blue bg=default
+  style 0,2:9 fg=ansi:cyan bg=default
+  style 0,9:13 fg=ansi:magenta bg=default
+  style 0,13:23 fg=ansi:cyan bg=default
+  style 0,24:25 fg=ansi:blue bg=default
+  style 0,40:44 fg=ansi:magenta bg=default
+  row 1 used=62 written=62
+  style 1,2:6 fg=ansi:blue bg=default
+  style 1,44:48 fg=ansi:magenta bg=default
+  cursor 2,0 block visible
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_auto_no_color_env]
+  libvt-frame 2 4x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=54 written=54
+  row 1 used=62 written=62
+  cursor 2,0 block visible
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_auto_tty]
+  libvt-frame 2 4x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=54 written=54
+  style 0,0:1 fg=ansi:blue bg=default
+  style 0,2:9 fg=ansi:cyan bg=default
+  style 0,9:13 fg=ansi:magenta bg=default
+  style 0,13:23 fg=ansi:cyan bg=default
+  style 0,24:25 fg=ansi:blue bg=default
+  style 0,40:44 fg=ansi:magenta bg=default
+  row 1 used=62 written=62
+  style 1,2:6 fg=ansi:blue bg=default
+  style 1,44:48 fg=ansi:magenta bg=default
+  cursor 2,0 block visible
+# ---
+# name: test_cli_search_mid_token_highlight_vt_snapshots[color_never_tty]
+  libvt-frame 2 4x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │• django-rest-framework → ~/code/django-rest-framework                    │
+  │  url: git+https://github.com/encode/django-rest-framework.git            │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=54 written=54
+  row 1 used=62 written=62
+  cursor 2,0 block visible
+# ---
+# name: test_cli_status_concurrent_tty_progress_vt_snapshot
+  libvt-frame 2 8x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │Progress: 1/1 ✓:1 ✗:0                                                     │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │                                                                          │
+  │Summary: 1 repositories, 1 exist, 0 missing                               │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=21 written=21
+  style 0,14:17 fg=ansi:green bg=default
+  style 0,18:21 fg=ansi:red bg=default
+  row 1 used=35 written=35
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,2:6 fg=ansi:cyan bg=default
+  style 1,8:35 fg=ansi:yellow bg=default
+  row 2 used=19 written=19
+  style 2,2:7 fg=ansi:blue bg=default
+  row 3 used=14 written=14
+  style 3,2:9 fg=ansi:blue bg=default
+  row 4 used=19 written=19
+  style 4,2:15 fg=ansi:blue bg=default
+  row 6 used=43 written=43
+  style 6,0:8 fg=ansi:cyan bg=default
+  style 6,25:26 fg=ansi:green bg=default
+  style 6,34:35 fg=ansi:red bg=default
+  cursor 7,0 block visible
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_always_pipe]
+  libvt-frame 2 14x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,2:7 fg=ansi:cyan bg=default
+  style 0,9:19 fg=ansi:green bg=default
+  row 1 used=20 written=20
+  style 1,2:7 fg=ansi:blue bg=default
+  row 2 used=14 written=14
+  style 2,2:9 fg=ansi:blue bg=default
+  row 3 used=19 written=19
+  style 3,2:15 fg=ansi:blue bg=default
+  row 4 used=35 written=35
+  style 4,0:1 fg=ansi:green bg=default
+  style 4,2:6 fg=ansi:cyan bg=default
+  style 4,8:35 fg=ansi:yellow bg=default
+  row 5 used=19 written=19
+  style 5,2:7 fg=ansi:blue bg=default
+  row 6 used=14 written=14
+  style 6,2:9 fg=ansi:blue bg=default
+  row 7 used=19 written=19
+  style 7,2:15 fg=ansi:blue bg=default
+  row 8 used=16 written=16
+  style 8,0:1 fg=ansi:red bg=default
+  style 8,2:7 fg=ansi:cyan bg=default
+  style 8,9:16 fg=ansi:red bg=default
+  row 9 used=20 written=20
+  style 9,2:7 fg=ansi:blue bg=default
+  row 11 used=43 written=43
+  style 11,0:8 fg=ansi:cyan bg=default
+  style 11,25:26 fg=ansi:green bg=default
+  style 11,34:35 fg=ansi:red bg=default
+  cursor 12,0 block visible
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_auto_no_color_env]
+  libvt-frame 2 14x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=20 written=20
+  row 2 used=14 written=14
+  row 3 used=19 written=19
+  row 4 used=35 written=35
+  row 5 used=19 written=19
+  row 6 used=14 written=14
+  row 7 used=19 written=19
+  row 8 used=16 written=16
+  row 9 used=20 written=20
+  row 11 used=43 written=43
+  cursor 12,0 block visible
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_auto_tty]
+  libvt-frame 2 14x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,2:7 fg=ansi:cyan bg=default
+  style 0,9:19 fg=ansi:green bg=default
+  row 1 used=20 written=20
+  style 1,2:7 fg=ansi:blue bg=default
+  row 2 used=14 written=14
+  style 2,2:9 fg=ansi:blue bg=default
+  row 3 used=19 written=19
+  style 3,2:15 fg=ansi:blue bg=default
+  row 4 used=35 written=35
+  style 4,0:1 fg=ansi:green bg=default
+  style 4,2:6 fg=ansi:cyan bg=default
+  style 4,8:35 fg=ansi:yellow bg=default
+  row 5 used=19 written=19
+  style 5,2:7 fg=ansi:blue bg=default
+  row 6 used=14 written=14
+  style 6,2:9 fg=ansi:blue bg=default
+  row 7 used=19 written=19
+  style 7,2:15 fg=ansi:blue bg=default
+  row 8 used=16 written=16
+  style 8,0:1 fg=ansi:red bg=default
+  style 8,2:7 fg=ansi:cyan bg=default
+  style 8,9:16 fg=ansi:red bg=default
+  row 9 used=20 written=20
+  style 9,2:7 fg=ansi:blue bg=default
+  row 11 used=43 written=43
+  style 11,0:8 fg=ansi:cyan bg=default
+  style 11,25:26 fg=ansi:green bg=default
+  style 11,34:35 fg=ansi:red bg=default
+  cursor 12,0 block visible
+# ---
+# name: test_cli_status_detailed_vt_snapshots[color_never_tty]
+  libvt-frame 2 14x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │✓ alpha: up to date                                                       │
+  │  Path: ~/code/alpha                                                      │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/0                                                       │
+  │✓ beta: behind by 1; target drifted                                       │
+  │  Path: ~/code/beta                                                       │
+  │  Branch: main                                                            │
+  │  Ahead/Behind: 0/1                                                       │
+  │✗ gamma: missing                                                          │
+  │  Path: ~/code/gamma                                                      │
+  │                                                                          │
+  │Summary: 3 repositories, 2 exist, 1 missing                               │
+  │                                                                          │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=20 written=20
+  row 2 used=14 written=14
+  row 3 used=19 written=19
+  row 4 used=35 written=35
+  row 5 used=19 written=19
+  row 6 used=14 written=14
+  row 7 used=19 written=19
+  row 8 used=16 written=16
+  row 9 used=20 written=20
+  row 11 used=43 written=43
+  cursor 12,0 block visible
+# ---
+# name: test_cli_sync_branch_guidance_and_unmatched_vt_snapshot[sync_branch_error_and_unmatched]
+  libvt-frame 2 16x92
+  ┌────────────────────────────────────────────────────────────────────────────────────────────┐
+  │✗ No repo found in config(s) for "typo-missing"                                             │
+  │✗ Failed syncing api-gateway: target: Command failed with code 128: git rev-parse --verify -│↪
+  │-end-of-options refs/heads/nonexistent-v2^{commit}                                          │
+  │fatal: Needed a single revision                                                             │
+  │                                                                                            │
+  │→ Revision nonexistent-v2 could not be checked out; it may not exist on the remote.         │
+  │    Select a branch with working_copy.branch, or run git -C '~/code/api-gateway' checkout <b│↪
+  │ranch>                                                                                      │
+  │→ Available remote branches: origin/main, origin/release                                    │
+  │                                                                                            │
+  │Summary: 1 repos, 0 synced, 1 failed, 1 unmatched                                           │
+  │→ Full debug log: ~/.vcspull/logs/branch.log                                                │
+  │                                                                                            │
+  │                                                                                            │
+  │                                                                                            │
+  │                                                                                            │
+  └────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=47 written=47
+  style 0,0:1 fg=ansi:red bg=default
+  row 1 used=92 written=92
+  style 1,0:1 fg=ansi:red bg=default
+  style 1,17:28 fg=ansi:cyan bg=default
+  style 1,30:92 fg=ansi:red bg=default
+  row 2 used=50 written=50
+  style 2,0:50 fg=ansi:red bg=default
+  row 3 used=31 written=31
+  style 3,0:31 fg=ansi:red bg=default
+  row 5 used=83 written=83
+  style 5,0:1 fg=ansi:cyan bg=default
+  style 5,11:25 fg=ansi:yellow bg=default
+  row 6 used=92 written=92
+  style 6,25:44 fg=ansi:blue bg=default
+  style 6,53:92 fg=ansi:blue bg=default
+  row 7 used=6 written=6
+  style 7,0:6 fg=ansi:blue bg=default
+  row 8 used=56 written=56
+  style 8,0:1 fg=ansi:cyan bg=default
+  style 8,29:56 fg=ansi:blue bg=default
+  row 10 used=49 written=49
+  style 10,0:8 fg=ansi:cyan bg=default
+  style 10,9:10 fg=ansi:cyan bg=default
+  style 10,18:19 fg=ansi:green bg=default
+  style 10,28:29 fg=ansi:red bg=default
+  style 10,38:39 fg=ansi:yellow bg=default
+  row 11 used=44 written=44
+  style 11,0:1 fg=ansi:cyan bg=default
+  style 11,18:44 fg=ansi:blue bg=default
+  cursor 12,0 block visible
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_always_pipe]
+  libvt-frame 2 11x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│↪
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=78 written=78
+  style 0,6:7 fg=ansi:green bg=default
+  style 0,22:23 fg=ansi:yellow bg=default
+  style 0,39:40 fg=ansi:blue bg=default
+  style 0,56:57 fg=ansi:yellow bg=default
+  style 0,71:72 fg=ansi:red bg=default
+  row 1 used=5 written=5
+  row 3 used=7 written=7
+  style 3,0:7 fg=ansi:magenta bg=default
+  row 4 used=32 written=32
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:23 fg=ansi:blue bg=default
+  style 4,25:32 fg=ansi:green bg=default
+  row 5 used=48 written=48
+  style 5,2:3 fg=ansi:yellow bg=default
+  style 5,4:9 fg=ansi:cyan bg=default
+  style 5,11:22 fg=ansi:blue bg=default
+  style 5,24:48 fg=ansi:yellow bg=default
+  row 6 used=76 written=76
+  style 6,0:76 fg=ansi:blue bg=default
+  cursor 7,0 block visible
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_auto_no_color_env]
+  libvt-frame 2 11x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Progress: 3/3 +:1 ~:1 ✓:1 ⚠:0 ✗:0                                             │
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│↪
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=33 written=33
+  row 1 used=78 written=78
+  row 2 used=5 written=5
+  row 4 used=7 written=7
+  row 5 used=32 written=32
+  row 6 used=48 written=48
+  row 7 used=76 written=76
+  cursor 8,0 block visible
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_auto_tty]
+  libvt-frame 2 11x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Progress: 3/3 +:1 ~:1 ✓:1 ⚠:0 ✗:0                                             │
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│↪
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=33 written=33
+  style 0,14:17 fg=ansi:green bg=default
+  style 0,18:21 fg=ansi:yellow bg=default
+  style 0,22:25 fg=ansi:blue bg=default
+  style 0,26:29 fg=ansi:yellow bg=default
+  style 0,30:33 fg=ansi:red bg=default
+  row 1 used=78 written=78
+  style 1,6:7 fg=ansi:green bg=default
+  style 1,22:23 fg=ansi:yellow bg=default
+  style 1,39:40 fg=ansi:blue bg=default
+  style 1,56:57 fg=ansi:yellow bg=default
+  style 1,71:72 fg=ansi:red bg=default
+  row 2 used=5 written=5
+  row 4 used=7 written=7
+  style 4,0:7 fg=ansi:magenta bg=default
+  row 5 used=32 written=32
+  style 5,2:3 fg=ansi:green bg=default
+  style 5,4:9 fg=ansi:cyan bg=default
+  style 5,11:23 fg=ansi:blue bg=default
+  style 5,25:32 fg=ansi:green bg=default
+  row 6 used=48 written=48
+  style 6,2:3 fg=ansi:yellow bg=default
+  style 6,4:9 fg=ansi:cyan bg=default
+  style 6,11:22 fg=ansi:blue bg=default
+  style 6,24:48 fg=ansi:yellow bg=default
+  row 7 used=76 written=76
+  style 7,0:76 fg=ansi:blue bg=default
+  cursor 8,0 block visible
+# ---
+# name: test_cli_sync_dry_run_color_modes_vt_snapshots[color_never_tty]
+  libvt-frame 2 11x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │Progress: 3/3 +:1 ~:1 ✓:1 ⚠:0 ✗:0                                             │
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 error│↪
+  │s (✗)                                                                         │
+  │                                                                              │
+  │~/code/                                                                       │
+  │  + gamma  ~/code/gamma  missing                                              │
+  │  ~ beta   ~/code/beta  follow configured target                              │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=33 written=33
+  row 1 used=78 written=78
+  row 2 used=5 written=5
+  row 4 used=7 written=7
+  row 5 used=32 written=32
+  row 6 used=48 written=48
+  row 7 used=76 written=76
+  cursor 8,0 block visible
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[include_worktrees]
+  libvt-frame 2 12x82
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│↪
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing                                                  │
+  │  ~ beta   ~/code/beta  follow configured target                                  │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │  + tag:v1.0.0           ~/wt-alpha-v1 (will create configured worktree)          │
+  │                                                                                  │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=82 written=82
+  style 0,6:7 fg=ansi:green bg=default
+  style 0,22:23 fg=ansi:yellow bg=default
+  style 0,39:40 fg=ansi:blue bg=default
+  style 0,56:57 fg=ansi:yellow bg=default
+  style 0,71:72 fg=ansi:red bg=default
+  row 1 used=1 written=1
+  row 3 used=7 written=7
+  style 3,0:7 fg=ansi:magenta bg=default
+  row 4 used=32 written=32
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:23 fg=ansi:blue bg=default
+  style 4,25:32 fg=ansi:green bg=default
+  row 5 used=48 written=48
+  style 5,2:3 fg=ansi:yellow bg=default
+  style 5,4:9 fg=ansi:cyan bg=default
+  style 5,11:22 fg=ansi:blue bg=default
+  style 5,24:48 fg=ansi:yellow bg=default
+  row 6 used=50 written=50
+  style 6,2:3 fg=ansi:blue bg=default
+  style 6,4:9 fg=ansi:cyan bg=default
+  style 6,11:23 fg=ansi:blue bg=default
+  style 6,25:50 fg=ansi:blue bg=default
+  row 7 used=76 written=76
+  style 7,0:76 fg=ansi:blue bg=default
+  row 8 used=72 written=72
+  style 8,2:3 fg=ansi:green bg=default
+  style 8,4:24 fg=ansi:cyan bg=default
+  style 8,25:38 fg=ansi:blue bg=default
+  style 8,40:71 fg=ansi:green bg=default
+  cursor 9,0 block visible
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[long_view]
+  libvt-frame 2 15x82
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│↪
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing git+https://github.com/vcs-python/gamma.git      │
+  │    url: git+https://github.com/vcs-python/gamma.git                              │
+  │  ~ beta   ~/code/beta  follow configured target behind 1                         │
+  │    url: git+https://github.com/vcs-python/beta.git                               │
+  │    ahead/behind: 0/1                                                             │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │    url: git+https://github.com/vcs-python/alpha.git                              │
+  │    ahead/behind: 0/0                                                             │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=82 written=82
+  style 0,6:7 fg=ansi:green bg=default
+  style 0,22:23 fg=ansi:yellow bg=default
+  style 0,39:40 fg=ansi:blue bg=default
+  style 0,56:57 fg=ansi:yellow bg=default
+  style 0,71:72 fg=ansi:red bg=default
+  row 1 used=1 written=1
+  row 3 used=7 written=7
+  style 3,0:7 fg=ansi:magenta bg=default
+  row 4 used=76 written=76
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:23 fg=ansi:blue bg=default
+  style 4,25:76 fg=ansi:green bg=default
+  row 5 used=52 written=52
+  style 5,4:52 fg=ansi:blue bg=default
+  row 6 used=57 written=57
+  style 6,2:3 fg=ansi:yellow bg=default
+  style 6,4:9 fg=ansi:cyan bg=default
+  style 6,11:22 fg=ansi:blue bg=default
+  style 6,24:57 fg=ansi:yellow bg=default
+  row 7 used=51 written=51
+  style 7,4:51 fg=ansi:blue bg=default
+  row 8 used=21 written=21
+  style 8,4:21 fg=ansi:blue bg=default
+  row 9 used=50 written=50
+  style 9,2:3 fg=ansi:blue bg=default
+  style 9,4:9 fg=ansi:cyan bg=default
+  style 9,11:23 fg=ansi:blue bg=default
+  style 9,25:50 fg=ansi:blue bg=default
+  row 10 used=52 written=52
+  style 10,4:52 fg=ansi:blue bg=default
+  row 11 used=21 written=21
+  style 11,4:21 fg=ansi:blue bg=default
+  row 12 used=76 written=76
+  style 12,0:76 fg=ansi:blue bg=default
+  cursor 13,0 block visible
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[relative_paths]
+  libvt-frame 2 10x82
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│↪
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing                                                  │
+  │  ~ beta   ~/code/beta  follow configured target                                  │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=82 written=82
+  style 0,6:7 fg=ansi:green bg=default
+  style 0,22:23 fg=ansi:yellow bg=default
+  style 0,39:40 fg=ansi:blue bg=default
+  style 0,56:57 fg=ansi:yellow bg=default
+  style 0,71:72 fg=ansi:red bg=default
+  row 1 used=1 written=1
+  row 3 used=7 written=7
+  style 3,0:7 fg=ansi:magenta bg=default
+  row 4 used=32 written=32
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:23 fg=ansi:blue bg=default
+  style 4,25:32 fg=ansi:green bg=default
+  row 5 used=48 written=48
+  style 5,2:3 fg=ansi:yellow bg=default
+  style 5,4:9 fg=ansi:cyan bg=default
+  style 5,11:22 fg=ansi:blue bg=default
+  style 5,24:48 fg=ansi:yellow bg=default
+  row 6 used=50 written=50
+  style 6,2:3 fg=ansi:blue bg=default
+  style 6,4:9 fg=ansi:cyan bg=default
+  style 6,11:23 fg=ansi:blue bg=default
+  style 6,25:50 fg=ansi:blue bg=default
+  row 7 used=76 written=76
+  style 7,0:76 fg=ansi:blue bg=default
+  cursor 8,0 block visible
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[show_unchanged]
+  libvt-frame 2 10x82
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│↪
+  │)                                                                                 │
+  │                                                                                  │
+  │~/code/                                                                           │
+  │  + gamma  ~/code/gamma  missing                                                  │
+  │  ~ beta   ~/code/beta  follow configured target                                  │
+  │  ✓ alpha  ~/code/alpha  configured target matches                                │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=82 written=82
+  style 0,6:7 fg=ansi:green bg=default
+  style 0,22:23 fg=ansi:yellow bg=default
+  style 0,39:40 fg=ansi:blue bg=default
+  style 0,56:57 fg=ansi:yellow bg=default
+  style 0,71:72 fg=ansi:red bg=default
+  row 1 used=1 written=1
+  row 3 used=7 written=7
+  style 3,0:7 fg=ansi:magenta bg=default
+  row 4 used=32 written=32
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:23 fg=ansi:blue bg=default
+  style 4,25:32 fg=ansi:green bg=default
+  row 5 used=48 written=48
+  style 5,2:3 fg=ansi:yellow bg=default
+  style 5,4:9 fg=ansi:cyan bg=default
+  style 5,11:22 fg=ansi:blue bg=default
+  style 5,24:48 fg=ansi:yellow bg=default
+  row 6 used=50 written=50
+  style 6,2:3 fg=ansi:blue bg=default
+  style 6,4:9 fg=ansi:cyan bg=default
+  style 6,11:23 fg=ansi:blue bg=default
+  style 6,25:50 fg=ansi:blue bg=default
+  row 7 used=76 written=76
+  style 7,0:76 fg=ansi:blue bg=default
+  cursor 8,0 block visible
+# ---
+# name: test_cli_sync_dry_run_flags_vt_snapshots[summary_only]
+  libvt-frame 2 5x82
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│↪
+  │)                                                                                 │
+  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
+  │                                                                                  │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=82 written=82
+  style 0,6:7 fg=ansi:green bg=default
+  style 0,22:23 fg=ansi:yellow bg=default
+  style 0,39:40 fg=ansi:blue bg=default
+  style 0,56:57 fg=ansi:yellow bg=default
+  style 0,71:72 fg=ansi:red bg=default
+  row 1 used=1 written=1
+  row 2 used=76 written=76
+  style 2,0:76 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_cli_sync_escaping_project_skipped_pty_vt_snapshots[escaping_project_pty_skipped_done]
+  libvt-frame 2 23x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │skipping ~/work/demo-proj/.vcspull.yaml: project configs cannot target paths out│↪
+  │side ~/work/demo-proj (pass -f ~/work/demo-proj/.vcspull.yaml or link it in user│↪
+  │ config)                                                                        │
+  │No repositories matched the criteria.                                           │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=80 written=80
+  row 1 used=80 written=80
+  row 2 used=8 written=8
+  row 3 used=37 written=37
+  style 3,0:37 fg=ansi:yellow bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_cli_sync_exit_on_error_pty_vt_snapshot[sync_exit_on_error_pty_done]
+  libvt-frame 2 12x88
+  ┌────────────────────────────────────────────────────────────────────────────────────────┐
+  │✗ Failed syncing bad-repo: obtain: Command failed with code 128: git clone --progress --│↪
+  │ https://example.invalid/bad-repo.git ~/code/bad-repo                                   │
+  │fatal: remote repository not found                                                      │
+  │                                                                                        │
+  │Summary: 1 repos, 0 synced, 1 failed                                                    │
+  │Exiting via error (--exit-on-error passed)                                              │
+  │                                                                                        │
+  │                                                                                        │
+  │                                                                                        │
+  │                                                                                        │
+  │                                                                                        │
+  │                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=88 written=88
+  style 0,0:1 fg=ansi:red bg=default
+  style 0,17:25 fg=ansi:cyan bg=default
+  style 0,27:88 fg=ansi:red bg=default
+  row 1 used=53 written=53
+  style 1,0:53 fg=ansi:red bg=default
+  row 2 used=34 written=34
+  style 2,0:34 fg=ansi:red bg=default
+  row 4 used=36 written=36
+  style 4,0:8 fg=ansi:cyan bg=default
+  style 4,9:10 fg=ansi:cyan bg=default
+  style 4,18:19 fg=ansi:green bg=default
+  style 4,28:29 fg=ansi:red bg=default
+  row 5 used=42 written=42
+  cursor 5,42 block visible
+# ---
+# name: test_cli_sync_explicit_escaping_project_live_pty_vt_snapshots[explicit_file_pty_done]
+  libvt-frame 2 14x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced key-sync → ~/.ssh/key-sync                                             │
+  │✓ Synced shared-sdk → ~/code/shared-sdk                                         │
+  │                                                                                │
+  │Summary: 2 repos, 2 synced, 0 failed                                            │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=35 written=35
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:17 fg=ansi:cyan bg=default
+  style 0,18:19 fg=ansi:blue bg=default
+  row 1 used=39 written=39
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:19 fg=ansi:cyan bg=default
+  style 1,20:21 fg=ansi:blue bg=default
+  row 3 used=36 written=36
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_cli_sync_explicit_escaping_project_live_pty_vt_snapshots[explicit_file_pty_mid]
+  libvt-frame 2 14x80
+  ┌────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced key-sync → ~/.ssh/key-sync                                             │
+  │Cloning into 'shared-sdk'...                                                    │
+  │Receiving objects: 88% (44/50)                                                  │
+  │⠋ Syncing shared-sdk ...  0.1s                                                  │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  │                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=35 written=35
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:17 fg=ansi:cyan bg=default
+  style 0,18:19 fg=ansi:blue bg=default
+  row 1 used=28 written=28
+  row 2 used=30 written=30
+  row 3 used=30 written=30
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:20 fg=ansi:cyan bg=default
+  cursor 3,30 block hidden
+# ---
+# name: test_cli_sync_include_worktrees_vt_snapshot[sync_include_worktrees_live]
+  libvt-frame 2 8x92
+  ┌────────────────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced api-gateway → ~/code/api-gateway                                                   │
+  │  + tag:v1.0.0           ~/code/wt-v1 (created configured worktree)                         │
+  │  ⚠ branch:feat/dirty    ~/code/wt-dirty (dirty: working copy has local changes)            │
+  │                                                                                            │
+  │Summary: 1 repos, 1 synced, 1 failed; worktrees: 1 created, 1 failed                        │
+  │                                                                                            │
+  │                                                                                            │
+  │                                                                                            │
+  └────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=41 written=41
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:20 fg=ansi:cyan bg=default
+  style 0,21:22 fg=ansi:blue bg=default
+  row 1 used=67 written=67
+  style 1,2:3 fg=ansi:green bg=default
+  style 1,4:24 fg=ansi:cyan bg=default
+  style 1,25:37 fg=ansi:blue bg=default
+  style 1,39:66 fg=ansi:green bg=default
+  row 2 used=80 written=80
+  style 2,2:3 fg=ansi:yellow bg=default
+  style 2,4:24 fg=ansi:cyan bg=default
+  style 2,25:40 fg=ansi:blue bg=default
+  style 2,42:79 fg=ansi:yellow bg=default
+  row 4 used=68 written=68
+  style 4,0:8 fg=ansi:cyan bg=default
+  style 4,9:10 fg=ansi:cyan bg=default
+  style 4,18:19 fg=ansi:green bg=default
+  style 4,28:29 fg=ansi:red bg=default
+  style 4,49:50 fg=ansi:green bg=default
+  style 4,60:61 fg=ansi:red bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_cli_sync_parallel_mixed_pty_vt_snapshots[par_mixed_pty_delta]
+  cursor: 3,61 block hidden -> 9,0 block visible
+  row 1 cols 0..43: '⠋ Syncing [1/3] · 0.1s                     ' -> '✓ Synced payments-api → ~/code/payments-api'
+  row 2 cols 0..86: "⠋ Syncing broken-auth  0.1s · Cloning into 'broken-auth'...                           " -> '✗ Failed syncing broken-auth: obtain: Command failed with code 128: git clone --progre'
+  row 3 cols 0..64: '⠋ Syncing payments-api  0.1s · Receiving objects: 71% (50/70)   ' -> 'ss -- https://example.invalid/broken-auth.git ~/code/broken-auth'
+  row 4 cols 0..29: '                             ' -> "Cloning into 'broken-auth'..."
+  row 5 cols 0..34: '                                  ' -> 'fatal: remote repository not found'
+  row 7 cols 0..36: '                                    ' -> 'Summary: 3 repos, 2 synced, 1 failed'
+  row 8 cols 0..42: '                                          ' -> '→ Full debug log: ~/.vcspull/logs/sync.log'
+  styles: r1[0..1]: fg=cyan, r1[10..15]: fg=blue, r1[16..17]: fg=blue (+8 more) -> r1[0..1]: fg=green, r1[9..21]: fg=cyan, r1[22..23]: fg=blue (+12 more)
+    ┌──────────────────────────────────────────────────────────────────────────────────────┐
+    │✓ Synced alpha-core → ~/code/alpha-core                                               │
+  - │⠋ Syncing [1/3] · 0.1s                                                                │
+  + │✓ Synced payments-api → ~/code/payments-api                                           │
+    │^     ^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^                                           │
+  - │⠋ Syncing broken-auth  0.1s · Cloning into 'broken-auth'...                           │
+  + │✗ Failed syncing broken-auth: obtain: Command failed with code 128: git clone --progre│↪
+    │^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^  ^ ^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^ ^^^ ^^^^^ ^^^^^^^^│
+  - │⠋ Syncing payments-api  0.1s · Receiving objects: 71% (50/70)                         │
+  + │ss -- https://example.invalid/broken-auth.git ~/code/broken-auth                      │
+    │^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                      │
+  - │                                                                                      │
+  + │Cloning into 'broken-auth'...                                                         │
+    │^^^^^^^ ^^^^ ^^^^^^^^^^^^^^^^                                                         │
+  - │                                                                                      │
+  + │fatal: remote repository not found                                                    │
+    │^^^^^^ ^^^^^^ ^^^^^^^^^^ ^^^ ^^^^^                                                    │
+    │                                                                                      │
+  - │                                                                                      │
+  + │Summary: 3 repos, 2 synced, 1 failed                                                  │
+    │^^^^^^^^ ^ ^^^^^^ ^ ^^^^^^^ ^ ^^^^^^                                                  │
+  - │                                                                                      │
+  + │→ Full debug log: ~/.vcspull/logs/sync.log                                            │
+    │^ ^^^^ ^^^^^ ^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^                                            │
+    │                                                                                      │
+    │                                                                                      │
+    style 0,9:19 fg=ansi:cyan bg=default
+    style 0,20:21 fg=ansi:blue bg=default
+  - row 1 used=22 written=22
+  - style 1,0:1 fg=ansi:cyan bg=default
+  - style 1,10:15 fg=ansi:blue bg=default
+  - style 1,16:17 fg=ansi:blue bg=default
+  - row 2 used=59 written=59
+  - style 2,0:1 fg=ansi:cyan bg=default
+  - style 2,10:21 fg=ansi:cyan bg=default
+  - style 2,28:29 fg=ansi:blue bg=default
+  - style 2,30:59 fg=ansi:blue bg=default
+  - row 3 used=61 written=61
+  - style 3,0:1 fg=ansi:cyan bg=default
+  - style 3,10:22 fg=ansi:cyan bg=default
+  - style 3,29:30 fg=ansi:blue bg=default
+  - style 3,31:61 fg=ansi:blue bg=default
+  - cursor 3,61 block hidden
+  + row 1 used=43 written=43
+  + style 1,0:1 fg=ansi:green bg=default
+  + style 1,9:21 fg=ansi:cyan bg=default
+  + style 1,22:23 fg=ansi:blue bg=default
+  + row 2 used=86 written=86
+  + style 2,0:1 fg=ansi:red bg=default
+  + style 2,17:28 fg=ansi:cyan bg=default
+  + style 2,30:86 fg=ansi:red bg=default
+  + row 3 used=64 written=64
+  + style 3,0:64 fg=ansi:red bg=default
+  + row 4 used=29 written=29
+  + style 4,0:29 fg=ansi:red bg=default
+  + row 5 used=34 written=34
+  + style 5,0:34 fg=ansi:red bg=default
+  + row 7 used=36 written=36
+  + style 7,0:8 fg=ansi:cyan bg=default
+  + style 7,9:10 fg=ansi:cyan bg=default
+  + style 7,18:19 fg=ansi:green bg=default
+  + style 7,28:29 fg=ansi:red bg=default
+  + row 8 used=42 written=42
+  + style 8,0:1 fg=ansi:cyan bg=default
+  + style 8,18:42 fg=ansi:blue bg=default
+  + cursor 9,0 block visible
+# ---
+# name: test_cli_sync_parallel_mixed_pty_vt_snapshots[par_mixed_pty_done]
+  libvt-frame 2 16x86
+  ┌──────────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha-core → ~/code/alpha-core                                               │
+  │✓ Synced payments-api → ~/code/payments-api                                           │
+  │✗ Failed syncing broken-auth: obtain: Command failed with code 128: git clone --progre│↪
+  │ss -- https://example.invalid/broken-auth.git ~/code/broken-auth                      │
+  │Cloning into 'broken-auth'...                                                         │
+  │fatal: remote repository not found                                                    │
+  │                                                                                      │
+  │Summary: 3 repos, 2 synced, 1 failed                                                  │
+  │→ Full debug log: ~/.vcspull/logs/sync.log                                            │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=39 written=39
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:19 fg=ansi:cyan bg=default
+  style 0,20:21 fg=ansi:blue bg=default
+  row 1 used=43 written=43
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:21 fg=ansi:cyan bg=default
+  style 1,22:23 fg=ansi:blue bg=default
+  row 2 used=86 written=86
+  style 2,0:1 fg=ansi:red bg=default
+  style 2,17:28 fg=ansi:cyan bg=default
+  style 2,30:86 fg=ansi:red bg=default
+  row 3 used=64 written=64
+  style 3,0:64 fg=ansi:red bg=default
+  row 4 used=29 written=29
+  style 4,0:29 fg=ansi:red bg=default
+  row 5 used=34 written=34
+  style 5,0:34 fg=ansi:red bg=default
+  row 7 used=36 written=36
+  style 7,0:8 fg=ansi:cyan bg=default
+  style 7,9:10 fg=ansi:cyan bg=default
+  style 7,18:19 fg=ansi:green bg=default
+  style 7,28:29 fg=ansi:red bg=default
+  row 8 used=42 written=42
+  style 8,0:1 fg=ansi:cyan bg=default
+  style 8,18:42 fg=ansi:blue bg=default
+  cursor 9,0 block visible
+# ---
+# name: test_cli_sync_parallel_mixed_pty_vt_snapshots[par_mixed_pty_mid]
+  libvt-frame 2 16x86
+  ┌──────────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha-core → ~/code/alpha-core                                               │
+  │⠋ Syncing [1/3] · 0.1s                                                                │
+  │⠋ Syncing broken-auth  0.1s · Cloning into 'broken-auth'...                           │
+  │⠋ Syncing payments-api  0.1s · Receiving objects: 71% (50/70)                         │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  │                                                                                      │
+  └──────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=39 written=39
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:19 fg=ansi:cyan bg=default
+  style 0,20:21 fg=ansi:blue bg=default
+  row 1 used=22 written=22
+  style 1,0:1 fg=ansi:cyan bg=default
+  style 1,10:15 fg=ansi:blue bg=default
+  style 1,16:17 fg=ansi:blue bg=default
+  row 2 used=59 written=59
+  style 2,0:1 fg=ansi:cyan bg=default
+  style 2,10:21 fg=ansi:cyan bg=default
+  style 2,28:29 fg=ansi:blue bg=default
+  style 2,30:59 fg=ansi:blue bg=default
+  row 3 used=61 written=61
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:22 fg=ansi:cyan bg=default
+  style 3,29:30 fg=ansi:blue bg=default
+  style 3,31:61 fg=ansi:blue bg=default
+  cursor 3,61 block hidden
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[narrow][sync_pty_done_narrow]
+  libvt-frame 2 8x48
+  ┌────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                   │
+  │✓ Synced opentelemetry-service → ~/code/opentele│↪
+  │metry-service                                   │
+  │                                                │
+  │Summary: 2 repos, 2 synced, 0 failed            │
+  │                                                │
+  │                                                │
+  │                                                │
+  └────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:14 fg=ansi:cyan bg=default
+  style 0,15:16 fg=ansi:blue bg=default
+  row 1 used=48 written=48
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:30 fg=ansi:cyan bg=default
+  style 1,31:32 fg=ansi:blue bg=default
+  row 2 used=13 written=13
+  row 4 used=36 written=36
+  style 4,0:8 fg=ansi:cyan bg=default
+  style 4,9:10 fg=ansi:cyan bg=default
+  style 4,18:19 fg=ansi:green bg=default
+  style 4,28:29 fg=ansi:red bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[narrow][sync_pty_mid_narrow]
+  libvt-frame 2 8x48
+  ┌────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                   │
+  │Cloning into 'opentelemetry-service'...         │
+  │Receiving objects: 64% (32/50)                  │
+  │⠋ Syncing opentelemetry-service ...  0.1s       │
+  │                                                │
+  │                                                │
+  │                                                │
+  │                                                │
+  └────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:14 fg=ansi:cyan bg=default
+  style 0,15:16 fg=ansi:blue bg=default
+  row 1 used=39 written=39
+  row 2 used=30 written=30
+  row 3 used=41 written=41
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:31 fg=ansi:cyan bg=default
+  cursor 3,41 block hidden
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[normal][sync_pty_done_normal]
+  libvt-frame 2 8x76
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                                               │
+  │✓ Synced opentelemetry-service → ~/code/opentelemetry-service               │
+  │                                                                            │
+  │Summary: 2 repos, 2 synced, 0 failed                                        │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  └────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:14 fg=ansi:cyan bg=default
+  style 0,15:16 fg=ansi:blue bg=default
+  row 1 used=61 written=61
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:30 fg=ansi:cyan bg=default
+  style 1,31:32 fg=ansi:blue bg=default
+  row 3 used=36 written=36
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_cli_sync_pty_end_to_end_vt_snapshots[normal][sync_pty_mid_normal]
+  libvt-frame 2 8x76
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                                               │
+  │Cloning into 'opentelemetry-service'...                                     │
+  │Receiving objects: 64% (32/50)                                              │
+  │⠋ Syncing opentelemetry-service ...  0.1s                                   │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  │                                                                            │
+  └────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:14 fg=ansi:cyan bg=default
+  style 0,15:16 fg=ansi:blue bg=default
+  row 1 used=39 written=39
+  row 2 used=30 written=30
+  row 3 used=41 written=41
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:31 fg=ansi:cyan bg=default
+  cursor 3,41 block hidden
+# ---
+# name: test_cli_sync_sigint_pty_vt_snapshots[sigint_pty_delta]
+  cursor: 3,24 block hidden -> 6,0 block visible
+  row 1 cols 0..22: "Cloning into 'beta'..." -> '                      '
+  row 2 cols 0..30: 'Receiving objects: 64% (32/50)' -> 'Interrupted by user.          '
+  row 3 cols 0..24: '⠋ Syncing beta ...  0.1s' -> '                        '
+  row 4 cols 0..36: '                                    ' -> 'Summary: 2 repos, 1 synced, 0 failed'
+  row 5 cols 0..44: '                                            ' -> '→ Full debug log: ~/.vcspull/logs/sigint.log'
+  styles: r3[0..1]: fg=cyan, r3[10..14]: fg=cyan -> r2[0..20]: fg=yellow, r4[0..8]: fg=cyan, r4[9..10]: fg=cyan (+4 more)
+    ┌──────────────────────────────────────────────────────────────────────────────┐
+    │✓ Synced alpha → ~/code/alpha                                                 │
+  - │Cloning into 'beta'...                                                        │
+  + │                                                                              │
+    │^^^^^^^ ^^^^ ^^^^^^^^^                                                        │
+  - │Receiving objects: 64% (32/50)                                                │
+  + │Interrupted by user.                                                          │
+    │^^^ ^^^^^^^^^^^^ ^^^^^ ^^^^^^^                                                │
+  - │⠋ Syncing beta ...  0.1s                                                      │
+  + │                                                                              │
+    │^ ^^^^^^^ ^^^^ ^^^  ^^^^                                                      │
+  - │                                                                              │
+  + │Summary: 2 repos, 1 synced, 0 failed                                          │
+    │^^^^^^^^ ^ ^^^^^^ ^ ^^^^^^^ ^ ^^^^^^                                          │
+  - │                                                                              │
+  + │→ Full debug log: ~/.vcspull/logs/sigint.log                                  │
+    │^ ^^^^ ^^^^^ ^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^                                  │
+    │                                                                              │
+    │                                                                              │
+    style 0,9:14 fg=ansi:cyan bg=default
+    style 0,15:16 fg=ansi:blue bg=default
+  - row 1 used=22 written=22
+  - row 2 used=30 written=30
+  - row 3 used=24 written=24
+  - style 3,0:1 fg=ansi:cyan bg=default
+  - style 3,10:14 fg=ansi:cyan bg=default
+  - cursor 3,24 block hidden
+  + row 2 used=20 written=20
+  + style 2,0:20 fg=ansi:yellow bg=default
+  + row 4 used=36 written=36
+  + style 4,0:8 fg=ansi:cyan bg=default
+  + style 4,9:10 fg=ansi:cyan bg=default
+  + style 4,18:19 fg=ansi:green bg=default
+  + style 4,28:29 fg=ansi:red bg=default
+  + row 5 used=44 written=44
+  + style 5,0:1 fg=ansi:cyan bg=default
+  + style 5,18:44 fg=ansi:blue bg=default
+  + cursor 6,0 block visible
+# ---
+# name: test_cli_sync_sigint_pty_vt_snapshots[sigint_pty_done]
+  libvt-frame 2 12x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                                                 │
+  │                                                                              │
+  │Interrupted by user.                                                          │
+  │                                                                              │
+  │Summary: 2 repos, 1 synced, 0 failed                                          │
+  │→ Full debug log: ~/.vcspull/logs/sigint.log                                  │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:14 fg=ansi:cyan bg=default
+  style 0,15:16 fg=ansi:blue bg=default
+  row 2 used=20 written=20
+  style 2,0:20 fg=ansi:yellow bg=default
+  row 4 used=36 written=36
+  style 4,0:8 fg=ansi:cyan bg=default
+  style 4,9:10 fg=ansi:cyan bg=default
+  style 4,18:19 fg=ansi:green bg=default
+  style 4,28:29 fg=ansi:red bg=default
+  row 5 used=44 written=44
+  style 5,0:1 fg=ansi:cyan bg=default
+  style 5,18:44 fg=ansi:blue bg=default
+  cursor 6,0 block visible
+# ---
+# name: test_cli_sync_sigint_pty_vt_snapshots[sigint_pty_mid]
+  libvt-frame 2 12x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced alpha → ~/code/alpha                                                 │
+  │Cloning into 'beta'...                                                        │
+  │Receiving objects: 64% (32/50)                                                │
+  │⠋ Syncing beta ...  0.1s                                                      │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:14 fg=ansi:cyan bg=default
+  style 0,15:16 fg=ansi:blue bg=default
+  row 1 used=22 written=22
+  row 2 used=30 written=30
+  row 3 used=24 written=24
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:14 fg=ansi:cyan bg=default
+  cursor 3,24 block hidden
+# ---
+# name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_delta]
+  cursor: 3,44 block hidden -> 15,0 block visible
+  row 1 cols 0..81: "Cloning into 'hung-analytics-warehouse'...                                       " -> '- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse'
+  row 2 cols 0..29: 'Receiving objects: 12% (6/50)' -> '                             '
+  row 3 cols 0..49: '⠋ Syncing hung-analytics-warehouse ...  0.1s     ' -> 'Summary: 2 repos, 1 synced, 1 failed, 1 timed out'
+  row 5 cols 0..36: '                                    ' -> 'Timed out: 1 repository exceeded 5s.'
+  row 6 cols 2..86: '                                                                                    ' -> '- hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)'
+  row 8 cols 0..61: '                                                             ' -> '→ Rerun just the affected repositories with a larger timeout:'
+  row 9 cols 4..76: '                                                                        ' -> "vcspull sync --workspace '~/code' --timeout 120 hung-analytics-warehouse"
+  row 10 cols 0..47: '                                               ' -> '→ Or with verbose logging to diagnose the hang:'
+  row 11 cols 4..80: '                                                                            ' -> "vcspull sync --workspace '~/code' --timeout 120 -vv hung-analytics-warehouse"
+  row 12 cols 0..68: '                                                                    ' -> '→ Probe each repository manually (these should return in under 10s):'
+  row 13 cols 4..93: '                                                                                         ' -> "GIT_TERMINAL_PROMPT=0 timeout 10 git -C '~/code/hung-analytics-warehouse' fetch --dry-run"
+  row 14 cols 0..45: '                                             ' -> '→ Full debug log: ~/.vcspull/logs/timeout.log'
+  styles: r3[0..1]: fg=cyan, r3[10..34]: fg=cyan -> r1[0..1]: fg=yellow, r1[12..36]: fg=cyan, r1[43..47]: fg=yellow (+18 more)
+    ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+    │✓ Synced fast-sdk → ~/code/fast-sdk                                                             │
+  - │Cloning into 'hung-analytics-warehouse'...                                                      │
+  + │- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse               │
+    │^^^^^^^ ^^ ^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^ ^^^^ ^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               │
+  - │Receiving objects: 12% (6/50)                                                                   │
+  + │                                                                                                │
+    │^^^^^^^^^ ^^^^^^^^ ^^^ ^^^^^^                                                                   │
+  - │⠋ Syncing hung-analytics-warehouse ...  0.1s                                                    │
+  + │Summary: 2 repos, 1 synced, 1 failed, 1 timed out                                               │
+    │^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^ ^^^                                               │
+    │                                                                                                │
+  - │                                                                                                │
+  + │Timed out: 1 repository exceeded 5s.                                                            │
+    │^^^^^ ^^^^ ^ ^^^^^^^^^^ ^^^^^^^^ ^^^                                                            │
+  - │                                                                                                │
+  + │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)          │
+    │  ^ ^^^^^^^^^^^^^^^^^^^^^^^^         ^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^ ^^^^^^^^          │
+    │                                                                                                │
+  - │                                                                                                │
+  + │→ Rerun just the affected repositories with a larger timeout:                                   │
+    │^ ^^^^^ ^^^^ ^^^ ^^^^^^^^ ^^^^^^^^^^^^ ^^^^ ^ ^^^^^^ ^^^^^^^^                                   │
+  - │                                                                                                │
+  + │    vcspull sync --workspace '~/code' --timeout 120 hung-analytics-warehouse                    │
+    │    ^^^^^^^ ^^^^ ^^^^^^^^^^^ ^^^^^^^^ ^^^^^^^^^ ^^^ ^^^^^^^^^^^^^^^^^^^^^^^^                    │
+  - │                                                                                                │
+  + │→ Or with verbose logging to diagnose the hang:                                                 │
+    │^ ^^ ^^^^ ^^^^^^^ ^^^^^^^ ^^ ^^^^^^^^ ^^^ ^^^^^                                                 │
+  - │                                                                                                │
+  + │    vcspull sync --workspace '~/code' --timeout 120 -vv hung-analytics-warehouse                │
+    │    ^^^^^^^ ^^^^ ^^^^^^^^^^^ ^^^^^^^^ ^^^^^^^^^ ^^^ ^^^ ^^^^^^^^^^^^^^^^^^^^^^^^                │
+  - │                                                                                                │
+  + │→ Probe each repository manually (these should return in under 10s):                            │
+    │^ ^^^^^ ^^^^ ^^^^^^^^^^ ^^^^^^^^ ^^^^^^ ^^^^^^ ^^^^^^ ^^ ^^^^^ ^^^^^                            │
+  - │                                                                                                │
+  + │    GIT_TERMINAL_PROMPT=0 timeout 10 git -C '~/code/hung-analytics-warehouse' fetch --dry-run   │
+    │    ^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^ ^^ ^^^ ^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^ ^^^^^^^^^   │
+  - │                                                                                                │
+  + │→ Full debug log: ~/.vcspull/logs/timeout.log                                                   │
+    │^ ^^^^ ^^^^^ ^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^                                                   │
+    │                                                                                                │
+    │                                                                                                │
+    style 0,9:17 fg=ansi:cyan bg=default
+    style 0,18:19 fg=ansi:blue bg=default
+  - row 1 used=42 written=42
+  - row 2 used=29 written=29
+  - row 3 used=44 written=44
+  - style 3,0:1 fg=ansi:cyan bg=default
+  - style 3,10:34 fg=ansi:cyan bg=default
+  - cursor 3,44 block hidden
+  + row 1 used=81 written=81
+  + style 1,0:1 fg=ansi:yellow bg=default
+  + style 1,12:36 fg=ansi:cyan bg=default
+  + style 1,43:47 fg=ansi:yellow bg=default
+  + style 1,48:49 fg=ansi:blue bg=default
+  + row 3 used=49 written=49
+  + style 3,0:8 fg=ansi:cyan bg=default
+  + style 3,9:10 fg=ansi:cyan bg=default
+  + style 3,18:19 fg=ansi:green bg=default
+  + style 3,28:29 fg=ansi:red bg=default
+  + style 3,38:39 fg=ansi:yellow bg=default
+  + row 5 used=36 written=36
+  + style 5,0:10 fg=ansi:yellow bg=default
+  + style 5,11:12 fg=ansi:yellow bg=default
+  + row 6 used=86 written=86
+  + style 6,2:3 fg=ansi:yellow bg=default
+  + style 6,4:36 fg=ansi:cyan bg=default
+  + style 6,37:38 fg=ansi:blue bg=default
+  + style 6,73:85 fg=ansi:blue bg=default
+  + row 8 used=61 written=61
+  + style 8,0:1 fg=ansi:cyan bg=default
+  + row 9 used=76 written=76
+  + row 10 used=47 written=47
+  + style 10,0:1 fg=ansi:cyan bg=default
+  + row 11 used=80 written=80
+  + row 12 used=68 written=68
+  + style 12,0:1 fg=ansi:cyan bg=default
+  + style 12,34:66 fg=ansi:blue bg=default
+  + row 13 used=93 written=93
+  + row 14 used=45 written=45
+  + style 14,0:1 fg=ansi:cyan bg=default
+  + style 14,18:45 fg=ansi:blue bg=default
+  + cursor 15,0 block visible
+# ---
+# name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_done]
+  libvt-frame 2 22x96
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced fast-sdk → ~/code/fast-sdk                                                             │
+  │- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse               │
+  │                                                                                                │
+  │Summary: 2 repos, 1 synced, 1 failed, 1 timed out                                               │
+  │                                                                                                │
+  │Timed out: 1 repository exceeded 5s.                                                            │
+  │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)          │
+  │                                                                                                │
+  │→ Rerun just the affected repositories with a larger timeout:                                   │
+  │    vcspull sync --workspace '~/code' --timeout 120 hung-analytics-warehouse                    │
+  │→ Or with verbose logging to diagnose the hang:                                                 │
+  │    vcspull sync --workspace '~/code' --timeout 120 -vv hung-analytics-warehouse                │
+  │→ Probe each repository manually (these should return in under 10s):                            │
+  │    GIT_TERMINAL_PROMPT=0 timeout 10 git -C '~/code/hung-analytics-warehouse' fetch --dry-run   │
+  │→ Full debug log: ~/.vcspull/logs/timeout.log                                                   │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=35 written=35
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:17 fg=ansi:cyan bg=default
+  style 0,18:19 fg=ansi:blue bg=default
+  row 1 used=81 written=81
+  style 1,0:1 fg=ansi:yellow bg=default
+  style 1,12:36 fg=ansi:cyan bg=default
+  style 1,43:47 fg=ansi:yellow bg=default
+  style 1,48:49 fg=ansi:blue bg=default
+  row 3 used=49 written=49
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  style 3,38:39 fg=ansi:yellow bg=default
+  row 5 used=36 written=36
+  style 5,0:10 fg=ansi:yellow bg=default
+  style 5,11:12 fg=ansi:yellow bg=default
+  row 6 used=86 written=86
+  style 6,2:3 fg=ansi:yellow bg=default
+  style 6,4:36 fg=ansi:cyan bg=default
+  style 6,37:38 fg=ansi:blue bg=default
+  style 6,73:85 fg=ansi:blue bg=default
+  row 8 used=61 written=61
+  style 8,0:1 fg=ansi:cyan bg=default
+  row 9 used=76 written=76
+  row 10 used=47 written=47
+  style 10,0:1 fg=ansi:cyan bg=default
+  row 11 used=80 written=80
+  row 12 used=68 written=68
+  style 12,0:1 fg=ansi:cyan bg=default
+  style 12,34:66 fg=ansi:blue bg=default
+  row 13 used=93 written=93
+  row 14 used=45 written=45
+  style 14,0:1 fg=ansi:cyan bg=default
+  style 14,18:45 fg=ansi:blue bg=default
+  cursor 15,0 block visible
+# ---
+# name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_mid]
+  libvt-frame 2 22x96
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced fast-sdk → ~/code/fast-sdk                                                             │
+  │Cloning into 'hung-analytics-warehouse'...                                                      │
+  │Receiving objects: 12% (6/50)                                                                   │
+  │⠋ Syncing hung-analytics-warehouse ...  0.1s                                                    │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  │                                                                                                │
+  └────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=35 written=35
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:17 fg=ansi:cyan bg=default
+  style 0,18:19 fg=ansi:blue bg=default
+  row 1 used=42 written=42
+  row 2 used=29 written=29
+  row 3 used=44 written=44
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:34 fg=ansi:cyan bg=default
+  cursor 3,44 block hidden
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_always_pipe]
+  libvt-frame 2 4x68
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:15 fg=ansi:cyan bg=default
+  style 0,16:17 fg=ansi:blue bg=default
+  row 1 used=38 written=38
+  style 1,0:38 fg=ansi:yellow bg=default
+  row 2 used=43 written=43
+  style 2,0:1 fg=ansi:red bg=default
+  style 2,17:23 fg=ansi:cyan bg=default
+  style 2,25:43 fg=ansi:red bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_auto_no_color_env]
+  libvt-frame 2 4x68
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  row 1 used=38 written=38
+  row 2 used=43 written=43
+  cursor 3,0 block visible
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_auto_tty]
+  libvt-frame 2 4x68
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:15 fg=ansi:cyan bg=default
+  style 0,16:17 fg=ansi:blue bg=default
+  row 1 used=38 written=38
+  style 1,0:38 fg=ansi:yellow bg=default
+  row 2 used=43 written=43
+  style 2,0:1 fg=ansi:red bg=default
+  style 2,17:23 fg=ansi:cyan bg=default
+  style 2,25:43 fg=ansi:red bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_simple_log_formatter_vt_snapshots[color_never_tty]
+  libvt-frame 2 4x68
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │repository checkout is behind upstream                              │
+  │✗ Failed syncing broken: vcs command failed                         │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  row 1 used=38 written=38
+  row 2 used=43 written=43
+  cursor 3,0 block visible
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_compacted_step]
+  libvt-frame 2 7x72
+  ┌────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                         │
+  │✓ Synced vcspull → ~/code/vcspull                                       │
+  │⠋ Syncing [2/5] · 0.1s                                                  │
+  │⠋ Syncing tmuxp  0.1s · Fetching origin                                 │
+  │⠋ Syncing libtmux  0.1s · Counting objects: 12                          │
+  │                                                                        │
+  │                                                                        │
+  └────────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:15 fg=ansi:cyan bg=default
+  style 0,16:17 fg=ansi:blue bg=default
+  row 1 used=33 written=33
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:16 fg=ansi:cyan bg=default
+  style 1,17:18 fg=ansi:blue bg=default
+  row 2 used=22 written=22
+  style 2,0:1 fg=ansi:cyan bg=default
+  style 2,10:15 fg=ansi:blue bg=default
+  style 2,16:17 fg=ansi:blue bg=default
+  row 3 used=39 written=39
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:15 fg=ansi:cyan bg=default
+  style 3,22:23 fg=ansi:blue bg=default
+  style 3,24:39 fg=ansi:blue bg=default
+  row 4 used=46 written=46
+  style 4,0:1 fg=ansi:cyan bg=default
+  style 4,10:17 fg=ansi:cyan bg=default
+  style 4,24:25 fg=ansi:blue bg=default
+  style 4,26:46 fg=ansi:blue bg=default
+  cursor 4,46 block hidden
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_compaction_delta]
+  cursor: 3,19 block hidden -> 4,46 block hidden
+  row 0 cols 0..31: '⠋ Syncing [0/5] · 0.1s         ' -> '✓ Synced libvcs → ~/code/libvcs'
+  row 1 cols 0..55: '⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)' -> '✓ Synced vcspull → ~/code/vcspull                      '
+  row 2 cols 10..54: 'vcspull  0.1s · Resolving deltas: 50% (7/14)' -> '[2/5] · 0.1s                                '
+  row 3 cols 0..39: '  … +2 more syncing                    ' -> '⠋ Syncing tmuxp  0.1s · Fetching origin'
+  row 4 cols 0..46: '                                              ' -> '⠋ Syncing libtmux  0.1s · Counting objects: 12'
+  styles: r0[0..1]: fg=cyan, r0[10..15]: fg=blue, r1[0..1]: fg=cyan (+7 more) -> r0[0..1]: fg=green, r0[9..15]: fg=cyan, r1[0..1]: fg=green (+12 more)
+    libvt-frame 2 7x72
+    ┌────────────────────────────────────────────────────────────────────────┐
+  - │⠋ Syncing [0/5] · 0.1s                                                  │
+  + │✓ Synced libvcs → ~/code/libvcs                                         │
+    │^     ^^^^^^^^^ ^ ^^^^^^^^^^^^^                                         │
+  - │⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)                 │
+  + │✓ Synced vcspull → ~/code/vcspull                                       │
+    │^     ^^^^^^^^^^ ^^^^^^^^^^ ^^^^^^ ^^^^^^^^ ^^^ ^^^^^^^                 │
+  - │⠋ Syncing vcspull  0.1s · Resolving deltas: 50% (7/14)                  │
+  + │⠋ Syncing [2/5] · 0.1s                                                  │
+    │          ^^^^^^^ ^^^^^ ^ ^^^^^^^^^ ^^^^^^^ ^^^ ^^^^^^                  │
+  - │  … +2 more syncing                                                     │
+  + │⠋ Syncing tmuxp  0.1s · Fetching origin                                 │
+    │^ ^^^^^^^^^^^^^^^^^^^ ^ ^^^^^^^^ ^^^^^^                                 │
+  - │                                                                        │
+  + │⠋ Syncing libtmux  0.1s · Counting objects: 12                          │
+    │^ ^^^^^^^ ^^^^^^^  ^^^^ ^ ^^^^^^^^ ^^^^^^^^ ^^                          │
+    │                                                                        │
+    │                                                                        │
+    └────────────────────────────────────────────────────────────────────────┘
+  - row 0 used=22 written=22
+  - style 0,0:1 fg=ansi:cyan bg=default
+  - style 0,10:15 fg=ansi:blue bg=default
+  + row 0 used=31 written=31
+  + style 0,0:1 fg=ansi:green bg=default
+  + style 0,9:15 fg=ansi:cyan bg=default
+    style 0,16:17 fg=ansi:blue bg=default
+  - row 1 used=55 written=55
+  - style 1,0:1 fg=ansi:cyan bg=default
+  - style 1,10:16 fg=ansi:cyan bg=default
+  - style 1,23:24 fg=ansi:blue bg=default
+  - style 1,25:55 fg=ansi:blue bg=default
+  - row 2 used=54 written=54
+  + row 1 used=33 written=33
+  + style 1,0:1 fg=ansi:green bg=default
+  + style 1,9:16 fg=ansi:cyan bg=default
+  + style 1,17:18 fg=ansi:blue bg=default
+  + row 2 used=22 written=22
+    style 2,0:1 fg=ansi:cyan bg=default
+  - style 2,10:17 fg=ansi:cyan bg=default
+  - style 2,24:25 fg=ansi:blue bg=default
+  - style 2,26:54 fg=ansi:blue bg=default
+  - row 3 used=19 written=19
+  - style 3,0:19 fg=ansi:blue bg=default
+  - cursor 3,19 block hidden
+  + style 2,10:15 fg=ansi:blue bg=default
+  + style 2,16:17 fg=ansi:blue bg=default
+  + row 3 used=39 written=39
+  + style 3,0:1 fg=ansi:cyan bg=default
+  + style 3,10:15 fg=ansi:cyan bg=default
+  + style 3,22:23 fg=ansi:blue bg=default
+  + style 3,24:39 fg=ansi:blue bg=default
+  + row 4 used=46 written=46
+  + style 4,0:1 fg=ansi:cyan bg=default
+  + style 4,10:17 fg=ansi:cyan bg=default
+  + style 4,24:25 fg=ansi:blue bg=default
+  + style 4,26:46 fg=ansi:blue bg=default
+  + cursor 4,46 block hidden
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_done]
+  libvt-frame 2 7x72
+  ┌────────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                         │
+  │✓ Synced vcspull → ~/code/vcspull                                       │
+  │✓ Synced tmuxp → ~/code/tmuxp                                           │
+  │✓ Synced libtmux → ~/code/libtmux                                       │
+  │                                                                        │
+  │                                                                        │
+  │                                                                        │
+  └────────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:15 fg=ansi:cyan bg=default
+  style 0,16:17 fg=ansi:blue bg=default
+  row 1 used=33 written=33
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:16 fg=ansi:cyan bg=default
+  style 1,17:18 fg=ansi:blue bg=default
+  row 2 used=29 written=29
+  style 2,0:1 fg=ansi:green bg=default
+  style 2,9:14 fg=ansi:cyan bg=default
+  style 2,15:16 fg=ansi:blue bg=default
+  row 3 used=33 written=33
+  style 3,0:1 fg=ansi:green bg=default
+  style 3,9:16 fg=ansi:cyan bg=default
+  style 3,17:18 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_sync_indicator_parallel_vt_snapshots[par_mid_overflow]
+  libvt-frame 2 7x72
+  ┌────────────────────────────────────────────────────────────────────────┐
+  │⠋ Syncing [0/5] · 0.1s                                                  │
+  │⠋ Syncing libvcs  0.1s · Receiving objects: 84% (42/50)                 │
+  │⠋ Syncing vcspull  0.1s · Resolving deltas: 50% (7/14)                  │
+  │  … +2 more syncing                                                     │
+  │                                                                        │
+  │                                                                        │
+  │                                                                        │
+  └────────────────────────────────────────────────────────────────────────┘
+  row 0 used=22 written=22
+  style 0,0:1 fg=ansi:cyan bg=default
+  style 0,10:15 fg=ansi:blue bg=default
+  style 0,16:17 fg=ansi:blue bg=default
+  row 1 used=55 written=55
+  style 1,0:1 fg=ansi:cyan bg=default
+  style 1,10:16 fg=ansi:cyan bg=default
+  style 1,23:24 fg=ansi:blue bg=default
+  style 1,25:55 fg=ansi:blue bg=default
+  row 2 used=54 written=54
+  style 2,0:1 fg=ansi:cyan bg=default
+  style 2,10:17 fg=ansi:cyan bg=default
+  style 2,24:25 fg=ansi:blue bg=default
+  style 2,26:54 fg=ansi:blue bg=default
+  row 3 used=19 written=19
+  style 3,0:19 fg=ansi:blue bg=default
+  cursor 3,19 block hidden
+# ---
+# name: test_sync_indicator_sequential_vt_snapshots[seq_after_stop]
+  libvt-frame 2 7x68
+  ┌────────────────────────────────────────────────────────────────────┐
+  │✓ Synced libvcs → ~/code/libvcs                                     │
+  │✓ Synced vcspull → ~/code/vcspull                                   │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  row 0 used=31 written=31
+  style 0,0:1 fg=ansi:green bg=default
+  style 0,9:15 fg=ansi:cyan bg=default
+  style 0,16:17 fg=ansi:blue bg=default
+  row 1 used=33 written=33
+  style 1,0:1 fg=ansi:green bg=default
+  style 1,9:16 fg=ansi:cyan bg=default
+  style 1,17:18 fg=ansi:blue bg=default
+  cursor 2,0 block visible
+# ---
+# name: test_sync_indicator_sequential_vt_snapshots[seq_collapse_delta]
+  cursor: 3,26 block hidden -> 2,0 block visible
+  row 0 cols 0..41: 'From https://github.com/vcs-python/libvcs' -> '✓ Synced libvcs → ~/code/libvcs          '
+  row 1 cols 0..40: '│ Receiving objects: 100% (42/42), done.' -> '✓ Synced vcspull → ~/code/vcspull       '
+  row 2 cols 0..39: '│ Resolving deltas: 100% (14/14), done.' -> '                                       '
+  row 3 cols 0..26: '⠋ Syncing libvcs ...  0.1s' -> '                          '
+  styles: r3[0..1]: fg=cyan, r3[10..16]: fg=cyan -> r0[0..1]: fg=green, r0[9..15]: fg=cyan, r0[16..17]: fg=blue (+3 more)
+    libvt-frame 2 7x68
+    ┌────────────────────────────────────────────────────────────────────┐
+  - │From https://github.com/vcs-python/libvcs                           │
+  + │✓ Synced libvcs → ~/code/libvcs                                     │
+    │^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^                           │
+  - ││ Receiving objects: 100% (42/42), done.                            │
+  + │✓ Synced vcspull → ~/code/vcspull                                   │
+    │^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^                            │
+  - ││ Resolving deltas: 100% (14/14), done.                             │
+  + │                                                                    │
+    │^ ^^^^^^^^^ ^^^^^^^ ^^^^ ^^^^^^^^ ^^^^^                             │
+  - │⠋ Syncing libvcs ...  0.1s                                          │
+  + │                                                                    │
+    │^ ^^^^^^^ ^^^^^^ ^^^  ^^^^                                          │
+    │                                                                    │
+    │                                                                    │
+    │                                                                    │
+    └────────────────────────────────────────────────────────────────────┘
+  - row 0 used=41 written=41
+  - row 1 used=40 written=40
+  - row 2 used=39 written=39
+  - row 3 used=26 written=26
+  - style 3,0:1 fg=ansi:cyan bg=default
+  - style 3,10:16 fg=ansi:cyan bg=default
+  - cursor 3,26 block hidden
+  + row 0 used=31 written=31
+  + style 0,0:1 fg=ansi:green bg=default
+  + style 0,9:15 fg=ansi:cyan bg=default
+  + style 0,16:17 fg=ansi:blue bg=default
+  + row 1 used=33 written=33
+  + style 1,0:1 fg=ansi:green bg=default
+  + style 1,9:16 fg=ansi:cyan bg=default
+  + style 1,17:18 fg=ansi:blue bg=default
+  + cursor 2,0 block visible
+# ---
+# name: test_sync_indicator_sequential_vt_snapshots[seq_mid_sync]
+  libvt-frame 2 7x68
+  ┌────────────────────────────────────────────────────────────────────┐
+  │From https://github.com/vcs-python/libvcs                           │
+  ││ Receiving objects: 100% (42/42), done.                            │
+  ││ Resolving deltas: 100% (14/14), done.                             │
+  │⠋ Syncing libvcs ...  0.1s                                          │
+  │                                                                    │
+  │                                                                    │
+  │                                                                    │
+  └────────────────────────────────────────────────────────────────────┘
+  row 0 used=41 written=41
+  row 1 used=40 written=40
+  row 2 used=39 written=39
+  row 3 used=26 written=26
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:16 fg=ansi:cyan bg=default
+  cursor 3,26 block hidden
+# ---
+# name: test_sync_indicator_target_drift_and_recovery_vt_snapshots[seq_done_with_recovery_token]
+  libvt-frame 2 10x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │|git| (vcspull)  branch drifted from origin/main                              │
+  │✗ Failed syncing vcspull: merge: conflict while replaying local changes       │
+  │Update: failed; local changes: saved                                          │
+  │Conflict: src/vcspull/cli/sync.py (modify/delete)                             │
+  │Recovery retained (git): tok-demo at ~/.vcspull/recovery/tok-demo             │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=48 written=48
+  style 0,0:6 fg=ansi:green bg=default dim
+  style 0,6:16 fg=ansi:yellow bg=default dim
+  style 0,16:17 dim
+  style 0,17:48 fg=ansi:magenta bg=default bold dim
+  row 1 used=71 written=71
+  style 1,0:1 fg=ansi:red bg=default
+  style 1,17:24 fg=ansi:cyan bg=default
+  style 1,26:71 fg=ansi:red bg=default
+  row 2 used=36 written=36
+  row 3 used=49 written=49
+  row 4 used=65 written=65
+  cursor 5,0 block visible
+# ---
+# name: test_sync_indicator_target_drift_and_recovery_vt_snapshots[seq_mid_after_target_drift_warning]
+  libvt-frame 2 10x78
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │|git| (vcspull)  branch drifted from origin/main                              │
+  │From https://github.com/vcs-python/vcspull                                    │
+  ││ Receiving objects: 100% (18/18), done.                                      │
+  │⠋ Syncing vcspull ...  0.1s                                                   │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  │                                                                              │
+  └──────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=48 written=48
+  style 0,0:6 fg=ansi:green bg=default dim
+  style 0,6:16 fg=ansi:yellow bg=default dim
+  style 0,16:17 dim
+  style 0,17:48 fg=ansi:magenta bg=default bold dim
+  row 1 used=42 written=42
+  row 2 used=40 written=40
+  row 3 used=27 written=27
+  style 3,0:1 fg=ansi:cyan bg=default
+  style 3,10:17 fg=ansi:cyan bg=default
+  cursor 3,27 block hidden
+# ---
+# name: test_vcspull_help_formatter_vt_snapshots[ansi_theme]
+  libvt-frame 2 14x76
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │Synchronize VCS repositories.                                               │
+  │                                                                            │
+  │A term matches an entry's name or its alias ('alias:' key). A term that     │
+  │names an alias two entries share selects both.                              │
+  │                                                                            │
+  │examples:                                                                   │
+  │  vcspull sync --all                                                        │
+  │  vcspull sync --jobs 4 --all                                               │
+  │  vcspull sync "django-*"                                                   │
+  │  vcspull sync libtmux-docs                                                 │
+  │  vcspull sync --include-worktrees --all                                    │
+  │  vcspull sync --dry-run --all                                              │
+  │  vcspull sync -f ./myrepos.yaml --all                                      │
+  │  vcspull sync -w ~/code myproject                                          │
+  └────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  row 2 used=71 written=71
+  row 3 used=46 written=46
+  row 5 used=9 written=9
+  style 5,0:9 fg=ansi:blue bg=default bold
+  row 6 used=20 written=20
+  style 6,2:9 fg=ansi:magenta bg=default bold
+  style 6,10:14 fg=ansi:green bg=default bold
+  style 6,15:20 fg=ansi:cyan bg=default bold
+  row 7 used=29 written=29
+  style 7,2:9 fg=ansi:magenta bg=default bold
+  style 7,10:14 fg=ansi:green bg=default bold
+  style 7,15:21 fg=ansi:cyan bg=default bold
+  style 7,22:23 fg=ansi:yellow bg=default bold
+  style 7,24:29 fg=ansi:cyan bg=default bold
+  row 8 used=25 written=25
+  style 8,2:9 fg=ansi:magenta bg=default bold
+  style 8,10:14 fg=ansi:green bg=default bold
+  row 9 used=27 written=27
+  style 9,2:9 fg=ansi:magenta bg=default bold
+  style 9,10:14 fg=ansi:green bg=default bold
+  row 10 used=40 written=40
+  style 10,2:9 fg=ansi:magenta bg=default bold
+  style 10,10:14 fg=ansi:green bg=default bold
+  style 10,15:34 fg=ansi:cyan bg=default bold
+  style 10,35:40 fg=ansi:cyan bg=default bold
+  row 11 used=30 written=30
+  style 11,2:9 fg=ansi:magenta bg=default bold
+  style 11,10:14 fg=ansi:green bg=default bold
+  style 11,15:24 fg=ansi:cyan bg=default bold
+  style 11,25:30 fg=ansi:cyan bg=default bold
+  row 12 used=38 written=38
+  style 12,2:9 fg=ansi:magenta bg=default bold
+  style 12,10:14 fg=ansi:green bg=default bold
+  style 12,15:17 fg=ansi:green bg=default bold
+  style 12,18:32 fg=ansi:yellow bg=default bold
+  style 12,33:38 fg=ansi:cyan bg=default bold
+  row 13 used=34 written=34
+  style 13,2:9 fg=ansi:magenta bg=default bold
+  style 13,10:14 fg=ansi:green bg=default bold
+  style 13,15:17 fg=ansi:green bg=default bold
+  style 13,18:24 fg=ansi:yellow bg=default bold
+  cursor 13,34 block visible
+# ---
+# name: test_vcspull_help_formatter_vt_snapshots[no_color_plain]
+  libvt-frame 2 14x76
+  ┌────────────────────────────────────────────────────────────────────────────┐
+  │Synchronize VCS repositories.                                               │
+  │                                                                            │
+  │A term matches an entry's name or its alias ('alias:' key). A term that     │
+  │names an alias two entries share selects both.                              │
+  │                                                                            │
+  │examples:                                                                   │
+  │  vcspull sync --all                                                        │
+  │  vcspull sync --jobs 4 --all                                               │
+  │  vcspull sync "django-*"                                                   │
+  │  vcspull sync libtmux-docs                                                 │
+  │  vcspull sync --include-worktrees --all                                    │
+  │  vcspull sync --dry-run --all                                              │
+  │  vcspull sync -f ./myrepos.yaml --all                                      │
+  │  vcspull sync -w ~/code myproject                                          │
+  └────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=29 written=29
+  row 2 used=71 written=71
+  row 3 used=46 written=46
+  row 5 used=9 written=9
+  row 6 used=20 written=20
+  row 7 used=29 written=29
+  row 8 used=25 written=25
+  row 9 used=27 written=27
+  row 10 used=40 written=40
+  row 11 used=30 written=30
+  row 12 used=38 written=38
+  row 13 used=34 written=34
+  cursor 13,34 block visible
+# ---

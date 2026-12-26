@@ -127,7 +127,8 @@ def _json_default(value: t.Any) -> str | dict[str, t.Any]:
 
 def _stop_process(process: subprocess.Popen[bytes]) -> None:
     """Stop the owned session before reaping its leader or returning to the batch."""
-    with contextlib.suppress(ProcessLookupError):
+    # On Darwin/XNU, os.killpg against an exiting/zombie process group raises EPERM.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGTERM)
     try:
         process.wait(timeout=0.2)
@@ -135,7 +136,7 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
         pass
     finally:
         # Descendants can outlive a leader that handles TERM promptly.
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
     try:
         process.wait(timeout=0.5)
@@ -306,9 +307,12 @@ def _exchange(
                 _stop_process(process)
         finally:
             os.close(read_fd)
-            process.stdin.close()
-            process.stdout.close()
-            process.stderr.close()
+            with contextlib.suppress(BrokenPipeError, OSError):
+                process.stdin.close()
+            with contextlib.suppress(BrokenPipeError, OSError):
+                process.stdout.close()
+            with contextlib.suppress(BrokenPipeError, OSError):
+                process.stderr.close()
     return _Exchange(
         terminal,
         "".join(captured),
