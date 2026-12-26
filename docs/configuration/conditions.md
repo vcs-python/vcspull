@@ -259,7 +259,8 @@ set `LOGNAME` can change what they decide.
 here counts as configured in the same way as one that applies, and keeps its
 `if:`. That also goes for an entry in another of your files. `add`, `discover`,
 and `import` do not write a second one, because it would have no `if:` and apply
-on every machine.
+on every machine. They cannot check a file with a YAML or JSON syntax error, and
+warn about it.
 
 When two files define an entry, `add --alias` edits the stronger definition,
 also where that one is skipped, and says so if it has an `if:`. To give the

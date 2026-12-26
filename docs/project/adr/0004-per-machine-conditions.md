@@ -229,20 +229,19 @@ $ vcspull list
     machine, so an entry skipped here is still configured, and an entry that
     stays keeps its conditions. `add`, `discover`, and `import` also leave out a
     repository whose entry in another file has `if:`. Theirs would have none,
-    and the repository would apply on every machine. Without `if:` a second
-    definition selects what the first did, and `add` still writes it, as in
-    v1.74.0. The cost shows in aliases. By rules 13 to 15 of
+    and the repository would apply on every machine. A mistake elsewhere in that
+    file hides no condition: v1.74.0 adds next to a file that does not load, so
+    they read what they can of it, and warn if it cannot be parsed. Without
+    `if:` a second definition selects what the first did, and `add` still writes
+    it, as in v1.74.0. The cost shows in aliases. By rules 13 to 15 of
     {ref}`ADR 0001 <adr-repository-aliases>`, `add --alias` edits the definition
     in use and loads the file again to check. Here it edits the strongest
     definition and checks without conditions, so it does the same on every
     machine. Where that definition is skipped, the alias selects nothing, so the
-    preview says when an entry has an `if:`. `add --alias` also refuses an
-    alias that an entry has only on another machine, or only where a stronger
+    preview says when an entry has an `if:`. `add --alias` also refuses an alias
+    that an entry has only on another machine, or only where a stronger
     definition is skipped. The `path:` of an entry with `if:` may name a home
-    that this machine lacks. `add`, `discover`, and
-    `import` write no condition. They say that the new entry applies on every
-    machine if all others under its workspace root have `if:`, where it would
-    stand out unnoticed.
+    that this machine lacks. `add`, `discover`, and `import` write no condition.
 
 ## Options considered
 
