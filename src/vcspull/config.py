@@ -1486,8 +1486,8 @@ def _lost_group_notices(
 
 
 def _warn_lost_groups(
-    notices: Iterable[HandleNotice],
-    groups: Iterable[str],
+    notices: Sequence[HandleNotice],
+    groups: list[str] | tuple[str, ...],
 ) -> None:
     """Warn once per group in *groups* that a stronger file took entries out of.
 
@@ -4095,10 +4095,21 @@ def _keep_groups(kept: object, *sections: object) -> object:
     ]
     if not stated:
         return kept
-    entry = dict(kept) if isinstance(kept, Mapping) else {"repo": kept}
     # Writers merge without validating: carry a value that is not a list along.
     names = [value if isinstance(value, list) else [value] for value in stated]
-    return {**entry, "groups": _add_up(*names)}
+    return {**_as_mapping(kept), "groups": _add_up(*names)}
+
+
+def _as_mapping(entry: object) -> dict[object, object]:
+    """Return a copy of a raw *entry* in its mapping form.
+
+    Examples
+    --------
+    >>> url = "git+https://github.com/pallets/flask.git"
+    >>> _as_mapping(url) == _as_mapping({"repo": url}) == {"repo": url}
+    True
+    """
+    return dict(entry) if isinstance(entry, Mapping) else {"repo": entry}
 
 
 def _only_groups_differ(first: object, second: object) -> bool:
@@ -4116,10 +4127,7 @@ def _only_groups_differ(first: object, second: object) -> bool:
     >>> _only_groups_differ(url, {"repo": url})
     False
     """
-    entries: list[dict[object, object]] = [
-        dict(entry) if isinstance(entry, Mapping) else {"repo": entry}
-        for entry in (first, second)
-    ]
+    entries = [_as_mapping(entry) for entry in (first, second)]
     stated = [entry.pop("groups", None) for entry in entries]
     return bool(stated[0] != stated[1]) and entries[0] == entries[1]
 
