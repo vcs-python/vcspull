@@ -17,7 +17,6 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
     _check_project_write_target,
-    active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
@@ -27,6 +26,7 @@ from vcspull.config import (
     find_home_config_files,
     find_raw_entry_at_checkout,
     get_pin_reason,
+    in_active_stack,
     is_pinned_for_op,
     known_entries_for_writer,
     merge_duplicate_workspace_roots,
@@ -40,6 +40,7 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
+from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
@@ -683,15 +684,18 @@ def discover_repos(
     existing_repos: list[_FoundRepo] = []
     configured_in: dict[pathlib.Path, pathlib.Path] = {}
 
+    expanded: dict[str, list[ConfigDict]] = {}
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
+        expanded=expanded,
     )
-    target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
-        os.path.realpath(file)
-        for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
-    }
-    conditional = conditional_checkouts(cwd=cwd, include_project=include_project)
+    target_in_stack = not explicit_target or in_active_stack(
+        config_file_path, cwd=cwd, include_project=include_project
+    )
+    conditional = conditional_checkouts(
+        cwd=cwd, include_project=include_project, expanded=expanded
+    )
 
     for found in found_repos:
         name, url, workspace_path = found.name, found.url, found.workspace_path
