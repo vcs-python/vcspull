@@ -84,8 +84,7 @@ $ vcspull list --group maintained 'r*'
 ```
 
 `--workspace` narrows in the same way, and so does the term that `search`
-requires. With `sync`, `--group` is enough by itself. Adding `--all` changes
-nothing: it means everything in the group.
+requires. With `sync`, `--group` is enough by itself.
 
 Repeated groups cannot be narrowed to the entries they share. Give the overlap
 a group of its own.
@@ -177,9 +176,10 @@ line is left out of `--json` and `--ndjson` output.
 way, with the files involved. Neither reports an entry with `groups: []`, which
 is out of every group on purpose.
 
-A project's `.vcspull.yaml` can only add. It can put an entry into one of your
-groups while you work inside that project, and it cannot take one out. To sync a
-group without the project's additions, pass `--no-project`.
+A project's `.vcspull.yaml` can only add. While you work inside that project, it
+can put entries checked out under the project's directory into your groups, and
+it cannot take any out. To sync a group without the project's additions, pass
+`--no-project`.
 
 When one YAML file has two sections for the same workspace root, however each
 spells it, the groups of an entry defined in both add up. Its URL and alias
