@@ -1045,7 +1045,11 @@ def check_workspace_roots(
     *,
     cwd: pathlib.Path,
 ) -> None:
-    """Raise if a workspace root of *file* is in the home of an unknown user.
+    """Raise if a command must not write to *file* because of a workspace root.
+
+    That is a condition in the place of one, or a root in the home of an unknown
+    user. *sections* are the pairs at the top of the file, with any repeated root
+    in it as often as the file has it.
 
     Examples
     --------
@@ -2551,14 +2555,15 @@ def check_entry_homes(
     worktrees: bool,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
+    machine: Machine | None = None,
 ) -> None:
     """Raise if a checkout of *repos* is in the home of an unknown user.
 
     Call this before a command writes checkouts, so that none is changed when
     another cannot be. *worktrees* also checks where their worktrees go. An entry
     with a ``skip_reason`` passes: its user may exist only where it applies.
-    *config_path* and *include_project* are what *repos* were loaded with; the
-    error names the file that defines the entry.
+    *config_path*, *include_project*, and *machine* are what *repos* were loaded
+    with; the error names the file that defines the entry.
 
     Examples
     --------
@@ -2597,6 +2602,7 @@ def check_entry_homes(
                         scope_labels=dict(stack),
                         report=False,
                         check_conditions=True,
+                        machine=machine,
                     ).origins[_identity(repo)]
                 raise _unknown_home_in_entry(error, file, repo, field) from error
 
