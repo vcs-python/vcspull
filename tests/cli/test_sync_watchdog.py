@@ -38,7 +38,6 @@ if t.TYPE_CHECKING:
     import datetime as dt
     import pathlib
     import queue
-    import threading
 
     from libvcs.sync.git import GitSync
     from libvcs.sync.svn import SvnSync
@@ -1070,7 +1069,7 @@ def test_parallel_human_mode_six_repos_jobs_two(
         timeout: float,
         is_human: bool,
         yes: bool = False,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> sync_process.SyncOutcome:
         del timeout, is_human, yes, cancel_event
         nonlocal active, peak
@@ -1142,7 +1141,7 @@ def test_parallel_exit_on_error_stops_dispatch_and_skips_post_failure_worktrees(
         timeout: float,
         is_human: bool,
         yes: bool = False,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> sync_process.SyncOutcome:
         del progress_callback, timeout, is_human, yes, cancel_event
         name = str(repo["name"])
@@ -1212,7 +1211,7 @@ def test_parallel_include_worktrees_syncs_worktrees(
         ),
     )
 
-    seen_cancel_events: list[threading.Event | None] = []
+    seen_cancel_events: list[sync_process.CancelFlag | None] = []
 
     def _fake_wt(
         repo_path: pathlib.Path,
@@ -1223,7 +1222,7 @@ def test_parallel_include_worktrees_syncs_worktrees(
         allow_discard: bool = False,
         repo_config: ConfigDict | None = None,
         timeout: float | None = None,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> WorktreeSyncResult:
         del (
             worktrees_config,
@@ -1290,7 +1289,7 @@ signal.pause()
         timeout: float,
         is_human: bool,
         yes: bool = False,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> sync_process.SyncOutcome:
         def _wrapped_cb(text: str, ts: dt.datetime) -> None:
             nonlocal ready_count
@@ -1386,7 +1385,7 @@ def test_parallel_color_never_streams_buffered_lines_and_timeouts(
         timeout: float,
         is_human: bool,
         yes: bool = False,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> sync_process.SyncOutcome:
         del timeout, is_human, yes, cancel_event
         progress_callback("", None)
@@ -1464,7 +1463,7 @@ def test_parallel_worker_vcspull_error_and_fatal_exception(
         timeout: float,
         is_human: bool,
         yes: bool = False,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> sync_process.SyncOutcome:
         del repo, progress_callback, timeout, is_human, yes, cancel_event
         msg = "unexpected bug"
@@ -1527,7 +1526,7 @@ def test_parallel_worktree_failure_and_interrupt(
         allow_discard: bool = False,
         repo_config: ConfigDict | None = None,
         timeout: float | None = None,
-        cancel_event: threading.Event | None = None,
+        cancel_event: sync_process.CancelFlag | None = None,
     ) -> WorktreeSyncResult:
         del (
             repo_path,

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import typing as t
 
 from libvcs import RecoveryToken, SyncConflict, SyncResult
@@ -57,6 +58,61 @@ class SyncOutcome:
     result: SyncResult | None = None
     retained_recoveries: tuple[SyncResult, ...] = ()
     worktree: dict[str, t.Any] | None = None
+
+
+class CancelFlag:
+    """Ask running workers to stop.
+
+    A signal handler may set it. ``threading.Event`` takes a lock to do that,
+    which deadlocks if the handler interrupts the thread that holds it.
+    """
+
+    def __init__(self) -> None:
+        self._cancelled = False
+
+    def is_set(self) -> bool:
+        """Return whether a stop was requested."""
+        return self._cancelled
+
+    def set(self) -> None:
+        """Request a stop."""
+        self._cancelled = True
+
+
+@contextlib.contextmanager
+def defer_sigint(cancel_event: CancelFlag) -> collections.abc.Generator[None]:
+    """Let the first Ctrl-C set ``cancel_event`` and the next one interrupt.
+
+    ``KeyboardInterrupt`` can surface between any two steps, such as counting a
+    repository and reporting it. The caller checks ``cancel_event`` where it is
+    safe to stop instead. A SIGINT handler other than Python's own stays in place.
+
+    Examples
+    --------
+    >>> import signal
+    >>> cancel_event = CancelFlag()
+    >>> with defer_sigint(cancel_event):
+    ...     signal.raise_signal(signal.SIGINT)
+    ...     cancel_event.is_set()
+    True
+    """
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(signal.SIGINT) is not signal.default_int_handler
+    ):
+        yield
+        return
+
+    def on_sigint(signum: int, frame: types.FrameType | None) -> None:
+        if cancel_event.is_set():
+            signal.default_int_handler(signum, frame)
+        cancel_event.set()
+
+    signal.signal(signal.SIGINT, on_sigint)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 class SyncInterrupted(KeyboardInterrupt):
@@ -151,7 +207,7 @@ def _exchange(
     timeout: float,
     progress_callback: collections.abc.Callable[[str, dt.datetime], None],
     is_human: bool,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> _Exchange:
     payload = memoryview(json.dumps(request, default=_json_default).encode())
     read_fd, write_fd = os.pipe()
@@ -331,7 +387,7 @@ def run_sync_process(
     is_human: bool,
     yes: bool = False,
     worktree: collections.abc.Mapping[str, t.Any] | None = None,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> SyncOutcome:
     """Run one owned mutation process; inspect retained records after a timeout.
 
@@ -349,7 +405,7 @@ def run_sync_process(
         Whether configured ``dirty: discard`` policies are authorized.
     worktree : WorktreeConfigDict | Mapping | None
         Optional single linked worktree entry when running a worktree sync.
-    cancel_event : threading.Event | None
+    cancel_event : CancelFlag | None
         Optional cooperative cancellation flag polled every 50 ms on ``SIGINT``.
 
     Returns

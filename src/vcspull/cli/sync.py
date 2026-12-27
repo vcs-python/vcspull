@@ -40,8 +40,10 @@ from vcspull._internal.sync import (
     sync_result_data,
 )
 from vcspull._internal.sync_process import (
+    CancelFlag,
     SyncInterrupted,
     SyncOutcome as _SyncOutcome,
+    defer_sigint,
     run_sync_process,
 )
 from vcspull._internal.worktree_sync import (
@@ -1213,7 +1215,7 @@ def _sync_repo_with_watchdog(
     timeout: float,
     is_human: bool,
     yes: bool = False,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> _SyncOutcome:
     """Run sync in an owned process and stop its descendants before returning."""
     return run_sync_process(
@@ -1904,9 +1906,10 @@ def _sync_impl(
         restore_log_streams = _install_indicator_log_diverter(_locked_stdout_write)
         text_sink = _locked_stdout_write
 
+    cancel_event = CancelFlag()
     interrupted = False
     try:
-        with formatter.redirect_text(text_sink):
+        with formatter.redirect_text(text_sink), defer_sigint(cancel_event):
             if effective_jobs == 1:
                 _run_sync_loop(
                     found_repos=found_repos,
@@ -1923,6 +1926,7 @@ def _sync_impl(
                     parser=parser,
                     log_file_path=log_file_path,
                     indicator=indicator,
+                    cancel_event=cancel_event,
                     yes=yes,
                 )
             else:
@@ -1940,8 +1944,10 @@ def _sync_impl(
                     dry_run=dry_run,
                     indicator=indicator,
                     plain_write=_locked_stdout_write if is_human else None,
+                    cancel_event=cancel_event,
                     yes=yes,
                 )
+        interrupted = cancel_event.is_set()
     except KeyboardInterrupt:
         # Ctrl-C during the loop: stop the indicator cleanly, print a
         # partial summary via the formatter, then hand termination
@@ -2172,7 +2178,7 @@ def _sync_repo_worktrees(
     dry_run: bool,
     yes: bool,
     repo_timeout: int,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> tuple[bool, bool]:
     """Synchronize a repository's worktrees; return ``(failed, interrupted)``."""
     worktrees_config = repo.get("worktrees")
@@ -2229,6 +2235,7 @@ def _run_sync_loop(
     parser: argparse.ArgumentParser | None,
     log_file_path: pathlib.Path | None,
     indicator: SyncStatusIndicator,
+    cancel_event: CancelFlag,
     yes: bool = False,
 ) -> None:
     """Iterate the repositories sequentially and drive the watchdog + indicator."""
@@ -2250,6 +2257,7 @@ def _run_sync_loop(
                 timeout=repo_timeout,
                 is_human=is_human,
                 yes=yes,
+                cancel_event=cancel_event,
             )
         except SyncInterrupted as error:
             indicator.stop_repo()
@@ -2281,6 +2289,8 @@ def _run_sync_loop(
             is_human=is_human,
             finish_indicator=indicator.stop_repo,
         )
+        if cancel_event.is_set():
+            raise KeyboardInterrupt
         if repo_failed:
             if exit_on_error:
                 if outcome.status == "timed_out":
@@ -2313,8 +2323,9 @@ def _run_sync_loop(
                 dry_run=dry_run,
                 yes=yes,
                 repo_timeout=repo_timeout,
+                cancel_event=cancel_event,
             )
-            if wt_interrupted:
+            if wt_interrupted or cancel_event.is_set():
                 raise KeyboardInterrupt
             if exit_on_error and wt_failed:
                 _emit_summary(formatter, colors, summary)
@@ -2339,15 +2350,15 @@ def _run_sync_parallel(
     dry_run: bool,
     indicator: SyncStatusIndicator,
     plain_write: collections.abc.Callable[[str], None] | None,
+    cancel_event: CancelFlag,
     yes: bool = False,
 ) -> None:
     """Synchronize repositories concurrently using a ``SimpleQueue`` worker pool."""
     task_queue: queue.SimpleQueue[tuple[int, ConfigDict] | None] = queue.SimpleQueue()
-    # Ctrl-C can discard whatever ``get()`` hands over before it is assigned, so
-    # results stay in ``finished`` and the queue only wakes the main thread.
+    # A second Ctrl-C can discard whatever ``get()`` hands over before it is
+    # assigned, so results stay in ``finished`` and the queue only wakes this thread.
     finished: list[_WorkerDone] = []
     wake_queue: queue.SimpleQueue[None] = queue.SimpleQueue()
-    cancel_event = threading.Event()
     plain_buf_lock = threading.Lock()
     plain_bufs = [""] * effective_jobs
 
@@ -2475,11 +2486,14 @@ def _run_sync_parallel(
                 break
 
         while handled < dispatched:
-            while handled == len(finished):
+            while handled == len(finished) and not cancel_event.is_set():
                 try:
                     wake_queue.get(timeout=0.2)
                 except queue.Empty:
                     indicator.heartbeat()
+            if cancel_event.is_set():
+                interrupted = True
+                break
 
             done = finished[handled]
             handled += 1
@@ -2550,7 +2564,7 @@ def _run_sync_parallel(
                 if wt_failed and exit_on_error:
                     stop_dispatch = True
 
-            if not stop_dispatch:
+            if not stop_dispatch and not cancel_event.is_set():
                 _dispatch_next(done.slot_id)
     except KeyboardInterrupt:
         interrupted = True

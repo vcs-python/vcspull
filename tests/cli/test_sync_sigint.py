@@ -18,6 +18,8 @@ import typing as t
 
 import pytest
 
+from vcspull._internal.sync_process import CancelFlag, defer_sigint
+
 if t.TYPE_CHECKING:
     from libvcs.sync.git import GitSync
 
@@ -190,67 +192,55 @@ def test_sync_interrupt_stops_worker(
             process.communicate(timeout=1)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
-def test_parallel_sync_interrupt_keeps_finished_result(
-    git_repo: GitSync, tmp_path: pathlib.Path
-) -> None:
-    """SIGINT that lands as a result is handed over neither hangs nor loses it.
+# Run the CLI and send it SIGINT when a chosen call returns. That is when CPython
+# runs signal handlers, so an exception from the handler discards the result.
+_INTERRUPTING_CLI = """
+import queue, signal, subprocess, sys, threading, types
+from vcspull._internal import sync_process
+from vcspull.cli import cli
 
-    CPython runs the signal handler when ``SimpleQueue.get`` returns, before the
-    caller can store the item. The child sends itself SIGINT at that moment.
-    """
-    sibling_path = git_repo.path.parent / "sibling_repo"
-    subprocess.run(
-        ["git", "clone", str(git_repo.url), str(sibling_path)],
-        check=True,
-        capture_output=True,
-    )
-    names = {git_repo.path.name, sibling_path.name}
-    config = tmp_path / "repos.json"
-    config.write_text(
-        json.dumps(
-            {
-                str(git_repo.path.parent): {
-                    name: {"repo": f"git+{git_repo.url}"} for name in names
-                }
-            }
-        )
-    )
-    runner = (
-        "import queue, signal, sys, threading, types\n"
-        "from vcspull.cli import cli\n"
-        "class InterruptedQueue:\n"
-        "    sent = False\n"
-        "    def __init__(self):\n"
-        "        self._queue = queue.SimpleQueue()\n"
-        "        self.put = self._queue.put\n"
-        "    def get(self, *args, **kwargs):\n"
-        "        item = self._queue.get(*args, **kwargs)\n"
-        "        main = threading.current_thread() is threading.main_thread()\n"
-        "        if main and not InterruptedQueue.sent:\n"
-        "            InterruptedQueue.sent = True\n"
-        "            signal.raise_signal(signal.SIGINT)\n"
-        "        return item\n"
-        "sys.modules['vcspull.cli.sync'].queue = types.SimpleNamespace(\n"
-        "    SimpleQueue=InterruptedQueue, Empty=queue.Empty\n"
-        ")\n"
-        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
-        "cli()\n"
-    )
+moment = sys.argv.pop(1)
+sync = sys.modules["vcspull.cli.sync"]
+calls = 0
+
+
+def interrupt(function, call=1, signals=1):
+    def wrapper(*args, **kwargs):
+        global calls
+        result = function(*args, **kwargs)
+        if threading.current_thread() is threading.main_thread():
+            calls += 1
+            if calls == call:
+                for _ in range(signals):
+                    signal.raise_signal(signal.SIGINT)
+        return result
+
+    return wrapper
+
+
+class Queue:
+    def __init__(self):
+        real = queue.SimpleQueue()
+        self.put = real.put
+        self.get = interrupt(real.get, signals=2)
+
+
+if moment == "second Ctrl-C as a result arrives":
+    sync.queue = types.SimpleNamespace(SimpleQueue=Queue, Empty=queue.Empty)
+elif moment == "result is being reported":
+    sync._make_sync_event = interrupt(sync._make_sync_event)
+elif moment == "second worker is starting":
+    names = {**vars(subprocess), "Popen": interrupt(subprocess.Popen, call=2)}
+    sync_process.subprocess = types.SimpleNamespace(**names)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+cli()
+"""
+
+
+def _run_interrupted(moment: str, *arguments: str) -> list[dict[str, t.Any]]:
+    """Return the events of a run that SIGINT ended at ``moment``."""
     process = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            runner,
-            "sync",
-            "--all",
-            "--no-log-file",
-            "--jobs",
-            "2",
-            "--file",
-            str(config),
-            "--ndjson",
-        ],
+        [sys.executable, "-c", _INTERRUPTING_CLI, moment, *arguments, "--ndjson"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=True,
@@ -261,11 +251,116 @@ def test_parallel_sync_interrupt_keeps_finished_result(
         if process.poll() is None:
             process.kill()
             process.communicate(timeout=1)
-
     assert process.returncode == -signal.SIGINT, (output, error)
-    events = [json.loads(line) for line in output.splitlines()]
-    assert {item["name"] for item in events if item["reason"] == "sync"} == names
-    assert [item["reason"] for item in events].count("summary") == 1
+    return [json.loads(line) for line in output.splitlines()]
+
+
+class InterruptedSyncFixture(t.NamedTuple):
+    """A moment at which Ctrl-C used to lose a repository."""
+
+    test_id: str
+    moment: str
+    jobs: int
+
+
+INTERRUPTED_SYNC_FIXTURES: list[InterruptedSyncFixture] = [
+    InterruptedSyncFixture("handover", "second Ctrl-C as a result arrives", 2),
+    InterruptedSyncFixture("report", "result is being reported", 2),
+    InterruptedSyncFixture("start", "second worker is starting", 1),
+]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+@pytest.mark.parametrize(
+    list(InterruptedSyncFixture._fields),
+    INTERRUPTED_SYNC_FIXTURES,
+    ids=[fixture.test_id for fixture in INTERRUPTED_SYNC_FIXTURES],
+)
+def test_interrupted_sync_reports_every_repository(
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+    test_id: str,
+    moment: str,
+    jobs: int,
+) -> None:
+    """Ctrl-C ends a sync, and every repository it started is in the output."""
+    sibling_path = git_repo.path.parent / "sibling_repo"
+    subprocess.run(
+        ["git", "clone", str(git_repo.url), str(sibling_path)],
+        check=True,
+        capture_output=True,
+    )
+    entries = {
+        name: {"repo": f"git+{git_repo.url}"}
+        for name in (git_repo.path.name, sibling_path.name)
+    }
+    config = tmp_path / "repos.json"
+    config.write_text(json.dumps({str(git_repo.path.parent): entries}))
+
+    events = _run_interrupted(
+        moment,
+        "sync",
+        "--all",
+        "--no-log-file",
+        "--jobs",
+        str(jobs),
+        "--file",
+        str(config),
+    )
+
+    reported = [event["name"] for event in events if event["reason"] == "sync"]
+    assert sorted(reported) == sorted(entries)
+    summaries = [event for event in events if event["reason"] == "summary"]
+    assert [summary["total"] for summary in summaries] == [len(entries)]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+def test_interrupted_worktree_sync_reports_finished_worktrees(
+    git_repo: GitSync, tmp_path: pathlib.Path
+) -> None:
+    """Ctrl-C between two worktrees does not drop the first from the output."""
+    git_repo.run(["tag", "v1"])
+    worktrees = [{"dir": str(tmp_path / name), "tag": "v1"} for name in ("one", "two")]
+    entry = {"repo": f"git+{git_repo.url}", "worktrees": worktrees}
+    config = tmp_path / "repos.json"
+    config.write_text(
+        json.dumps({str(git_repo.path.parent): {git_repo.path.name: entry}})
+    )
+
+    events = _run_interrupted(
+        "second worker is starting", "worktree", "sync", "--file", str(config)
+    )
+
+    assert [pathlib.Path(event["worktree_path"]).name for event in events] == [
+        "one",
+        "two",
+    ]
+    assert (tmp_path / "one").is_dir()
+
+
+def test_defer_sigint_interrupts_on_second_signal() -> None:
+    """The first SIGINT sets the flag, and the second raises at once."""
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    cancel_event = CancelFlag()
+    try:
+        with defer_sigint(cancel_event):
+            signal.raise_signal(signal.SIGINT)
+            assert cancel_event.is_set()
+            with pytest.raises(KeyboardInterrupt):
+                signal.raise_signal(signal.SIGINT)
+        assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def test_defer_sigint_keeps_other_handlers() -> None:
+    """A handler that a caller installed stays in place."""
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        with defer_sigint(CancelFlag()):
+            assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 @pytest.mark.skipif(

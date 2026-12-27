@@ -10,6 +10,7 @@ import typing as t
 from vcspull import exc
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.sync import format_recovery_lines, sync_result_data
+from vcspull._internal.sync_process import CancelFlag, defer_sigint
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
     WorktreeInterrupted,
@@ -231,16 +232,22 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
     elif args.worktree_action == "sync":
         from .sync import _exit_on_sigint, _resolve_repo_timeout
 
+        cancel_event = CancelFlag()
         try:
-            succeeded = _handle_sync(
-                found_repos,
-                formatter,
-                colors,
-                dry_run=args.dry_run,
-                allow_discard=args.yes,
-                timeout=_resolve_repo_timeout(getattr(args, "timeout", None)),
-            )
+            with defer_sigint(cancel_event):
+                succeeded = _handle_sync(
+                    found_repos,
+                    formatter,
+                    colors,
+                    dry_run=args.dry_run,
+                    allow_discard=args.yes,
+                    timeout=_resolve_repo_timeout(getattr(args, "timeout", None)),
+                    cancel_event=cancel_event,
+                )
+            interrupted = cancel_event.is_set()
         except KeyboardInterrupt:
+            interrupted = True
+        if interrupted:
             formatter.finalize()
             write_stderr("Interrupted by user.\n")
             _exit_on_sigint()
@@ -408,6 +415,7 @@ def _handle_sync(
     dry_run: bool = False,
     allow_discard: bool = False,
     timeout: float | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> bool:
     """Handle the worktree sync subcommand.
 
@@ -421,6 +429,8 @@ def _handle_sync(
         Color manager for terminal output.
     dry_run : bool
         If True, only preview what would be synced.
+    cancel_event : CancelFlag | None
+        Set by Ctrl-C; the sync stops after the current repository's results.
 
     Notes
     -----
@@ -464,6 +474,7 @@ def _handle_sync(
                 allow_discard=allow_discard,
                 repo_config=repo,
                 timeout=timeout,
+                cancel_event=cancel_event,
             )
         except WorktreeInterrupted as error:
             result = error.result
@@ -490,7 +501,7 @@ def _handle_sync(
         total_unchanged += result.unchanged
         total_blocked += result.blocked
         total_errors += result.errors
-        if interrupted:
+        if interrupted or (cancel_event is not None and cancel_event.is_set()):
             raise KeyboardInterrupt
 
     # Summary

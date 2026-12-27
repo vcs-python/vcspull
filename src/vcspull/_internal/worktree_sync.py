@@ -8,7 +8,6 @@ import enum
 import logging
 import pathlib
 import subprocess
-import threading
 import typing as t
 
 from libvcs import (
@@ -29,6 +28,9 @@ from vcspull._internal.sync import (
 from vcspull.types import WorktreeConfigDict
 from vcspull.util import expand_user
 from vcspull.validator import validate_working_copy
+
+if t.TYPE_CHECKING:
+    from vcspull._internal.sync_process import CancelFlag
 
 log = logging.getLogger(__name__)
 
@@ -276,7 +278,7 @@ def _sync_worktree_process(
     allow_discard: bool,
     repo_config: collections.abc.Mapping[str, t.Any] | None,
     timeout: float,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> WorktreePlanEntry:
     """Stop one owned worktree process before reporting results or recovery."""
     from vcspull._internal.sync_process import SyncInterrupted, run_sync_process
@@ -966,7 +968,7 @@ def sync_all_worktrees(
     allow_discard: bool = False,
     repo_config: collections.abc.Mapping[str, t.Any] | None = None,
     timeout: float | None = None,
-    cancel_event: threading.Event | None = None,
+    cancel_event: CancelFlag | None = None,
 ) -> WorktreeSyncResult:
     """Synchronize all worktrees for a repository.
 
@@ -986,8 +988,8 @@ def sync_all_worktrees(
         Optional parent repository configuration entry for worker execution.
     timeout : float | None
         Optional per-worktree wall-clock deadline in seconds.
-    cancel_event : threading.Event | None
-        Optional cooperative cancellation flag for parallel ``SIGINT`` stops.
+    cancel_event : CancelFlag | None
+        Optional cooperative cancellation flag for ``SIGINT`` stops.
 
     Returns
     -------
