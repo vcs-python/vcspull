@@ -154,7 +154,9 @@ $ vcspull sync --group web 'd*'
 ```
 
 A group that no entry is in stops the command with exit status 1, with or
-without `--exit-on-error`.
+without `--exit-on-error`. If an entry is in the group only on another machine,
+because of {ref}`its conditions <config-conditions-scopes>`, the command selects
+nothing here and exits with 0.
 
 ### Entries for other machines
 

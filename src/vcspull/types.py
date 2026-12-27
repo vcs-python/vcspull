@@ -506,8 +506,12 @@ class _ConfigDictOptional(_IfDict, total=False):
     """Why the entry does not apply here; absent when it does."""
     skipped_worktrees: list[pathlib.Path]
     """Worktrees that definitions skipped here name, which prune keeps."""
-    skipped_groups: dict[str, str]
-    """Groups that only definitions skipped here name, each with the reason."""
+    other_groups: dict[str, str]
+    """Groups the entry has only on other machines, each with the reason.
+
+    The reason is empty if a definition with ``if:`` that applies here took the
+    group away, because that has a notice of its own.
+    """
     rev: str | None
     shallow: bool | None
     depth: int | None

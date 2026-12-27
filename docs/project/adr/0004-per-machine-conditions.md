@@ -200,10 +200,11 @@ $ vcspull list
       the alias is gone; here it is in use on another machine.
     - A definition that is skipped neither gives groups to one that applies nor
       takes any away. Rule 8 of {ref}`ADR 0003 <adr-repository-groups>` stops
-      `--group` with an error if no entry carries the name. A name that a
-      skipped definition would add is no such error, because one script has to
-      work on every machine. It selects nothing here, and a line gives the entry
-      and the reason.
+      `--group` with an error if no entry carries the name. A name that an entry
+      carries on another machine is no such error, because one script has to
+      work on every machine. That covers a name that a skipped definition would
+      add, and one that a definition with `if:` takes away here. It selects
+      nothing here, and a line gives the entry and the reason.
     - A stronger entry without `if:` applies everywhere. A project file can
       lift a condition this way. An alias is protected from that, and a
       condition is not: it says where one definition applies, not what the

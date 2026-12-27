@@ -117,6 +117,8 @@ $ vcspull list --group maintained
    reports `0 selected` and exits with a status of its own, but it says that the
    name is unknown only if markers are strict. Here the error is the default,
    because a script that syncs nothing looks like one that had nothing to do.
+   Rule 12 of {ref}`ADR 0004 <adr-per-machine-conditions>` makes an exception for
+   a name that an entry carries on another machine.
 
 9. Repository rows in the JSON output of `list` and `search` carry `groups`,
    `[]` when unset. `status`, `sync`, and `worktree` rows do not: they report a

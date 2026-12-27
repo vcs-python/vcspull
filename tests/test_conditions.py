@@ -1271,6 +1271,57 @@ def test_group_named_only_for_another_machine_is_no_error(
     assert "'wbe'; groups in effect: docs" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "definitions",
+    [
+        [f", groups: [web]{HERE}", f", groups: [docs]{ELSEWHERE}"],
+        [", groups: [web]", f", groups: [docs]{ELSEWHERE}"],
+    ],
+    ids=["one-definition-each", "taken-out-on-one"],
+)
+@pytest.mark.parametrize("user", ["ana", "root", "bob"])
+def test_one_group_works_on_every_machine(
+    user: str,
+    definitions: list[str],
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It selects nothing where a definition with ``if:`` states other groups."""
+    monkeypatch.setenv("LOGNAME", user)
+    in_web = "web" in _groups_here(home, capsys, *definitions)
+    assert in_web == (user == "ana" or (user == "bob" and HERE not in definitions[0]))
+
+    cli(["sync", "--dry-run", "--group", "web"])
+
+    planned = "1 to clone" if in_web else "0 to clone"
+    assert planned in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arguments", [[], ["--file", ".vcspull.yaml"]])
+def test_each_section_has_its_own_reason(
+    arguments: list[str],
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One file can put an entry in two groups, each on another machine."""
+    write_config(
+        home / ".vcspull.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}, groups: [web]{ELSEWHERE}}}}}\n"
+        f"$HOME/code/: {{flask: {{repo: {FLASK}, groups: [docs], "
+        "if: {env: {VCSPULL_ROLE: docs}}}}\n"
+        f"~/code: {{flask: {{repo: {FLASK}, groups: [api]}}}}\n",
+    )
+
+    cli(["list", "--group", "web", "--group", "docs", *arguments])
+
+    web, docs = caplog.messages
+    assert "'web' here" in web
+    assert "username 'ana' does not match 'root'" in web
+    assert "'docs' here" in docs
+    assert "env VCSPULL_ROLE is not set" in docs
+
+
 def test_group_of_an_entry_that_applies_nowhere_here_is_explained(
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
