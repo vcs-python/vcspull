@@ -242,6 +242,9 @@ class ConfigReader:
         >>> ConfigReader._dump("yaml", {"b": 1, "a": 2}, sort_keys=False)
         'b: 1\na: 2\n'
 
+        >>> ConfigReader._dump("yaml", {"~/código/": 1})
+        '~/código/: 1\n'
+
         >>> worktrees = [{"dir": "../tmux-3.6", "tag": "3.6"}]
         >>> tmux = {"tmux": worktrees, "tmux-docs": worktrees}
         >>> "&id001" in ConfigReader._dump("yaml", tmux)
@@ -258,12 +261,14 @@ class ConfigReader:
                 indent=2,
                 default_flow_style=False,
                 sort_keys=sort_keys,
+                allow_unicode=True,
                 Dumper=yaml.SafeDumper if anchors else _NoAnchorDumper,
             )
         if fmt == "json":
             return json.dumps(
                 content,
                 indent=2,
+                ensure_ascii=False,
             )
         msg = f"{fmt} not supported in config"
         raise NotImplementedError(msg)
@@ -327,6 +332,14 @@ class _NoAnchorDumper(yaml.SafeDumper):
     def ignore_aliases(self, data: object) -> bool:
         """Treat every value as if it appeared once."""
         return True
+
+
+class MisreadLabel(t.NamedTuple):
+    """A workspace root or repository name that YAML does not read as text."""
+
+    kind: str
+    line: int
+    text: str
 
 
 def _root_key(loader: yaml.SafeLoader, node: yaml.nodes.Node) -> object:
@@ -740,22 +753,35 @@ class DuplicateAwareConfigReader(ConfigReader):
         return [(key, copy.deepcopy(value)) for key, value in pairs]
 
     @staticmethod
-    def misread_root(content: str) -> tuple[int, str] | None:
-        r"""Return the line and text of the first YAML root that is not a string.
+    def misread_label(content: str) -> MisreadLabel | None:
+        r"""Return the first YAML root or repository name that is not a string.
 
         Examples
         --------
-        >>> DuplicateAwareConfigReader.misread_root("~:\n  x: u\non:\n  y: u\n")
-        (3, 'on')
-        >>> DuplicateAwareConfigReader.misread_root("~/a/:\n  x: u\n")
+        >>> DuplicateAwareConfigReader.misread_label("~:\n  x: u\non:\n  y: u\n")
+        MisreadLabel(kind='workspace root', line=3, text='on')
+        >>> DuplicateAwareConfigReader.misread_label("~/a/:\n  2048: u\n")
+        MisreadLabel(kind='repository name', line=2, text='2048')
+        >>> DuplicateAwareConfigReader.misread_label("~/a/:\n  x: u\n")
         """
         loader = yaml.SafeLoader(content)
         try:
             root = loader.get_single_node()
-            for node, _section in root.value if root is not None else ():
+            for node, section in root.value if root is not None else ():
                 if not isinstance(_root_key(loader, node), str):
-                    line: int = node.start_mark.line + 1
-                    return line, str(node.value)
+                    return MisreadLabel(
+                        "workspace root", node.start_mark.line + 1, str(node.value)
+                    )
+                if not isinstance(section, yaml.MappingNode):
+                    continue
+                for name, _entry in section.value:
+                    # A merge key (<<) names another section, not a repository.
+                    if name.tag == "tag:yaml.org,2002:merge":
+                        continue
+                    if not isinstance(loader.construct_object(name, deep=True), str):
+                        return MisreadLabel(
+                            "repository name", name.start_mark.line + 1, str(name.value)
+                        )
         finally:
             loader.dispose()
         return None

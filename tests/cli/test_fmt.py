@@ -1063,3 +1063,22 @@ def test_fmt_removes_redundant_self_alias_notes_shared_and_keeps_concise_alias(
     )
     plain_written = yaml.safe_load(plain_file.read_text(encoding="utf-8"))["~/work/"]
     assert plain_written["docs"] == {"repo": "git+https://example.com/docs.git"}
+
+
+@pytest.mark.parametrize("suffix", ["yaml", "json"])
+def test_fmt_keeps_text_readable(suffix: str, tmp_path: pathlib.Path) -> None:
+    """Names outside ASCII are written as they were typed."""
+    config_file = tmp_path / f"repos.{suffix}"
+    content = {"~/código/": {"日本語": {"repo": "git+https://example.com/a.git"}}}
+    config_file.write_text(
+        json.dumps(content, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
+    cli(["fmt", "--write", "--style", "concise", "--file", str(config_file)])
+
+    text = config_file.read_text(encoding="utf-8")
+    assert "~/código/" in text
+    assert "日本語" in text
+    assert yaml.safe_load(text) == {
+        "~/código/": {"日本語": "git+https://example.com/a.git"}
+    }

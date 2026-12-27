@@ -1190,35 +1190,49 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
         log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
 
 
-def _check_roots_are_text(
+def _check_labels_are_text(
     file: pathlib.Path,
-    roots: Iterable[object],
+    sections: Iterable[tuple[object, object]],
     text: str | None = None,
 ) -> None:
-    r"""Raise if YAML reads one of the *roots* of *file* as something else.
+    r"""Raise if YAML reads a root or a repository name of *file* as something else.
 
     *text* is what the file is about to hold, if that is not what it holds now.
 
     Examples
     --------
-    >>> _check_roots_are_text(
-    ...     pathlib.Path("/repos.yaml"), [True], "on:\n  flask: u\n"
+    >>> _check_labels_are_text(
+    ...     pathlib.Path("/repos.yaml"), [(True, {"flask": "u"})], "on:\n  flask: u\n"
     ... )
     Traceback (most recent call last):
     ...
     vcspull.exc.VCSPullError: /repos.yaml: the workspace root on line 1 is not read
     as text; write it as 'on'
+    >>> _check_labels_are_text(
+    ...     pathlib.Path("/repos.yaml"), [("~/c", {2048: "u"})], "~/c:\n  2048: u\n"
+    ... )
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: the repository name on line 2 is not read
+    as text; write it as '2048'
     """
-    if all(isinstance(root, str) for root in roots):
+    misread_names = [
+        name
+        for root, section in sections
+        for name in (root, *(section if isinstance(section, dict) else ()))
+        if not isinstance(name, str)
+    ]
+    if not misread_names:
         return
     content = file.read_text(encoding="utf-8") if text is None else text
-    if misread := DuplicateAwareConfigReader.misread_root(content):
-        line, written = misread
+    if misread := DuplicateAwareConfigReader.misread_label(content):
         msg = (
-            f"{PrivatePath(file)}: the workspace root on line {line} is not read as "
-            f"text; write it as {written!r}"
+            f"{PrivatePath(file)}: the {misread.kind} on line {misread.line} is not "
+            f"read as text; write it as {misread.text!r}"
         )
         raise exc.VCSPullError(msg)
+    msg = f"{PrivatePath(file)}: {misread_names[0]!r} is not text; put it in quotes"
+    raise exc.VCSPullError(msg)
 
 
 def check_workspace_roots(
@@ -1229,9 +1243,9 @@ def check_workspace_roots(
 ) -> None:
     """Raise if a command must not write to *file* because of a workspace root.
 
-    That is a condition in the place of one, a root that is not text, or one in the
-    home of an unknown user. *sections* are the pairs at the top of the file, with
-    any repeated root in it as often as the file has it.
+    That is a condition in the place of one, a root or a repository name that is not
+    text, or a root in the home of an unknown user. *sections* are the pairs at the
+    top of the file, with any repeated root in it as often as the file has it.
 
     Examples
     --------
@@ -1245,7 +1259,7 @@ def check_workspace_roots(
     if problem := misplaced_conditions(sections):
         misplaced_message = f"{PrivatePath(file)}: {problem}"
         raise exc.VCSPullError(misplaced_message)
-    _check_roots_are_text(file, [label for label, _section in sections])
+    _check_labels_are_text(file, sections)
     for label, _section in sections:
         try:
             canonicalize_workspace_path(label, cwd=cwd)
@@ -1362,7 +1376,7 @@ def _load_file_repos(
     if text is None:
         for location in reader.repeated_keys:
             warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
-    _check_roots_are_text(file, config_content, text)
+    _check_labels_are_text(file, reader.top_level_items, text)
 
     if duplicate_roots:
         for root_label, occurrence in reader.top_level_items:

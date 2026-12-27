@@ -1537,6 +1537,31 @@ def test_help_names_both_home_files(
     assert "(default: ~/.vcspull.yaml or .json" in printed
 
 
+@pytest.mark.parametrize("command", ["list", "status", "fmt"])
+@pytest.mark.parametrize("name", ["2048", "1.5", "2026-01-01", "yes", "null"])
+def test_repository_name_that_is_not_text_is_named(
+    name: str,
+    command: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A repository called 2048 needs quotes, and the error says so."""
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"~/code/:\n  flask: git+https://e.com/flask\n  {name}: git+https://e.com/a\n",
+    )
+
+    with pytest.raises(SystemExit) as error:
+        cli([command, "--file", str(config_file)])
+
+    assert error.value.code == 1
+    printed = capsys.readouterr()
+    assert (
+        "repos.yaml: the repository name on line 3 is not read as text; "
+        f"write it as '{name}'\n"
+    ) in printed.out + printed.err
+
+
 @pytest.mark.parametrize("command", ["list", "fmt"])
 @pytest.mark.parametrize("root", ["2026", "2026-01-01", "on", "null"])
 def test_workspace_root_that_is_not_text_is_named(
