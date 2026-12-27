@@ -284,7 +284,7 @@ def build_schema() -> dict[str, t.Any]:
             holds(
                 key,
                 {
-                    "type": "object",
+                    "type": ["object", "null"],
                     "minProperties": 1,
                     "additionalProperties": ref("NotURL"),
                 },

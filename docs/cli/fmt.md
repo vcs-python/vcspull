@@ -38,9 +38,8 @@ The formatter normalizes unpinned entries:
   logging any conflicts.
 
 ```{warning}
-Rewriting a YAML file drops its comments, and writes `{a: b}` over several lines.
-This goes for every command that saves the file: `fmt --write`, `migrate --write`,
-`add`, `discover`, and `import`. Keep a copy, or keep the file in Git.
+Rewriting a YAML file writes `{a: b}` over several lines and deletes
+{ref}`most comments <config-comments>`. Keep a copy, or keep the file in Git.
 ```
 
 When a formatted file contains shared {ref}`repository aliases <config-aliases>`
@@ -160,7 +159,7 @@ $ vcspull fmt \
 Use `--all` to format every configuration file across the active
 {ref}`configuration scopes <config-scopes>`, weakest to strongest:
 `/etc/vcspull/*.{yaml,yml,json}`, your user configuration directory,
-`~/.vcspull.{yaml,json}`, and ancestor `.vcspull.{yaml,yml,json}` project
+`~/.vcspull.{yaml,yml,json}`, and ancestor `.vcspull.{yaml,yml,json}` project
 files. Each formatted file is reported individually:
 
 ```console

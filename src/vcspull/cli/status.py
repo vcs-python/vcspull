@@ -353,6 +353,20 @@ def _run_git_command(
         return None
 
 
+def _is_empty_folder(path: pathlib.Path) -> bool:
+    """Return whether *path* is a folder without content, as a failed clone leaves it.
+
+    Examples
+    --------
+    >>> _is_empty_folder(tmp_path), _is_empty_folder(tmp_path / "missing")
+    (True, False)
+    """
+    try:
+        return path.is_dir() and not any(path.iterdir())
+    except OSError:
+        return False
+
+
 def _exists(path: pathlib.Path) -> bool:
     """Return whether *path* exists, as far as the current user may see.
 
@@ -527,7 +541,7 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
     """
     repo_path = pathlib.Path(str(repo.get("path", "")))
     status = _new_status(repo)
-    if not _exists(repo_path):
+    if not _exists(repo_path) or _is_empty_folder(repo_path):
         return status
     status["exists"] = True
     vcs: VCSLiteral | None = next(

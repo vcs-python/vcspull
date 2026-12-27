@@ -1257,6 +1257,57 @@ def test_commands_select_by_the_same_terms(
 
 
 @pytest.mark.parametrize(
+    ("entry", "note"),
+    [
+        (_CLICK, ""),
+        (f"{{repo: {_CLICK}, pin: true, pin_reason: mine}}", " (pinned: mine)"),
+    ],
+    ids=["plain", "pinned"],
+)
+def test_add_finds_the_repository_under_another_root(
+    entry: str,
+    note: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The first root is where ``add`` puts a URL, not where the entry has to be."""
+    text = f"~/a/: {{flask: git+https://e.com/flask.git}}\n~/b/: {{click: {entry}}}\n"
+    file = write_config(scoped_cli / "repos.yaml", text)
+
+    assert _exit_status(["add", _CLICK, "--yes", "--file", "repos.yaml"]) == 0
+
+    assert file.read_text(encoding="utf-8") == text
+    assert (
+        f"already in ~/work/proj/repos.yaml, under '~/b/', with the URL {_CLICK}{note}."
+        in capsys.readouterr().out
+    )
+
+
+def test_moving_root_of_a_project_file_is_reported(
+    scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sync from a subfolder clones everything again there."""
+    entry = "git+https://github.com/psf/requests.git"
+    write_config(
+        scoped_cli / ".vcspull.yaml",
+        f"./lib/: {{requests: {entry}}}\n~/work/proj/x/: {{requests: {entry}}}\n",
+    )
+
+    cli(["list"])
+    assert capsys.readouterr().err == ""
+
+    (scoped_cli / "docs").mkdir()
+    monkeypatch.chdir(scoped_cli / "docs")
+    cli(["list"])
+    assert capsys.readouterr().err == (
+        "~/work/proj/.vcspull.yaml: './lib/' is ~/work/proj/docs/lib when you run "
+        "vcspull here. Run it in ~/work/proj, or write the root in full.\n"
+    )
+
+
+@pytest.mark.parametrize(
     ("command", "message"),
     [
         ("add ~/x --depth 0", "argument --depth: must be a positive integer (got 0)"),
@@ -1729,6 +1780,44 @@ def test_empty_repeat_of_a_root_deletes_nothing(
 
     sections = [section for _, section in DuplicateAwareConfigReader.load_items(file)]
     assert any("kept" in entries for entries in sections if isinstance(entries, dict))
+
+
+@pytest.mark.parametrize(
+    ("top", "kept", "lost"),
+    [
+        ("# mine\n\n", "# mine\n\n", "comment"),
+        ("# yaml-language-server: $schema=s\n", None, "comment"),
+        ("# mine\n\n# code\n", "# mine\n\n", "2 comments"),
+        ("---\n# mine\n\n", "", "2 comments"),
+    ],
+    ids=["file", "schema", "root", "document"],
+)
+@pytest.mark.parametrize(
+    "command", [*_ADD_AND_DISCOVER, "fmt --write", "migrate --write"]
+)
+def test_saving_keeps_the_comments_about_the_file(
+    command: str,
+    top: str,
+    kept: str | None,
+    lost: str,
+    unreadable_files: dict[str, bytes],
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """All commands deleted every comment, and none of them said so."""
+    file = write_config(
+        scoped_cli / "repos.yaml",
+        f"{top}~/code/:\n  a: {{repo: 'git+https://e.com/a#b', rev: v1}} # pinned\n",
+    )
+    argv = [*command.split(), "--file", "repos.yaml"]
+
+    assert _exit_status(argv if "--write" in argv else [*argv, "--yes"]) == 0
+
+    saved = file.read_text(encoding="utf-8")
+    assert saved.startswith((top if kept is None else kept) + "~/code/:\n")
+    assert "pinned" not in saved
+    message = f"Saving ~/work/proj/repos.yaml deletes the {lost} in it."
+    assert message in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("command", _ADD_AND_DISCOVER)

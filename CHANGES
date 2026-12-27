@@ -18,7 +18,7 @@ $ pipx install \
     'vcspull'
 ```
 
-The suffixed command is then available as `vcspull@next sync [config]`.
+The suffixed command is then available as `vcspull@next sync --all`.
 
 [uv](https://docs.astral.sh/uv/):
 
@@ -283,6 +283,20 @@ was already configured. Each repository now goes under the directory that holds
 it, and one that is already configured there is skipped. Pass `--workspace` to
 put them all under one workspace root.
 
+#### Comments at the top of a file stay
+
+{ref}`cli-add`, {ref}`cli-discover`, {ref}`cli-import`, `vcspull fmt --write`, and
+`vcspull migrate --write` deleted every comment in a YAML file without a word, also the
+line that names the schema. They now keep that line, and other comments at the top if a
+blank line follows them, and say how many others they delete. See
+{ref}`config-comments`.
+
+#### A project file read from another folder is reported
+
+A relative workspace root, such as `./vendor/`, starts from the folder you run vcspull
+in. A sync from a subfolder of the project cloned everything again there. Commands now
+warn about it (#562).
+
 #### Repeated configuration keys are reported (#632)
 
 A repository listed twice under one workspace root, a setting repeated inside an
@@ -290,6 +304,11 @@ entry, or a workspace root repeated in a JSON file lost every value but the
 last, without a word. vcspull still uses the last value, and now prints a
 warning that names the file and the key. {ref}`cli-fmt` `--write` and other
 commands that rewrite a file print it before the earlier values are deleted.
+
+#### `add` finds a repository under any workspace root
+
+`vcspull add URL` listed a repository again if it was already there under another
+workspace root. {ref}`cli-add` now says where it is, and also if the entry is pinned.
 
 #### `add` and `discover` say what `sync` will do
 

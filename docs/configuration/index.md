@@ -102,6 +102,14 @@ Add its directive at the top of your YAML file:
 
 The loader validates settings independently before sync starts.
 
+(config-comments)=
+
+## Comments
+
+Commands that save a YAML file, such as {ref}`cli-add` or `vcspull fmt --write`, keep the
+line above that names the schema, and other comments at the top of the file if a blank
+line follows them. They delete all other comments, and say so before they save.
+
 Write each repository name and setting once. When a file repeats a key, vcspull
 uses the last value and prints a warning that names the file and the key. A
 command that rewrites the file, such as {ref}`vcspull fmt <cli-fmt>` `--write`,
@@ -179,7 +187,7 @@ $ VCSPULL_ROLE=web vcspull sync --all
 
 **Christmas tree**
 
-config showing off every current feature and inline shortcut available.
+Config with most repository options and inline shortcuts.
 
 ```{literalinclude} ../../examples/christmas-tree.yaml
 :language: yaml
@@ -482,8 +490,8 @@ Available pin keys:
   `discover`, `fmt`, `merge`).
 - **Per-operation pin** — only the listed keys are blocked; unlisted keys
   default to `false` (unpinned).
-- **pin_reason** — an optional human-readable string shown in log output when
-  an operation is skipped. It is purely informational and does not imply
+- **pin_reason** — an optional human-readable string shown when `import`, `add`,
+  or a merge leaves the entry as it is. It is purely informational and does not imply
   `pin: true` on its own.
 - **Advisory** — pins prevent automated commands from modifying the entry.
   You can still edit the configuration file by hand at any time.
@@ -493,7 +501,7 @@ Each command handles pins differently:
 | Command | Pin effect | Log level |
 |---------|------------|-----------|
 | {ref}`vcspull import <cli-import>` with `--sync` | Skips URL replacement | info |
-| {ref}`vcspull add <cli-add>` | Skips with warning | warning |
+| {ref}`vcspull add <cli-add>` | Refuses `--alias`; never changes other fields | info |
 | {ref}`vcspull discover <cli-discover>` | Silently skips | debug |
 | {ref}`vcspull fmt <cli-fmt>` | Preserves entry verbatim | (silent) |
 | Workspace merge | Pinned entry wins conflict | info |

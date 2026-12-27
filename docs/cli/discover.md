@@ -25,8 +25,8 @@ Scan a directory for Git repositories:
 $ vcspull discover ~/code
 
 Found 2 new repositories to import:
-  + libvcs (git+https://github.com/vcs-python/libvcs.git)
-  + vcspull (git+https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git) → ~/code/libvcs
+  + vcspull (git+https://github.com/vcs-python/vcspull.git) → ~/code/vcspull
 
 Import these repositories? [y/N]: y
 + Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
@@ -64,8 +64,8 @@ Skip the confirmation prompt and import every discovered repository with `--yes`
 $ vcspull discover ~/code --recursive --yes
 
 Found 2 new repositories to import:
-  + libvcs (git+https://github.com/vcs-python/libvcs.git)
-  + vcspull (git+https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git) → ~/code/libvcs
+  + vcspull (git+https://github.com/vcs-python/vcspull.git) → ~/code/vcspull
 + Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
 + Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
 ✓ Successfully updated ~/.vcspull.yaml.
@@ -85,8 +85,8 @@ Output shows:
 ```vcspull-output
 
 Found 2 new repositories to preview:
-  + libvcs (git+https://github.com/vcs-python/libvcs.git)
-  + vcspull (git+https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git) → ~/code/libvcs
+  + vcspull (git+https://github.com/vcs-python/vcspull.git) → ~/code/vcspull
 
 → Dry run complete. No changes made to ~/.vcspull.yaml.
 ```

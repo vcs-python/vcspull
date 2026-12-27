@@ -59,6 +59,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     scope_of_file,
     shorten_reason,
+    warn_lost_comments,
     warn_repeated_keys,
     workspace_root_label,
     writing_config,
@@ -1233,11 +1234,14 @@ def _refusal_line(
 def _find_key_collision(
     sections: collections.abc.Iterable[tuple[str, object]],
     *,
-    workspace_path: pathlib.Path,
+    workspace_path: pathlib.Path | None,
     name: str,
     cwd: pathlib.Path,
 ) -> _Located | None:
-    """Find an entry in *sections* under *workspace_path* with key *name*."""
+    """Find an entry in *sections* under *workspace_path* with key *name*.
+
+    Without a *workspace_path*, it can be under any root.
+    """
     found: _Located | None = None
     for label, section in sections:
         if not isinstance(label, str) or not isinstance(
@@ -1245,11 +1249,11 @@ def _find_key_collision(
         ):
             continue
         try:
-            in_workspace = canonicalize_workspace_path(label, cwd=cwd) == workspace_path
+            root = canonicalize_workspace_path(label, cwd=cwd)
         except (OSError, ValueError, TypeError, VCSPullError):
-            in_workspace = False
-        if in_workspace and name in section:
-            found = _Located(label, section, name, section[name], workspace_path / name)
+            continue
+        if workspace_path in {None, root} and name in section:
+            found = _Located(label, section, name, section[name], root / name)
     return found
 
 
@@ -2323,7 +2327,16 @@ def handle_add_command(args: argparse.Namespace) -> int:
             if alias_arg is None and workspace_settled
             else None
         )
+        if existing is None and url_mode and not (alias_arg or workspace_root_arg):
+            # The first root of the file is only a guess at where to put it.
+            elsewhere = _find_key_collision(
+                sections, workspace_path=None, name=repo_name, cwd=cwd
+            )
+            if elsewhere is not None and _entry_url(elsewhere.value) == config_url:
+                existing = elsewhere
         if existing is not None:
+            pinned = is_pinned_for_op(existing.value, "add")
+            reason = get_pin_reason(existing.value)
             unrecorded = _unrecorded_options(
                 existing.value,
                 url=config_url if url_mode or explicit_url else None,
@@ -2332,11 +2345,12 @@ def handle_add_command(args: argparse.Namespace) -> int:
             )
             log.log(
                 logging.ERROR if unrecorded else logging.INFO,
-                "'%s' is already in %s, under '%s', with the URL %s.%s",
+                "'%s' is already in %s, under '%s', with the URL %s%s.%s",
                 repo_name,
                 PrivatePath(config_file_path),
                 existing.label,
                 _entry_url(existing.value),
+                f" (pinned{f': {reason}' if reason else ''})" if pinned else "",
                 f" Edit it there to record {' and '.join(unrecorded)}."
                 if unrecorded
                 else " Nothing to add.",
@@ -2444,6 +2458,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 "workspace root" if remaining_workspaces == 1 else "workspace roots",
             )
 
+    warn_lost_comments(config_file_path)
     prompted = False
 
     if args.dry_run:

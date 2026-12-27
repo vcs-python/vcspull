@@ -279,7 +279,7 @@ def test_filters_on_the_status_page_find_the_missing_repository(
         f"{TIKTOKEN}{FLASK}~/work/: {{django: {{repo: "
         "git+https://github.com/django/django.git, if: {hostname: workstation}}}\n",
     )
-    (tmp_path / "code" / "flask").mkdir(parents=True)
+    (tmp_path / "code" / "flask" / "not-a-checkout").mkdir(parents=True)
     rows = json.loads(_run("vcspull status --json", tmp_path))
     text = (DOCS / "cli/status.md").read_text(encoding="utf-8")
     filters = re.findall(

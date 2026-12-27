@@ -1204,6 +1204,67 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
         log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
 
 
+def _split_comments(text: str) -> tuple[str, int]:
+    r"""Return the comments that rewriting the YAML *text* keeps, and count the rest.
+
+    Those at the top stay if a blank line follows them: they are about the file, and not
+    about the first root, which may move. So does the line that names the schema.
+
+    Examples
+    --------
+    >>> _split_comments("# mine\n\n# work\n~/a/:\n  x: u#1 # y\n")
+    ('# mine\n\n', 2)
+    >>> _split_comments("# yaml-language-server: $schema=s\n# work\n~/a/: {}\n")
+    ('# yaml-language-server: $schema=s\n', 1)
+    """
+    lines = text.splitlines(keepends=True)
+    top = list(itertools.takewhile(lambda line: line.lstrip()[:1] in {"", "#"}, lines))
+    blank = [index for index, line in enumerate(top) if not line.strip()]
+    end = blank[-1] + 1 if blank else 0
+    kept = top[:end] + [
+        line for line in top[end:] if line.startswith("# yaml-language-server:")
+    ]
+
+    comments, position = 0, 0
+    for token in yaml.scan(text, Loader=yaml.SafeLoader):
+        between = text[position : token.start_mark.index]
+        comments += sum("#" in line for line in between.splitlines())
+        position = token.end_mark.index
+    return "".join(kept), comments - sum("#" in line for line in kept)
+
+
+def warn_lost_comments(file: pathlib.Path) -> None:
+    r"""Log that saving *file* deletes comments, for commands about to do that.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "commented.yaml"
+    >>> _ = config_file.write_text("~/a/:\n  # mine\n  x: u\n", encoding="utf-8")
+    >>> warn_lost_comments(config_file)
+    """
+    if config_format_from_path(file) == "json":
+        return
+    try:
+        _, lost = _split_comments(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError, yaml.YAMLError):
+        return
+    if lost:
+        log.warning(
+            "Saving %s deletes the %s in it. Keep a copy if you need %s.",
+            PrivatePath(file),
+            "comment" if lost == 1 else f"{lost} comments",
+            "it" if lost == 1 else "them",
+        )
+
+
+def _write_yaml(file: pathlib.Path, content: str) -> None:
+    """Replace the *content* of a YAML *file*, below the comments about the file."""
+    header = ""
+    with contextlib.suppress(OSError, ValueError, yaml.YAMLError):
+        header, _ = _split_comments(file.read_text(encoding="utf-8"))
+    _atomic_write(file, header + content)
+
+
 def _check_labels_are_text(
     file: pathlib.Path,
     sections: Iterable[tuple[object, object]],
@@ -2437,6 +2498,26 @@ def _warn_escaping_project_source(
     )
 
 
+def _warn_moving_roots(
+    file: pathlib.Path, repos: Sequence[ConfigDict], *, cwd: pathlib.Path
+) -> None:
+    """Warn if a relative root of *file* is not where the file is.
+
+    Relative roots start from *cwd*, so a run in a subfolder finds other checkouts.
+    """
+    for root in dict.fromkeys(repo["workspace_root"] for repo in repos):
+        here = canonicalize_workspace_path(root, cwd=cwd)
+        if here != canonicalize_workspace_path(root, cwd=file.parent):
+            log.warning(
+                "%s: '%s' is %s when you run vcspull here. Run it in %s, or write the "
+                "root in full.",
+                PrivatePath(file),
+                root,
+                PrivatePath(here),
+                PrivatePath(file.parent),
+            )
+
+
 def load_scoped_configs(
     config_path: pathlib.Path | None = None,
     *,
@@ -2510,6 +2591,8 @@ def load_scoped_configs(
         source = by_path[path]
         skip = _repos_skip_reason(source, repos, cwd=cwd)
         if skip is None:
+            if report and source.scope == "project":
+                _warn_moving_roots(path, repos, cwd=cwd)
             return True
         if report:
             _warn_escaping_project_source(source, skip)
@@ -3952,7 +4035,7 @@ def save_config_yaml(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -
         fmt="yaml",
         indent=2,
     )
-    _atomic_write(config_file_path, yaml_content)
+    _write_yaml(config_file_path, yaml_content)
 
 
 def save_config_json(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -> None:
@@ -4537,7 +4620,7 @@ def save_config_yaml_with_items(
     ...     "flask" in content and "django" in content
     True
     """
-    _atomic_write(config_file_path, _render_config_yaml_items(items))
+    _write_yaml(config_file_path, _render_config_yaml_items(items))
 
 
 def _render_config_yaml_items(
@@ -4610,10 +4693,11 @@ def save_config_items(
     >>> p.read_text(encoding="utf-8")
     '~/w/:\n  b: u\n  a: v\n'
     """
-    _atomic_write(
-        config_file_path,
-        render_config_items(config_file_path, items, sort_keys=sort_keys),
-    )
+    content = render_config_items(config_file_path, items, sort_keys=sort_keys)
+    if config_format_from_path(config_file_path) == "json":
+        _atomic_write(config_file_path, content)
+    else:
+        _write_yaml(config_file_path, content)
 
 
 _VALID_OPS: frozenset[str] = frozenset({"import", "add", "discover", "fmt", "merge"})

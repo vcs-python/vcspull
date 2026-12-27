@@ -582,11 +582,10 @@ def _build_plan_entry(
         detail = fetch_error or "failed to refresh remotes"
     else:
         action, detail = _determine_plan_action(status, config=config)
-        if status["exists"] and status["vcs"] is None:
-            if not repo_path.is_dir():
-                action, detail = PlanAction.BLOCKED, "a file is in the way"
-            elif not any(repo_path.iterdir()):
-                action, detail = PlanAction.CLONE, "empty folder"
+        if not status["exists"] and repo_path.is_dir():
+            action, detail = PlanAction.CLONE, "empty folder"
+        if status["exists"] and status["vcs"] is None and not repo_path.is_dir():
+            action, detail = PlanAction.BLOCKED, "a file is in the way"
         if status["vcs"] == "hg" and config.fetch:
             action, detail = _compare_with_server(
                 repo, status, action, detail, config=config

@@ -38,6 +38,7 @@ from vcspull.config import (
     root_entries,
     save_config,
     save_config_yaml_with_items,
+    warn_lost_comments,
     warn_repeated_keys,
     workspace_root_label,
     writing_config,
@@ -748,16 +749,17 @@ def discover_repos(
     for (
         repo_name,
         repo_url,
-        _workspace_path,
+        workspace_path,
         repo_shallow,
         repo_depth,
         _source,
     ) in shown_to_add:
         log.info(
-            "  %s %s (%s)",
+            "  %s %s (%s) → %s",
             colors.success("+"),
             colors.info(repo_name),
             colors.warning(repo_url),
+            colors.muted(str(PrivatePath(workspace_path / repo_name))),
         )
         if rev:
             log.info(
@@ -785,6 +787,7 @@ def discover_repos(
             "repository" if remaining_to_add == 1 else "repositories",
         )
 
+    warn_lost_comments(config_file_path)
     if dry_run:
         log.info(
             "\n%s Dry run complete. No changes made to %s.",

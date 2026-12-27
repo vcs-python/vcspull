@@ -495,7 +495,7 @@ def test_check_repo_status(
         if create_git:
             init_git_repo(repo_path)
         else:
-            repo_path.mkdir(parents=True)
+            (repo_path / "not-a-checkout").mkdir(parents=True)
 
     repo_dict = t.cast(
         "ConfigDict",
@@ -1156,6 +1156,21 @@ def test_status_repos_path_contraction(
             )
 
 
+def test_empty_folder_is_a_missing_checkout(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A clone that failed leaves one, and ``sync`` clones into it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "code" / "flask").mkdir(parents=True)
+    url = "git+https://github.com/pallets/flask.git"
+    create_test_config(tmp_path / "repos.yaml", {"~/code/": {"flask": {"repo": url}}})
+
+    cli(["status", "--file", str(tmp_path / "repos.yaml")])
+    assert "✗ flask: missing\n" in capsys.readouterr().out
+
+
 def test_status_repos_non_git_not_counted_as_dirty(
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,
@@ -1167,7 +1182,7 @@ def test_status_repos_non_git_not_counted_as_dirty(
 
     config_file = tmp_path / ".vcspull.yaml"
     non_git_path = tmp_path / "code" / "plain-dir"
-    non_git_path.mkdir(parents=True)
+    (non_git_path / "not-a-checkout").mkdir(parents=True)
 
     config_data = {
         str(tmp_path / "code") + "/": {

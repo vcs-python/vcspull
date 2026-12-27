@@ -65,7 +65,7 @@ directories.
 
 A relative workspace root, such as `./vendor/`, or `path:` starts from the directory
 you run vcspull in, not from the file that names it. Run commands in the directory of that
-file, or write the root in full
+file, or write the root in full. vcspull warns if the two directories differ
 ([#562](https://github.com/vcs-python/vcspull/issues/562)).
 
 To ignore the project scope entirely for one command:

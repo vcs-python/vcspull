@@ -31,6 +31,7 @@ from vcspull.config import (
     project_config_contained,
     read_config,
     save_config_items,
+    warn_lost_comments,
     warn_repeated_keys,
     writing_config,
 )
@@ -723,6 +724,7 @@ def format_single_config(
                     isinstance(repo_data, dict)
                     and "url" in repo_data
                     and "repo" not in repo_data
+                    and not is_pinned_for_op(repo_data, "fmt")
                 ):
                     url_to_repo += 1
 
@@ -765,6 +767,7 @@ def format_single_config(
             break
 
     report_notes()
+    warn_lost_comments(config_file_path)
 
     if write:
         # Save formatted config

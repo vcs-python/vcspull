@@ -3167,7 +3167,10 @@
         ],
         "properties": {
           "if": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/$defs/NotURL"
@@ -3181,7 +3184,10 @@
         ],
         "properties": {
           "env": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/$defs/NotURL"
@@ -3195,7 +3201,10 @@
         ],
         "properties": {
           "hostname": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/$defs/NotURL"
@@ -3209,7 +3218,10 @@
         ],
         "properties": {
           "username": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/$defs/NotURL"
@@ -3223,7 +3235,10 @@
         ],
         "properties": {
           "unix_group": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/$defs/NotURL"

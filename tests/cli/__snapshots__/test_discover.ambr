@@ -5,7 +5,7 @@
       WARNING  vcspull.cli.discover:discover.py:<line> • Duplicate workspace root ~/code/ appears 2 times; skipping merge because --no-merge was provided.
       INFO     vcspull.cli.discover:discover.py:<line> 
       Found 1 new repository to import:
-      INFO     vcspull.cli.discover:discover.py:<line>   + repo3 (git+https://github.com/user/repo3.git)
+      INFO     vcspull.cli.discover:discover.py:<line>   + repo3 (git+https://github.com/user/repo3.git) → ~/code/repo3
       INFO     vcspull.cli.discover:discover.py:<line> + Importing 'repo3' (git+https://github.com/user/repo3.git) under '~/code/'.
       INFO     vcspull.cli.discover:discover.py:<line> ✓ Successfully updated <config>.
   
