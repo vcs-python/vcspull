@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import collections.abc as cabc
 import enum
 import logging
 import os
 import pathlib
-import subprocess
 import typing as t
 
 from vcspull._internal import preview
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
+from vcspull._internal.worktree_sync import is_git_worktree
 from vcspull.config import (
     _check_project_write_target,
     build_repo_entry,
@@ -46,6 +47,7 @@ from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
+from .add import get_git_origin_url
 
 log = logging.getLogger(__name__)
 
@@ -115,74 +117,31 @@ def _classify_discover_action(existing_entry: t.Any) -> DiscoverAction:
     return DiscoverAction.SKIP_EXISTING
 
 
-def is_git_worktree(path: pathlib.Path) -> bool:
-    """Check if a directory is a git worktree (not a main repository).
-
-    Git worktrees have a `.git` file (not directory) that points to
-    the main repository's git directory.
-
-    Parameters
-    ----------
-    path : pathlib.Path
-        Path to check
-
-    Returns
-    -------
-    bool
-        True if the path is a git worktree, False otherwise
+def _find_git_checkouts(
+    scan_dir: pathlib.Path, *, recursive: bool
+) -> cabc.Iterator[pathlib.Path]:
+    """Yield the git checkouts in a directory, sorted by path.
 
     Examples
     --------
-    >>> import tempfile
-    >>> import pathlib
-    >>> with tempfile.TemporaryDirectory() as tmp:
-    ...     tmp_path = pathlib.Path(tmp)
-    ...     # A directory with no .git is not a worktree
-    ...     is_git_worktree(tmp_path)
-    False
+    >>> for name in ("b", "a", "group/c", "plain"):
+    ...     (tmp_path / name).mkdir(parents=True)
+    ...     if name != "plain":
+    ...         (tmp_path / name / ".git").mkdir()
+    >>> [path.name for path in _find_git_checkouts(tmp_path, recursive=False)]
+    ['a', 'b']
+    >>> [path.name for path in _find_git_checkouts(tmp_path, recursive=True)]
+    ['a', 'b', 'c']
     """
-    git_path = path / ".git"
-
-    # Worktrees have a .git file, not a directory
-    if git_path.is_file():
-        try:
-            content = git_path.read_text().strip()
-            # Worktrees point to .git/worktrees/, submodules point to .git/modules/
-            # Both have "gitdir:" prefix, but only worktrees have "/worktrees/" in path
-            return content.startswith("gitdir:") and "/worktrees/" in content
-        except (OSError, PermissionError):
-            return False
-
-    return False
-
-
-def get_git_origin_url(repo_path: pathlib.Path) -> str | None:
-    """Get the origin URL from a git repository.
-
-    Parameters
-    ----------
-    repo_path : pathlib.Path
-        Path to the git repository
-
-    Returns
-    -------
-    str | None
-        The origin URL if found, None otherwise
-    """
-    try:
-        result = subprocess.run(
-            ["git", "config", "--get", "remote.origin.url"],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        log.debug("Could not get origin URL for %s: %s", repo_path, e)
-        return None
-    else:
-        url = result.stdout.strip()
-        return f"git+{url}" if url.startswith("file://") else url
+    if not recursive:
+        for path in sorted(scan_dir.iterdir()):
+            if path.is_dir() and (path / ".git").exists():
+                yield path
+        return
+    for root, directories, files in os.walk(scan_dir):
+        directories.sort()
+        if ".git" in directories or ".git" in files:
+            yield pathlib.Path(root)
 
 
 def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
@@ -413,9 +372,13 @@ def discover_repos(
 
     if depth is not None and depth < 1:
         log.error("--depth must be a positive integer (got %s)", depth)
-        return 0
+        return 1
 
     scan_dir = expand_dir(pathlib.Path(scan_dir_str))
+    if not scan_dir.is_dir():
+        problem = "is not a directory" if scan_dir.exists() else "does not exist"
+        log.error("%s %s.", PrivatePath(scan_dir), problem)
+        return 1
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
     target_workspace = (
@@ -552,85 +515,34 @@ def discover_repos(
         )
 
     # TODO(#discover-non-git): Also scan for .hg and .svn repositories
-    if recursive:
-        for root, dirs, files in os.walk(scan_dir):
-            # Check for .git as directory (regular repos) or file (worktrees)
-            git_path = pathlib.Path(root) / ".git"
-            if ".git" in dirs or (".git" in files and git_path.is_file()):
-                repo_path = pathlib.Path(root)
+    for repo_path in _find_git_checkouts(scan_dir, recursive=recursive):
+        # Skip worktrees unless explicitly included
+        if not include_worktrees and is_git_worktree(repo_path):
+            log.debug("Skipping git worktree at %s", PrivatePath(repo_path))
+            continue
 
-                # Skip worktrees unless explicitly included
-                if not include_worktrees and is_git_worktree(repo_path):
-                    log.debug(
-                        "Skipping git worktree at %s",
-                        PrivatePath(repo_path),
-                    )
-                    continue
+        repo_url = get_git_origin_url(repo_path)
+        if not repo_url:
+            log.warning(
+                "Could not determine remote URL for git repository at %s. Skipping.",
+                PrivatePath(repo_path),
+            )
+            continue
 
-                repo_name = repo_path.name
-                repo_url = get_git_origin_url(repo_path)
-
-                if not repo_url:
-                    log.warning(
-                        "Could not determine remote URL for git repository "
-                        "at %s. Skipping.",
-                        PrivatePath(repo_path),
-                    )
-                    continue
-
-                workspace_path = override_workspace_path or repo_path.parent
-                repo_shallow, repo_depth = resolve_clone_depth(
-                    repo_path,
-                    explicit_shallow=shallow,
-                    explicit_depth=depth,
-                )
-                found_repos.append(
-                    _FoundRepo(
-                        repo_name,
-                        repo_url,
-                        workspace_path,
-                        repo_shallow,
-                        repo_depth,
-                    ),
-                )
-    else:
-        for item in scan_dir.iterdir():
-            git_path = item / ".git"
-            if item.is_dir() and (git_path.is_dir() or git_path.is_file()):
-                # Skip worktrees unless explicitly included
-                if not include_worktrees and is_git_worktree(item):
-                    log.debug(
-                        "Skipping git worktree at %s",
-                        PrivatePath(item),
-                    )
-                    continue
-
-                repo_name = item.name
-                repo_url = get_git_origin_url(item)
-
-                if not repo_url:
-                    log.warning(
-                        "Could not determine remote URL for git repository "
-                        "at %s. Skipping.",
-                        PrivatePath(item),
-                    )
-                    continue
-
-                workspace_path = override_workspace_path or scan_dir
-                repo_shallow, repo_depth = resolve_clone_depth(
-                    item,
-                    explicit_shallow=shallow,
-                    explicit_depth=depth,
-                )
-                found_repos.append(
-                    _FoundRepo(
-                        repo_name,
-                        repo_url,
-                        workspace_path,
-                        repo_shallow,
-                        repo_depth,
-                    ),
-                )
+        repo_shallow, repo_depth = resolve_clone_depth(
+            repo_path,
+            explicit_shallow=shallow,
+            explicit_depth=depth,
+        )
+        found_repos.append(
+            _FoundRepo(
+                repo_path.name,
+                repo_url,
+                override_workspace_path or repo_path.parent,
+                repo_shallow,
+                repo_depth,
+            ),
+        )
 
     if not found_repos:
         log.info(
@@ -897,7 +809,7 @@ def discover_repos(
                 )
             except VCSPullError as error:
                 log.error("%s: %s", repo_name, error)  # noqa: TRY400
-                return 0
+                return 1
             workspace_section[repo_name] = new_entry
             if repeated_sections:
                 _add_to_last_section(

@@ -17,6 +17,7 @@ import pytest
 from tests.helpers import write_config
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull.cli import cli
+from vcspull.cli.sync import guess_vcs
 
 
 @pytest.fixture
@@ -1186,16 +1187,6 @@ _PINNED = "{repo: git+https://example.com/fork.git, options: {pin: true}}"
     ("command", "content"),
     [
         (
-            f"add {_CLICK} -w ~/code/",
-            f"~/code/: {{a: b}}\n~/code/: {{click: {_CLICK}}}",
-        ),
-        (
-            f"add {_CLICK} -w ~/code/",
-            f"~/code/: {{a: b}}\n~/code/: {{click: {_PINNED}}}",
-        ),
-        (f"add {_CLICK} -w ./ --no-merge", f"~/work/proj/: {{click: {_CLICK}}}"),
-        (f"add {_CLICK} -w ./ --no-merge", f"~/work/proj/: {{click: {_PINNED}}}"),
-        (
             "add ~/code/jq --alias tool",
             "~/code/: {jq: https://github.com/jqlang/jq.git}",
         ),
@@ -1204,7 +1195,7 @@ _PINNED = "{repo: git+https://example.com/fork.git, options: {pin: true}}"
             "~/code/: {a: b}\n~/code/: {jq: https://github.com/jqlang/jq.git}",
         ),
     ],
-    ids=["present", "pinned", "relabelled", "relabelled-pinned", "alias", "discover"],
+    ids=["alias", "discover"],
 )
 def test_failed_save_of_an_adjusted_file_is_an_error(
     command: str,
@@ -1213,7 +1204,7 @@ def test_failed_save_of_an_adjusted_file_is_an_error(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """These save a merged root, a new label, or an alias, and add no entry."""
+    """These save a merged root or an alias, and add no entry."""
     file = write_config(pathlib.Path.home() / "repos.yaml", f"{content}\n")
     monkeypatch.setattr("vcspull.config._atomic_write", _disk_full)
 
@@ -1226,6 +1217,100 @@ def test_failed_save_of_an_adjusted_file_is_an_error(
     )
     printed = captured.out + captured.err
     assert not re.search("Successfully|adjustments saved|Attached", printed)
+
+
+@pytest.mark.parametrize(
+    ("options", "content", "status", "message"),
+    [
+        ("-w ~/code/", f"~/code/: {{a: b}}\n~/code/: {{click: {_CLICK}}}", 0, ""),
+        ("-w ./", f"~/work/proj/: {{click: {_CLICK}}}", 0, "Nothing to add."),
+        ("-w ./ --pin v1", f"~/work/proj/: {{click: {_CLICK}}}", 1, "'rev: v1'"),
+        ("-w ./ --depth 2", f"~/work/proj/: {{click: {_CLICK}}}", 1, "'depth: 2'"),
+        ("-w ~/code/", f"~/code/: {{click: {_PINNED}}}", 1, f"the URL {_CLICK}"),
+    ],
+    ids=["repeated-root", "other-label", "pin", "depth", "url"],
+)
+def test_add_leaves_an_entry_that_exists_alone(
+    options: str,
+    content: str,
+    status: int,
+    message: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It asks nothing, writes nothing, and says what it did not record."""
+    file = write_config(scoped_cli / "repos.yaml", f"{content}\n")
+
+    command = ["add", _CLICK, *options.split(), "--file", str(file)]
+    assert _exit_status(command) == status
+
+    captured = capsys.readouterr()
+    printed = captured.out + captured.err
+    assert "'click' is already in " in printed
+    assert message in printed
+    assert "Found new repository" not in printed
+    assert file.read_text(encoding="utf-8") == f"{content}\n"
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("add ~/nope --yes", "~/nope does not exist."),
+        ("discover ~/nope --yes", "~/nope does not exist."),
+        ("discover ~/file --yes", "~/file is not a directory."),
+    ],
+)
+def test_a_missing_path_is_an_error(
+    command: str,
+    message: str,
+    scoped_cli: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A script can tell a mistyped path from a repository that was added."""
+    (pathlib.Path.home() / "file").touch()
+    assert _exit_status([*command.split(), "--file", "~/repos.yaml"]) == 1
+    assert message in caplog.text
+
+
+REMOTES = {
+    "https": ("https://e.com/o/a", "git+https://e.com/o/a"),
+    "path": ("/srv/my git/e.git", "git+file:///srv/my%20git/e.git"),
+    "scheme-git": ("git://e.com/b", "git+git://e.com/b"),
+    "scp": ("git@e.com:o/d.git", "git@e.com:o/d.git"),
+    "shorthand": ("gh:o/f", "gh:o/f"),
+    "ssh": ("ssh://git@e.com:22/o/c", "git+ssh://git@e.com:22/o/c"),
+}
+
+
+def test_add_and_discover_record_the_same_url(
+    scoped_cli: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both write a URL that ``sync`` takes for git's, as the checkout has it."""
+    home = pathlib.Path.home()
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / ".gitconfig"))
+    for name, (remote, _) in REMOTES.items():
+        checkout = str(home / "code" / name)
+        subprocess.run(["git", "init", "-q", checkout], check=True)
+        config = ["config", "remote.origin.url", remote]
+        subprocess.run(["git", "-C", checkout, *config], check=True)
+    shorthand = ["config", "--global", "url.https://e.com/.insteadOf", "gh:"]
+    subprocess.run(["git", *shorthand], check=True)
+
+    assert _exit_status(["discover", "~/code", "--yes", "--file", "~/one.yaml"]) == 0
+    for name in REMOTES:
+        add = ["add", f"~/code/{name}", "--yes", "--file", "~/two.yaml"]
+        assert _exit_status(add) == 0
+
+    one, two = (
+        DuplicateAwareConfigReader.from_file(home / file).content["~/code/"]
+        for file in ("one.yaml", "two.yaml")
+    )
+    assert one == two
+    assert {name: entry["repo"] for name, entry in one.items()} == {
+        name: url for name, (_, url) in REMOTES.items()
+    }
+    assert {guess_vcs(entry["repo"]) for entry in one.values()} == {"git"}
+    assert list(one) == list(REMOTES)
 
 
 def test_alias_is_added_next_to_the_entries_of_a_repeated_root(

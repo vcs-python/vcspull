@@ -279,45 +279,66 @@ def _resolve_workspace_path(
     return cwd
 
 
-def _detect_git_remote(repo_path: pathlib.Path) -> str | None:
-    """Return the ``origin`` remote URL for a Git repository if available."""
+def _read_origin_url(repo_path: pathlib.Path) -> str | None:
+    """Return the URL of ``origin`` as the repository's own config has it.
+
+    That is not what ``url.<base>.insteadOf`` makes of it on this machine.
+    """
     try:
         result = subprocess.run(
-            ["git", "-C", str(repo_path), "remote", "get-url", "origin"],
+            ["git", "config", "--get", "remote.origin.url"],
+            cwd=repo_path,
             check=True,
             capture_output=True,
             text=True,
         )
-    except FileNotFoundError:
-        log.debug("git executable not found when inspecting %s", repo_path)
+    except (subprocess.CalledProcessError, OSError) as error:
+        log.debug("No origin URL for %s: %s", PrivatePath(repo_path), error)
         return None
-    except subprocess.CalledProcessError:
-        log.debug("No git remote 'origin' configured for %s", repo_path)
-        return None
-
     remote = result.stdout.strip()
+    if remote.startswith("."):
+        remote = str((repo_path / remote).resolve())
     return remote or None
 
 
+def get_git_origin_url(repo_path: pathlib.Path) -> str | None:
+    """Return the URL to record for a git checkout, or ``None`` without ``origin``.
+
+    Examples
+    --------
+    >>> get_git_origin_url(tmp_path) is None
+    True
+    """
+    return _normalize_detected_url(_read_origin_url(repo_path))[1] or None
+
+
 def _normalize_detected_url(remote: str | None) -> tuple[str, str]:
-    """Return display and config URLs derived from a detected remote."""
+    """Return display and config URLs derived from a detected remote.
+
+    ``git+`` marks a URL as git's where its scheme alone does not.
+
+    Examples
+    --------
+    >>> _normalize_detected_url("https://example.com/flask")
+    ('https://example.com/flask', 'git+https://example.com/flask')
+    >>> _normalize_detected_url("ssh://git@example.com/flask")[1]
+    'git+ssh://git@example.com/flask'
+    >>> _normalize_detected_url("/srv/git/flask")[1]
+    'git+file:///srv/git/flask'
+    >>> _normalize_detected_url("git@example.com:pallets/flask")[1]
+    'git@example.com:pallets/flask'
+    >>> _normalize_detected_url("hg+https://example.com/flask")[1]
+    'hg+https://example.com/flask'
+    """
     if remote is None:
         return "", ""
 
-    display_url = remote
-    config_url = remote
-
     normalized = remote.strip()
-
-    if normalized and not normalized.startswith("git+"):
-        if normalized.startswith(("http://", "https://", "file://")):
-            config_url = f"git+{normalized}"
-        else:
-            config_url = normalized
-    elif normalized:
-        config_url = normalized
-
-    return display_url, config_url
+    if normalized.startswith("/"):
+        return remote, f"git+{pathlib.Path(normalized).as_uri()}"
+    if normalized.startswith(("http://", "https://", "file://", "ssh://", "git://")):
+        return remote, f"git+{normalized}"
+    return remote, normalized
 
 
 class ParsedRepoUrl(t.NamedTuple):
@@ -1232,6 +1253,37 @@ def _entry_url(value: object) -> str:
     return _normalize_detected_url(_extract_current_url(value))[1]
 
 
+def _unrecorded_options(
+    value: object, *, url: str | None, rev: str | None, depth: int | None
+) -> list[str]:
+    """Return what ``add`` was asked to record and an existing entry lacks.
+
+    Examples
+    --------
+    >>> entry = {"repo": "git+https://e.com/a", "working_copy": {"rev": "v1"}}
+    >>> _unrecorded_options(entry, url="git+https://e.com/a", rev="v1", depth=None)
+    []
+    >>> _unrecorded_options(entry, url="git+https://e.com/b", rev="v2", depth=1)
+    ['the URL git+https://e.com/b', "'rev: v2'", "'depth: 1'"]
+    """
+    entry = value if isinstance(value, collections.abc.Mapping) else {}
+
+    def recorded(section: str, key: str) -> object:
+        options = entry.get(section)
+        return (
+            options.get(key) if isinstance(options, collections.abc.Mapping) else None
+        )
+
+    unrecorded = []
+    if url is not None and url != _entry_url(value):
+        unrecorded.append(f"the URL {url}")
+    if rev is not None and str(recorded("working_copy", "rev")) != rev:
+        unrecorded.append(f"'rev: {rev}'")
+    if depth is not None and recorded("git", "depth") != depth:
+        unrecorded.append(f"'depth: {depth}'")
+    return unrecorded
+
+
 class _AttachFlags(t.NamedTuple):
     """CLI flags forbidden when attaching an alias to an existing entry.
 
@@ -1628,13 +1680,16 @@ def _attach_alias(
     explicit: bool = False,
     checked: list[tuple[str, object]] | None = None,
     expanded: dict[str, list[ConfigDict]] | None = None,
-) -> None:
-    """Write *alias* onto *located* without altering any other entry or key order."""
+) -> bool:
+    """Write *alias* onto *located* without altering any other entry or key order.
+
+    Return False if the alias is refused.
+    """
     name = located.name
     entry = _attached_entry(located.value, alias)
     if entry is None:
         log.error("Cannot attach alias to '%s': unsupported entry", name)
-        return
+        return False
 
     edited, unsafe = [], None
     if checked is None:
@@ -1652,7 +1707,7 @@ def _attach_alias(
         )
         if refusal:
             log.error("%s", _refusal_line(name, alias, refusal, attaching=True))
-            return
+            return False
         edited, unsafe = _attach_edit(
             items,
             located,
@@ -1676,7 +1731,7 @@ def _attach_alias(
                 attaching=True,
             ),
         )
-        return
+        return False
     if warning := project_handle_warning(
         known, name, alias, identity=located.identity, target=target
     ):
@@ -1691,7 +1746,7 @@ def _attach_alias(
             colors.muted(display_config_path),
             located.label,
         )
-        return
+        return True
     with writing_config(target):
         save_config_items(target, edited, sort_keys=False)
     log.info(
@@ -1702,6 +1757,7 @@ def _attach_alias(
         colors.muted(display_config_path),
         located.label,
     )
+    return True
 
 
 _LoadedFile = tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]
@@ -1735,6 +1791,8 @@ class _Preflight(t.NamedTuple):
         Cached expanded repository entries by real file path.
     loaded : _LoadedFile | None
         Pre-read target file contents when adding a new entry.
+    unchanged : bool
+        Whether the entry has the alias already.
     """
 
     plan: _AliasPlan
@@ -1744,6 +1802,7 @@ class _Preflight(t.NamedTuple):
     edited: list[tuple[str, object]] | None = None
     expanded: dict[str, list[ConfigDict]] | None = None
     loaded: _LoadedFile | None = None
+    unchanged: bool = False
 
 
 def _preflight_alias(
@@ -1847,6 +1906,8 @@ def _preflight_alias(
                 known,
                 located,
             )
+        if _own_alias(located.value, located.name) == alias:
+            return _Preflight(plan, None, known, located, unchanged=True)
 
     refusal = _alias_refusal(
         located.value if located else None,
@@ -1979,7 +2040,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
     repo_input = getattr(args, "repo_path", None)
     if repo_input is None:
         log.error("A repository path or URL must be provided.")
-        return 0
+        return 1
 
     cwd = pathlib.Path.cwd()
     repo_path = expand_dir(pathlib.Path(repo_input), cwd=cwd)
@@ -2009,11 +2070,11 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 )
                 return 1
             log.error("Repository path %s does not exist.", PrivatePath(repo_path))
-            return 0
+            return 1
 
         if not repo_path.is_dir():
             log.error("Repository path %s is not a directory.", PrivatePath(repo_path))
-            return 0
+            return 1
 
     resolution = _resolve_config_file(getattr(args, "config", None))
     # Discovery messages stay in add_repo, which owns the write, so resolving
@@ -2033,7 +2094,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 "Cannot combine a repository URL argument with --url; "
                 "pass the URL once.",
             )
-            return 0
+            return 1
         parsed_url = _parse_repo_url(repo_input)
         if parsed_url.rev is not None and pin_rev:
             log.error(
@@ -2042,7 +2103,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 parsed_url.rev,
                 pin_rev,
             )
-            return 0
+            return 1
         if parsed_url.unparsed_rev is not None:
             log.error(
                 "Cannot record the revision '@%s' from %s: only pip-style "
@@ -2052,14 +2113,14 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 repo_input,
                 parsed_url.unparsed_rev,
             )
-            return 0
+            return 1
         derived_name = override_name or parsed_url.name
         if derived_name is None:
             log.error(
                 "Could not derive a repository name from %s; pass --name to set one.",
                 repo_input,
             )
-            return 0
+            return 1
         url_rev = parsed_url.rev
         repo_name = derived_name
         display_url, config_url = _normalize_detected_url(parsed_url.url)
@@ -2074,7 +2135,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
         if explicit_url:
             display_url, config_url = _normalize_detected_url(explicit_url)
         else:
-            detected_remote = _detect_git_remote(repo_path)
+            detected_remote = _read_origin_url(repo_path)
             display_url, config_url = _normalize_detected_url(detected_remote)
 
         if not config_url:
@@ -2165,7 +2226,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
     explicit_depth = getattr(args, "depth", None)
     if explicit_depth is not None and explicit_depth < 1:
         log.error("--depth must be a positive integer (got %s)", explicit_depth)
-        return 0
+        return 1
 
     preflight: _Preflight | None = None
     attach_target: _Located | None = None
@@ -2205,9 +2266,12 @@ def handle_add_command(args: argparse.Namespace) -> int:
         if configured is not None:
             for problem in configured.problems:
                 log.warning("%s", problem)
+        if preflight.unchanged:
+            log.info("'%s' already has the alias '%s'.", repo_name, alias_arg)
+            return 0
         if preflight.refusal:
             log.error("%s", preflight.refusal)
-            return 0
+            return 1
         if preflight.plan.target is not None:
             log.info(
                 "'%s' is defined in %s; editing that file.",
@@ -2235,6 +2299,33 @@ def handle_add_command(args: argparse.Namespace) -> int:
             cwd=cwd,
             explicit=explicit_arg,
         )
+        # Nothing is asked about an entry that stays as it is.
+        existing = (
+            _find_key_collision(
+                sections, workspace_path=workspace_path, name=repo_name, cwd=cwd
+            )
+            if alias_arg is None and workspace_settled
+            else None
+        )
+        if existing is not None:
+            unrecorded = _unrecorded_options(
+                existing.value,
+                url=config_url if url_mode or explicit_url else None,
+                rev=url_rev or pin_rev,
+                depth=explicit_depth or (1 if args.shallow else None),
+            )
+            log.log(
+                logging.ERROR if unrecorded else logging.INFO,
+                "'%s' is already in %s, under '%s', with the URL %s.%s",
+                repo_name,
+                PrivatePath(config_file_path),
+                existing.label,
+                _entry_url(existing.value),
+                f" Edit it there to record {' and '.join(unrecorded)}."
+                if unrecorded
+                else " Nothing to add.",
+            )
+            return 1 if unrecorded else 0
 
     question = (
         f"Attach alias '{alias_arg}' to this repository?"
@@ -2419,7 +2510,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
         if preflight is not None and preflight.plan.target is not None
         else args.config
     )
-    add_repo(
+    added = add_repo(
         name=repo_name,
         url=config_url,
         config_file_path_str=target_str,
@@ -2437,7 +2528,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
         preflight=None if prompted else preflight,
         color=color_arg,
     )
-    return 0
+    return 0 if added else 1
 
 
 def _warn_conditional(name: str, file: pathlib.Path) -> None:
@@ -2476,8 +2567,10 @@ def add_repo(
     explicit: bool | None = None,
     preflight: _Preflight | None = None,
     color: str = "auto",
-) -> None:
+) -> bool:
     """Add a repository to the vcspull configuration.
+
+    Return False if the entry is refused.
 
     Parameters
     ----------
@@ -2524,6 +2617,7 @@ def add_repo(
     ...     dry_run=True,
     ...     color="never",
     ... )
+    True
     >>> cfg.exists()
     False
     """
@@ -2582,7 +2676,7 @@ def add_repo(
                 redirected = True
         if preflight.refusal:
             log.error("%s", preflight.refusal)
-            return
+            return False
 
     attaching_existing = (
         alias is not None and preflight is not None and preflight.located is not None
@@ -2603,7 +2697,7 @@ def add_repo(
 
     if attaching_existing and preflight is not None and preflight.located is not None:
         attach_file = preflight.plan.target or config_file_path
-        _attach_alias(
+        return _attach_alias(
             located=preflight.located,
             items=preflight.plan.items,
             alias=alias,
@@ -2617,7 +2711,6 @@ def add_repo(
             checked=preflight.edited,
             expanded=preflight.expanded,
         )
-        return
 
     known = preflight.known if preflight is not None else []
     conditional_file: pathlib.Path | None = None
@@ -2677,7 +2770,7 @@ def add_repo(
         )
     except VCSPullError as error:
         log.error("%s: %s", name, error)  # noqa: TRY400
-        return
+        return False
 
     def _ensure_workspace_label_for_merge(
         config_data: dict[str, object],
@@ -2804,7 +2897,7 @@ def add_repo(
                     colors.warning("→"),
                     colors.muted(display_config_path),
                 )
-            return
+            return True
         elif add_action == AddAction.SKIP_EXISTING:
             current_url = _extract_current_url(existing_config)
 
@@ -2830,11 +2923,11 @@ def add_repo(
                     colors.warning("→"),
                     colors.muted(display_config_path),
                 )
-            return
+            return True
 
         if conditional_file is not None:
             _warn_conditional(name, conditional_file)
-            return
+            return True
 
         if (
             alias is not None
@@ -2853,7 +2946,7 @@ def add_repo(
             )
         ):
             log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
-            return
+            return False
 
         workspace_section[name] = copy.deepcopy(new_repo_entry)
 
@@ -2867,7 +2960,7 @@ def add_repo(
                 colors.highlight(workspace_label),
                 alias_note,
             )
-            return
+            return True
 
         with writing_config(config_file_path):
             save_config(config_file_path, raw_config)
@@ -2880,7 +2973,7 @@ def add_repo(
             colors.highlight(workspace_label),
             alias_note,
         )
-        return
+        return True
 
     ordered_items = _build_ordered_items(top_level_items, raw_config)
 
@@ -2928,7 +3021,7 @@ def add_repo(
                     colors.success("✓"),
                     colors.muted(display_config_path),
                 )
-        return
+        return True
     elif no_merge_add_action == AddAction.SKIP_EXISTING:
         current_url = _extract_current_url(existing_config)
 
@@ -2955,11 +3048,11 @@ def add_repo(
                     colors.success("✓"),
                     colors.muted(display_config_path),
                 )
-        return
+        return True
 
     if conditional_file is not None:
         _warn_conditional(name, conditional_file)
-        return
+        return True
 
     target_section = root_entries(
         config_file_path, workspace_label, ordered_items[target_index]["section"]
@@ -2977,7 +3070,7 @@ def add_repo(
         )
     ):
         log.error("Cannot add '%s': %s", name, _with_next_step(conflict))
-        return
+        return False
 
     target_section[name] = copy.deepcopy(new_repo_entry)
     workspace_section_view[name] = copy.deepcopy(new_repo_entry)
@@ -2992,7 +3085,7 @@ def add_repo(
             colors.highlight(workspace_label),
             alias_note,
         )
-        return
+        return True
 
     with writing_config(config_file_path):
         _save_ordered_items(config_file_path, ordered_items)
@@ -3005,3 +3098,4 @@ def add_repo(
         colors.highlight(workspace_label),
         alias_note,
     )
+    return True

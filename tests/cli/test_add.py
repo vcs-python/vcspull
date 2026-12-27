@@ -2557,7 +2557,8 @@ def test_add_alias_replaces_redundant_self_alias_and_refuses_attaching_own_name(
     # Guard builtins.input so any unexpected confirmation prompt fails immediately.
     monkeypatch.setattr(builtins, "input", forbid_prompt)
     caplog.set_level(logging.INFO)
-    cli(["add", str(home / "work" / "libtmux" / "docs"), "--alias", "docs"])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", str(home / "work" / "libtmux" / "docs"), "--alias", "docs"])
     errors = [
         _strip_ansi(r.getMessage())
         for r in caplog.records
@@ -2668,12 +2669,6 @@ ATTACH_REFUSAL_CASES: list[AttachRefusalCase] = [
         "existing_alias_explicit_outside",
         [],
         "~/outside.yaml (explicit scope)",
-    ),
-    AttachRefusalCase(
-        "entry-already-has-same-alias",
-        "existing_alias_same",
-        [],
-        "already has the alias 'libtmux-docs'",
     ),
     AttachRefusalCase(
         "entry-is-pinned",
@@ -2805,12 +2800,6 @@ def test_add_attach_refusal_matrix_before_prompt(
         )
         dash_f = ["-f", str(outside)]
         watched.append(outside)
-    elif setup_kind == "existing_alias_same":
-        f = write_config(
-            home / ".vcspull.yaml",
-            f"~/work/libtmux/:\n  docs:\n    repo: {url}\n    alias: libtmux-docs\n",
-        )
-        watched.append(f)
     elif setup_kind == "pinned":
         f = write_config(
             home / ".vcspull.yaml",
@@ -2830,7 +2819,8 @@ def test_add_attach_refusal_matrix_before_prompt(
     # Guard builtins.input to prove refusal happens before asking any question.
     monkeypatch.setattr(builtins, "input", forbid_prompt)
     caplog.set_level(logging.INFO)
-    cli(["add", str(checkout), "--alias", "libtmux-docs", *dash_f, *cli_extra])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", str(checkout), "--alias", "libtmux-docs", *dash_f, *cli_extra])
 
     errors = [
         _strip_ansi(r.getMessage())
@@ -2841,6 +2831,33 @@ def test_add_attach_refusal_matrix_before_prompt(
     assert expected_error in errors[0]
     for p, content in snapshots.items():
         assert p.read_text(encoding="utf-8") == content
+
+
+def test_add_attach_same_alias_again_is_not_an_error(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A script can run the same ``add --alias`` twice."""
+    home = _alias_sandbox(tmp_path, monkeypatch)
+    caplog.set_level(logging.INFO)
+    config_file = write_config(
+        home / ".vcspull.yaml",
+        "~/work/libtmux/:\n  docs: git+https://github.com/libtmux/docs.git\n",
+    )
+    command = [
+        "add",
+        str(home / "work" / "libtmux" / "docs"),
+        "--alias",
+        "libtmux-docs",
+    ]
+    cli([*command, "--yes"])
+    before = config_file.read_text(encoding="utf-8")
+    assert "alias: libtmux-docs" in before
+
+    cli(command)
+    assert "'docs' already has the alias 'libtmux-docs'." in caplog.text
+    assert config_file.read_text(encoding="utf-8") == before
 
 
 def test_add_attach_reload_loader_gate_before_prompt(
@@ -2877,7 +2894,8 @@ def test_add_attach_reload_loader_gate_before_prompt(
     # Guard builtins.input so a late check after prompting fails the test.
     monkeypatch.setattr(builtins, "input", forbid_prompt)
     caplog.set_level(logging.INFO)
-    cli(["add", str(home / "work" / "docs"), "--alias", "libtmux-docs"])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", str(home / "work" / "docs"), "--alias", "libtmux-docs"])
 
     errors = [
         _strip_ansi(r.getMessage())
@@ -2946,7 +2964,8 @@ def test_add_with_alias_refuses_shared_handle_and_warns_on_project_holder(
     # Guard builtins.input so pre-prompt refusals never reach confirmation.
     monkeypatch.setattr(builtins, "input", forbid_prompt)
     caplog.set_level(logging.INFO)
-    cli(["add", str(repo_dir), "--alias", "taken-handle"])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", str(repo_dir), "--alias", "taken-handle"])
     errors = [
         _strip_ansi(r.getMessage())
         for r in caplog.records
@@ -2965,7 +2984,8 @@ def test_add_with_alias_refuses_shared_handle_and_warns_on_project_holder(
         "    alias: local-dup\n",
     )
     caplog.clear()
-    cli(["add", str(repo_dir), "--alias", "local-dup", "-f", str(local_manifest)])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", str(repo_dir), "--alias", "local-dup", "-f", str(local_manifest)])
     local_errors = [
         _strip_ansi(r.getMessage())
         for r in caplog.records
@@ -3023,7 +3043,8 @@ def test_add_url_mode_with_alias_and_interactive_workspace_mismatch_refusal(
     )
     monkeypatch.setattr(builtins, "input", lambda _prompt="": "2")
     caplog.set_level(logging.INFO)
-    cli(["add", "https://github.com/pallets/flask.git", "--alias", "pallets-flask"])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", "https://github.com/pallets/flask.git", "--alias", "pallets-flask"])
     errors = [
         _strip_ansi(r.getMessage())
         for r in caplog.records

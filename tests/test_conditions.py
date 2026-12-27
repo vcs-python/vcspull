@@ -1058,7 +1058,8 @@ def test_commands_that_write_accept_the_home_of_another_machines_user(
     assert section["ripgrep"]["alias"] == "rg"
 
     # Its alias is still taken, and without a condition its home is a mistake.
-    cli(["add", "~/code/jq", "--alias", "web", "--yes"])
+    with pytest.raises(SystemExit, match="1"):
+        cli(["add", "~/code/jq", "--alias", "web", "--yes"])
     assert "alias 'web' equals the alias of '~nosuchuser/app'" in caplog.text
     write_config(path, f"~/code/:\n{entry}}}\n")
     with pytest.raises(SystemExit):
@@ -1855,14 +1856,16 @@ def test_add_alias_counts_a_definition_that_a_condition_hands_over_to(
         home / ".config" / "vcspull" / "conditional.yaml",
         f"~/code/:\n  flask: {{repo: {FLASK}, if: {{username: deploy}}}}\n",
     )
-    cli(add)
+    with pytest.raises(SystemExit, match="1"):
+        cli(add)
     assert (
         "alias 'fl' equals the alias of '~/code/flask' "
         "(alias, ~/.config/vcspull/base.yaml (user scope))"
     ) in caplog.text
     second.unlink()
     caplog.clear()
-    cli(add)
+    with pytest.raises(SystemExit, match="1"):
+        cli(add)
     assert "alias 'fl' equals the alias of '~/code/flask'" in caplog.text
 
     # A definition above both that has no condition frees the alias everywhere.
