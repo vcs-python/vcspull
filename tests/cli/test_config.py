@@ -270,6 +270,43 @@ def test_fmt_write_skips_discovered_escaping_project_config(
     assert escaping.read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize("root", ["~", "'~'", "~/"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "add git+https://e.com/n --workspace ./ --yes",
+        "discover . --yes",
+        "fmt --write",
+        "fmt --all --write",
+        "migrate --write",
+        "migrate --all --write",
+    ],
+)
+def test_project_file_for_the_home_directory_is_not_edited(
+    command: str,
+    root: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """However a project file spells the home directory, it is outside the project."""
+    (pathlib.Path.home() / ".vcspull.yaml").unlink()
+    content = f"{root}:\n  .ssh: {{url: git+https://e.com/x, rev: main}}\n"
+    project_file = write_config(scoped_cli / ".vcspull.yaml", content)
+    subprocess.run(["git", "init", "--quiet", "new"], check=True)
+    subprocess.run(
+        ["git", "-C", "new", "remote", "add", "origin", "https://e.com/new"],
+        check=True,
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(command.split())
+
+    assert project_file.read_text(encoding="utf-8") == content
+    capsys.readouterr()
+    cli(["config", "ls"])
+    assert "(outside directory, skipped)" in capsys.readouterr().out
+
+
 def test_discover_and_add_guard_project_targets(
     scoped_cli: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
