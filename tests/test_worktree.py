@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import typing as t
 
@@ -4249,3 +4250,50 @@ def test_emit_plan_entry_aligns_visible_columns_with_ansi_colors(
         for plain, ref in zip(plain_lines, refs, strict=True)
     ]
     assert offsets == [25, 25]
+
+
+def test_worktree_sync_after_its_folder_was_deleted(
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Git keeps a record of the worktree, and ``worktree add`` failed on it."""
+    from vcspull._internal.worktree_sync import sync_all_worktrees
+
+    git_repo.run(["tag", "v1"])
+    git_repo.run(["branch", "feature"])
+    config: list[WorktreeConfigDict] = [
+        {"dir": "tagged", "tag": "v1"},
+        {"dir": "feature", "branch": "feature"},
+        {"dir": "locked", "tag": "v1"},
+    ]
+    assert sync_all_worktrees(git_repo.path, config, tmp_path).created == 3
+    commit = ["commit", "--quiet", "--allow-empty", "--message", "only here"]
+    identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+    subprocess.run(["git", *identity, *commit], cwd=tmp_path / "tagged", check=True)
+    git_repo.run(["worktree", "lock", str(tmp_path / "locked")])
+    for name in ("tagged", "feature", "locked"):
+        shutil.rmtree(tmp_path / name)
+
+    for dry_run in (True, False):
+        result = sync_all_worktrees(git_repo.path, config, tmp_path, dry_run=dry_run)
+        tagged, feature, locked = result.entries
+        assert (result.created, result.errors) == (2, 1)
+        assert [subject for _, subject in tagged.left_commits] == ["only here"]
+        assert feature.left_commits == []
+        assert "locked" in (locked.error or "")
+        assert (tmp_path / "tagged").exists() is not dry_run
+
+
+def test_worktree_for_a_branch_that_is_checked_out_elsewhere(
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+) -> None:
+    """The plan promised to create it, and git then refused."""
+    from vcspull._internal.worktree_sync import plan_worktree_sync
+
+    branch = git_repo.run(["branch", "--show-current"]).strip()
+    [entry] = plan_worktree_sync(
+        git_repo.path, [{"dir": "again", "branch": branch}], tmp_path
+    )
+    assert entry.action is WorktreeAction.ERROR
+    assert f"branch {branch!r} is checked out in" in (entry.error or "")

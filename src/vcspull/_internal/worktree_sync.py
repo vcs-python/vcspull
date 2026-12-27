@@ -20,6 +20,7 @@ from libvcs import (
 from libvcs.sync.git import GitSync
 
 from vcspull import exc
+from vcspull._internal.private_path import PrivatePath, shell_path
 from vcspull._internal.sync import (
     checkout_settings,
     create_sync_project,
@@ -740,6 +741,8 @@ def plan_worktree_sync(
                 )
             )
             if not entry.exists:
+                branch = None if config.get("detach") else config.get("branch")
+                _check_new_worktree(repo_path, entry.worktree_path, branch)
                 entry.action = WorktreeAction.CREATE
                 entry.detail = "missing"
                 continue
@@ -903,6 +906,9 @@ def sync_worktree(
             repo_path, path if exists else repo_path, repo_config
         )
         if not exists:
+            branch = None if wt_config.get("detach") else wt_config.get("branch")
+            _check_new_worktree(repo_path, path, branch)
+            _forget_deleted_worktree(repo_path, path)
             entry.result = project.create_worktree(
                 path,
                 target=target,
@@ -1069,6 +1075,7 @@ def sync_all_worktrees(
     if not dry_run:
         require_worktree_authorization(worktrees_config, allow_discard=allow_discard)
     result = WorktreeSyncResult()
+    recorded = {path: fields["HEAD"] for path, fields in _list_worktrees(repo_path)[1:]}
 
     for wt_config in worktrees_config:
         if cancel_event is not None and cancel_event.is_set():
@@ -1096,6 +1103,9 @@ def sync_all_worktrees(
         before = entry.position
         if entry.action == WorktreeAction.UPDATE and before and not before.follows:
             entry.left_commits = unreferenced_commits(repo_path, before.revision)
+        head = recorded.get(entry.worktree_path.resolve())
+        if entry.action == WorktreeAction.CREATE and head:
+            entry.left_commits = unreferenced_commits(repo_path, head)
 
         if entry.action == WorktreeAction.CREATE:
             result.created += 1
@@ -1157,8 +1167,10 @@ def left_commits_text(commits: list[tuple[str, str]], *, verb: str = "leaves") -
     )
 
 
-def _read_worktrees(repo_path: pathlib.Path) -> dict[pathlib.Path, str | None]:
-    """Return the linked worktrees of a repository, and why each is locked."""
+def _list_worktrees(
+    repo_path: pathlib.Path,
+) -> list[tuple[pathlib.Path, dict[str, str]]]:
+    """Return the folder and the attributes of each worktree, the main one first."""
     try:
         result = subprocess.run(
             ["git", "worktree", "list", "--porcelain"],
@@ -1169,15 +1181,52 @@ def _read_worktrees(repo_path: pathlib.Path) -> dict[pathlib.Path, str | None]:
             check=True,
         )
     except (subprocess.CalledProcessError, OSError):
-        return {}
+        return []
+    blocks = (
+        dict(line.partition(" ")[::2] for line in block.splitlines())
+        for block in result.stdout.strip().split("\n\n")
+    )
+    return [(pathlib.Path(fields["worktree"]).resolve(), fields) for fields in blocks]
 
-    worktrees: dict[pathlib.Path, str | None] = {}
+
+def _read_worktrees(repo_path: pathlib.Path) -> dict[pathlib.Path, str | None]:
+    """Return the linked worktrees of a repository, and why each is locked."""
     # The first is the main worktree, also when repo_path is a linked one.
-    for block in result.stdout.strip().split("\n\n")[1:]:
-        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
-        worktrees[pathlib.Path(fields["worktree"]).resolve()] = fields.get("locked")
+    linked = _list_worktrees(repo_path)[1:]
+    worktrees = {path: fields.get("locked") for path, fields in linked}
     worktrees.pop(repo_path.resolve(), None)
     return worktrees
+
+
+def _check_new_worktree(
+    repo_path: pathlib.Path, path: pathlib.Path, branch: str | None
+) -> None:
+    """Raise if git would refuse to create a worktree at *path* for *branch*."""
+    for other, fields in _list_worktrees(repo_path):
+        if other == path.resolve():
+            if "locked" in fields:
+                message = "its folder is gone, but the worktree is locked"
+                raise exc.WorktreeConfigError(message)
+        elif branch is not None and fields.get("branch") == f"refs/heads/{branch}":
+            message = f"branch {branch!r} is checked out in {PrivatePath(other)}"
+            if not other.exists():
+                prune = f"git -C {shell_path(repo_path)} worktree prune"
+                message += f", which is gone. To forget it: {prune}"
+            raise exc.WorktreeConfigError(message)
+
+
+def _forget_deleted_worktree(repo_path: pathlib.Path, path: pathlib.Path) -> None:
+    """Drop git's record of a worktree at *path*, whose folder was deleted.
+
+    Git refuses to create another one there while the record exists.
+    """
+    if path.resolve() in _read_worktrees(repo_path):
+        subprocess.run(
+            ["git", "worktree", "remove", "--", str(path)],
+            cwd=repo_path,
+            capture_output=True,
+            check=True,
+        )
 
 
 def list_existing_worktrees(repo_path: pathlib.Path) -> list[pathlib.Path]:

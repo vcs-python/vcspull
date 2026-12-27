@@ -40,6 +40,10 @@ Branch updates are fast-forward only. A matching commit is not drift, even
 when its branch or tag name differs. `detach: true` keeps a branch target
 detached, and `remote` chooses the branch's fetch source.
 
+If you delete the folder of a worktree, the next sync creates it again. Commits that
+only the deleted worktree had are named, with the command that keeps them. A worktree
+that you locked with `git worktree lock` is an error instead.
+
 Each worktree accepts the same `sync` policies as {ref}`cli-sync`:
 `drift: keep` leaves an existing checkout untouched; `drift: warn` also logs
 when its resolved target differs. The default `dirty: abort` blocks updates
