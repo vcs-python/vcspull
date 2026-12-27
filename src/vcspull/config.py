@@ -16,7 +16,13 @@ import pathlib
 import subprocess
 import tempfile
 import typing as t
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Hashable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 
 import yaml
 from libvcs.cmd.git_filter import Combine, parse_filter
@@ -1074,6 +1080,61 @@ def _syntax_problem(error: yaml.YAMLError | json.JSONDecodeError) -> str:
     )
 
 
+def read_config(
+    file: pathlib.Path,
+    *,
+    text: str | None = None,
+    missing_ok: bool = False,
+) -> DuplicateAwareConfigReader:
+    r"""Return the parsed *file*, for every command that reads or edits one.
+
+    *text* is what the file is about to hold, if that is not what it holds now.
+    With *missing_ok*, a file that does not exist reads as an empty one, for the
+    commands that can create it.
+
+    Raises
+    ------
+    exc.VCSPullError
+        When *file* is not a readable YAML or JSON file with a mapping at the top.
+        The message names the file and the reason.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "repos.yaml"
+    >>> read_config(config_file, missing_ok=True).content
+    {}
+    >>> _ = config_file.write_text("- flask\n", encoding="utf-8")
+    >>> read_config(config_file)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: .../repos.yaml: expected workspace roots at the top
+    >>> read_config(tmp_path / "repos.txt", missing_ok=True)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: .../repos.txt: expected a .yaml, .yml, or .json file
+    """
+    fmt = config_format_from_path(file)
+    cause: Exception | None = None
+    if fmt is None:
+        problem = "expected a .yaml, .yml, or .json file"
+    else:
+        try:
+            content = file.read_text(encoding="utf-8") if text is None else text
+            return DuplicateAwareConfigReader.from_text(content, fmt)
+        except (yaml.YAMLError, json.JSONDecodeError) as error:
+            cause, problem = error, _syntax_problem(error)
+        except UnicodeDecodeError as error:
+            cause, problem = error, "not UTF-8 text"
+        except TypeError as error:
+            cause, problem = error, "expected workspace roots at the top"
+        except OSError as error:
+            if missing_ok and isinstance(error, FileNotFoundError):
+                return DuplicateAwareConfigReader({})
+            cause, problem = error, error.strerror or str(error)
+    msg = f"{PrivatePath(file)}: {problem}"
+    raise exc.VCSPullError(msg) from cause
+
+
 _REPEATED_KEY_MSG = "%s: %s is repeated; only its last value is used"
 
 
@@ -1209,29 +1270,12 @@ def _load_file_repos(
 ) -> list[ConfigDict]:
     """Read one config file (or *text* override) and expand its entries."""
     fmt = config_format_from_path(file)
-    if fmt is None:
-        format_message = f"{file}: expected a .yaml, .yml, or .json file"
-        raise exc.VCSPullError(format_message)
-    try:
-        if text is None:
-            reader = DuplicateAwareConfigReader.from_file(file)
-            config_content = reader.content
-            duplicate_roots = reader.duplicate_sections
-            for location in reader.repeated_keys:
-                warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
-        else:
-            config_content, duplicate_roots, _top_level_items = (
-                DuplicateAwareConfigReader.load_text_with_duplicates(text, fmt)
-            )
-    except (yaml.YAMLError, json.JSONDecodeError) as error:
-        syntax_message = f"{file}: {_syntax_problem(error)}"
-        raise exc.VCSPullError(syntax_message) from error
-    except UnicodeDecodeError as error:
-        encoding_message = f"{file}: not UTF-8 text"
-        raise exc.VCSPullError(encoding_message) from error
-    except OSError as error:
-        read_message = f"{file}: {error.strerror or error}"
-        raise exc.VCSPullError(read_message) from error
+    reader = read_config(file, text=text)
+    config_content = reader.content
+    duplicate_roots = reader.duplicate_sections
+    if text is None:
+        for location in reader.repeated_keys:
+            warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
     _check_roots_are_text(file, config_content, text)
 
     if duplicate_roots:
@@ -1239,7 +1283,7 @@ def _load_file_repos(
         with contextlib.suppress(
             yaml.constructor.ConstructorError, TypeError, NotImplementedError
         ):
-            if text is None:
+            if text is None or fmt is None:
                 full_occurrences = DuplicateAwareConfigReader.load_items(file)
             else:
                 full_occurrences = DuplicateAwareConfigReader.parse_items(text, fmt)
@@ -1265,12 +1309,12 @@ def _load_file_repos(
                 problem = misplaced_conditions(section.items()) or _shape_problem(
                     section
                 )
-                invalid_message = f"{file}: {problem}"
+                invalid_message = f"{PrivatePath(file)}: {problem}"
                 raise exc.VCSPullError(invalid_message)
             try:
                 extract_repos(section, cwd=cwd)
             except exc.VCSPullError as error:
-                location_message = f"{file}: {error}"
+                location_message = f"{PrivatePath(file)}: {error}"
                 raise exc.VCSPullError(location_message) from error
 
     if merge_duplicates:
@@ -1327,15 +1371,15 @@ def _load_file_repos(
             )
 
     if problem := misplaced_conditions(config_content.items()):
-        misplaced_message = f"{file}: {problem}"
+        misplaced_message = f"{PrivatePath(file)}: {problem}"
         raise exc.VCSPullError(misplaced_message)
     if not is_valid_config(config_content):
-        invalid_message = f"{file}: {_shape_problem(config_content)}"
+        invalid_message = f"{PrivatePath(file)}: {_shape_problem(config_content)}"
         raise exc.VCSPullError(invalid_message)
     try:
         repos = extract_repos(config_content, cwd=cwd)
     except exc.VCSPullError as error:
-        location_message = f"{file}: {error}"
+        location_message = f"{PrivatePath(file)}: {error}"
         raise exc.VCSPullError(location_message) from error
     if notices is not None and merge_duplicates:
         for root_label, occurrences in duplicate_roots.items():
@@ -2582,7 +2626,7 @@ def _load_known_entries(
             repos = _load_silently(source.path, cwd)
         except _LOAD_ERRORS as e:
             reason = shorten_reason(
-                " ".join(str(e).split()).removeprefix(f"{source.path}: ")
+                " ".join(str(e).split()).removeprefix(f"{PrivatePath(source.path)}: ")
             )
             record_problem(
                 f"{PrivatePath(source.path)} could not be read ({reason}); "

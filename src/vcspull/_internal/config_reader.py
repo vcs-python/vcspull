@@ -343,6 +343,13 @@ def _duplicate_tracking_construct_mapping(
         )
         at_root = node is loader._root_mapping_node
         key = _root_key(loader, key_node) if at_root else construct(key_node)
+        if not isinstance(key, collections.abc.Hashable):
+            raise yaml.constructor.ConstructorError(
+                None,
+                None,
+                "found unhashable key",
+                key_node.start_mark,
+            )
         value = construct(value_node)
 
         # Only track keys that are direct children of the root mapping
@@ -521,30 +528,34 @@ class DuplicateAwareConfigReader(ConfigReader):
         )
 
     @classmethod
-    def load_text_with_duplicates(
-        cls,
-        content: str,
-        fmt: FormatLiteral,
-    ) -> tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]:
-        r"""Parse *content* in *fmt*, returning duplicate top-level sections.
+    def from_text(cls, content: str, fmt: FormatLiteral) -> DuplicateAwareConfigReader:
+        r"""Parse *content* in *fmt*, recording what a plain load would lose.
+
+        Raises
+        ------
+        TypeError
+            When *content* does not hold a mapping at the top level.
 
         Examples
         --------
         >>> text = "~/a/:\n  x: u\n~/a/:\n  y: v\n"
-        >>> _data, duplicates, _items = (
-        ...     DuplicateAwareConfigReader.load_text_with_duplicates(text, "yaml")
-        ... )
-        >>> sorted(duplicates)
+        >>> reader = DuplicateAwareConfigReader.from_text(text, "yaml")
+        >>> sorted(reader.duplicate_sections)
         ['~/a/']
+        >>> DuplicateAwareConfigReader.from_text('["~/a/"]', "json")
+        Traceback (most recent call last):
+        ...
+        TypeError: Loaded configuration is not a mapping
         """
         if fmt == "yaml":
-            reader = cls._from_yaml(content)
-            return reader.content, reader.duplicate_sections, reader.top_level_items
-        loaded = ConfigReader._load(fmt, content)
-        if not isinstance(loaded, dict):
+            return cls._from_yaml(content)
+        data, repeated_keys = _parse_json(content)
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
             msg = "Loaded configuration is not a mapping"
             raise TypeError(msg)
-        return loaded, {}, []
+        return cls(data, repeated_keys=repeated_keys)
 
     @classmethod
     def from_file(cls, path: pathlib.Path) -> DuplicateAwareConfigReader:
@@ -562,11 +573,7 @@ class DuplicateAwareConfigReader(ConfigReader):
         if fmt is None:
             msg = f"{path.suffix} not supported in {path}"
             raise NotImplementedError(msg)
-        content = path.read_text(encoding="utf-8")
-        if fmt == "yaml":
-            return cls._from_yaml(content)
-        data, repeated_keys = _parse_json(content)
-        return cls(t.cast("RawConfigData", data), repeated_keys=repeated_keys)
+        return cls.from_text(path.read_text(encoding="utf-8"), fmt)
 
     @classmethod
     def _from_file(cls, path: pathlib.Path) -> dict[str, t.Any]:

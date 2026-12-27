@@ -946,29 +946,85 @@ def test_file_argument_is_expanded_by_every_command(
     assert not any(scoped_cli.glob("[$~]*"))
 
 
+_READERS = [
+    "list",
+    "list --json",
+    "status",
+    "search flask",
+    "sync --all",
+    "sync --all --dry-run",
+    "worktree list",
+]
+
+
+@pytest.fixture
+def unreadable_files(scoped_cli: pathlib.Path) -> dict[str, bytes]:
+    """Write files that no command can use, and a checkout to discover."""
+    files = {
+        "latin1.yaml": b"~/caf\xe9/: {}\n",
+        "latin1.json": b'{"~/caf\xe9/": {}}\n',
+        "syntax.yaml": b"~/code/: {flask: [\n",
+        "syntax.json": b'{"~/code/": \n',
+        "list.yaml": b"- flask\n",
+        "list.json": b'["flask"]\n',
+        "key.yaml": b"~/code/: {[a]: b, {c: d}: e}\n",
+        "repos.txt": b"~/code/: {}\n",
+    }
+    for name, content in files.items():
+        (scoped_cli / name).write_bytes(content)
+    (scoped_cli / "folder.yaml").mkdir()
+    checkout = str(pathlib.Path.home() / "code" / "jq")
+    subprocess.run(["git", "init", "--quiet", checkout], check=True)
+    remote = ["remote", "add", "origin", "https://github.com/jqlang/jq.git"]
+    subprocess.run(["git", "-C", checkout, *remote], check=True)
+    return files
+
+
+@pytest.mark.parametrize("command", _READERS)
 @pytest.mark.parametrize(
-    "command",
+    ("name", "reason"),
     [
-        "list",
-        "list --json",
-        "status",
-        "search flask",
-        "sync --all",
-        "sync --all --dry-run",
-        "worktree list",
+        ("folder.yaml", "Is a directory"),
+        ("latin1.yaml", "not UTF-8 text"),
+        ("latin1.json", "not UTF-8 text"),
+        ("syntax.yaml", "invalid YAML at line 2, column 1: "),
+        ("syntax.json", "invalid JSON: Expecting value: line 2"),
+        ("list.yaml", "expected workspace roots at the top"),
+        ("list.json", "expected workspace roots at the top"),
+        ("key.yaml", "invalid YAML at line 1, column "),
+        ("repos.txt", "expected a .yaml, .yml, or .json file"),
     ],
 )
+def test_file_argument_that_cannot_be_read_is_an_error(
+    name: str,
+    reason: str,
+    command: str,
+    unreadable_files: dict[str, bytes],
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every command names the file and the reason, asks nothing, and exits 1."""
+    status = _exit_status([*command.split(), "--file", name])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert captured.out == ""
+    assert captured.err.startswith("vcspull: ")
+    assert f"{name}: {reason}" in captured.err
+    assert {
+        name: (scoped_cli / name).read_bytes() for name in unreadable_files
+    } == unreadable_files
+
+
+@pytest.mark.parametrize("command", _READERS)
 @pytest.mark.parametrize(
     ("name", "reason"),
     [
         ("nope.yaml", "No such file or directory"),
         ("nope", "expected a .yaml, .yml, or .json file"),
-        ("folder.yaml", "Is a directory"),
-        ("latin1.yaml", "not UTF-8 text"),
-        ("latin1.json", "not UTF-8 text"),
     ],
 )
-def test_file_argument_that_cannot_be_read_is_one_line(
+def test_file_argument_that_is_missing_is_one_line(
     name: str,
     reason: str,
     command: str,
@@ -976,10 +1032,6 @@ def test_file_argument_that_cannot_be_read_is_one_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A mistyped ``--file`` names the file and the reason."""
-    (scoped_cli / "folder.yaml").mkdir()
-    (scoped_cli / "latin1.yaml").write_bytes(b"~/caf\xe9/: {}\n")
-    (scoped_cli / "latin1.json").write_bytes(b'{"~/caf\xe9/": {}}\n')
-
     status = _exit_status([*command.split(), "--file", name])
 
     captured = capsys.readouterr()
