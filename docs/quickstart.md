@@ -78,7 +78,7 @@ use `hg+`; Subversion uses `svn+`. Repository type and address are specified
 in [pip VCS URL][pip vcs url] format.
 
 Now run the command to pull all the repositories in your
-`.vcspull.yaml` / `.vcspull.json`:
+configuration file:
 
 ```console
 $ vcspull sync --all
@@ -170,7 +170,8 @@ repository but need a git dependency — add a `.deps.yaml` to your project
   sdl2pp: "git+https://github.com/libSDL2pp/libSDL2pp.git"
 ```
 
-Use `-f/--file` to specify a config.
+Run it in the directory of that file, because `./vendor/` starts from where you are.
+Use `-f/--file` to name the file.
 
 ```console
 $ vcspull sync --file .deps.yaml --all
@@ -222,7 +223,7 @@ $ vcspull sync "$HOME/study/python"
 Pull all the repos in your config under directories containing "python":
 
 ```console
-$ vcspull sync ~/*python*
+$ vcspull sync '~/*python*'
 ```
 
 [pip vcs url]: https://pip.pypa.io/en/stable/topics/vcs-support/

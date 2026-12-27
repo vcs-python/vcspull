@@ -73,8 +73,8 @@ $ vcspull search --field name --field workspace ai
 
 ## Literal and whole-word matches
 
-Use `--fixed-strings` (`-F`) to match literal text instead of regular
-expressions:
+A query that is not a valid regular expression is an error, and `search` exits 1.
+Use `--fixed-strings` (`-F`) to match the text as it is:
 
 ```console
 $ vcspull search --fixed-strings 'git+https://github.com/org/repo.git'

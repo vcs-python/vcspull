@@ -60,9 +60,10 @@ without a collapsible panel in sequential mode and to hide inline per-row
 progress snippets in parallel mode; `-1` makes the sequential panel unbounded.
 
 When stdout is piped or redirected (for example in CI logs), `vcspull sync`
-emits no ANSI cursor escapes: each repository prints `Syncing <name>` when it
-starts, line-buffered subprocess progress, and a `... still syncing <name>`
-heartbeat every 30 seconds until it finishes.
+prints whole lines and no cursor escapes: `Syncing <name>` when a repository
+starts, each line of Git's progress once, as it ended up, and
+`... still syncing <name>` every 30 seconds until it finishes. With `--json` or
+`--ndjson`, only JSON goes to stdout, and log lines go to stderr.
 
 ## Timeouts, interruption, and debug logs
 
@@ -191,7 +192,7 @@ $ vcspull sync 'git+*github.com*'
 Without `-f`/`--file`, `vcspull sync` merges the {ref}`configuration scope
 stack <config-scopes>` from weakest to strongest: system (`/etc/vcspull/`),
 user config directory (`$VCSPULL_CONFIGDIR` or `$XDG_CONFIG_HOME/vcspull/`),
-home dotfile (`~/.vcspull.yaml` or `~/.vcspull.json`), and ancestor project
+home dotfile (`~/.vcspull.yaml`, `.yml`, or `.json`), and ancestor project
 configs (`.vcspull.{yaml,yml,json}` up to `$HOME` or `VCSPULL_CEILING_PATHS`).
 
 Replace the entire scope stack with a single file via `-f`/`--file`:
@@ -287,14 +288,20 @@ Preview planned clones and updates without modifying checkouts using
 
 ```vcspull-console
 $ vcspull sync --dry-run --all
-Plan: 2 to clone (+), 0 to update (~), 2 unchanged (✓), 0 blocked (⚠), 0 errors (✗)
+Plan: 1 to clone (+), 1 to update (~), 2 unchanged (✓), 1 blocked (⚠), 0 errors (✗)
+
 ~/code/
-  + django-extensions  ~/code/django-extensions  missing
+  ⚠ requests  ~/code/requests  working tree has local changes
+  ~ django    ~/code/django  behind by 1
 
 ~/study/ai/
   + tiktoken  ~/study/ai/tiktoken  missing
 Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.
+Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
+
+The plan compares with the last fetch. Add `--fetch` to ask each remote first, so
+that it says what `sync` will do now.
 
 `--dry-run --all` hides unchanged (`✓`) repositories so large workspaces show
 only pending work. Passing explicit repository patterns (such as
@@ -312,9 +319,11 @@ update that names each remote `sync` will write:
 ```vcspull-console
 $ vcspull sync --dry-run flask
 Plan: 0 to clone (+), 1 to update (~), 0 unchanged (✓), 0 blocked (⚠), 0 errors (✗)
+
 ~/code/
   ~ flask  ~/code/flask  change origin from https://github.com/mitsuhiko/flask.git to https://github.com/pallets/flask.git
 Tip: run without --dry-run to apply.
+Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
 
 Additional `--dry-run` plan options:
@@ -322,6 +331,7 @@ Additional `--dry-run` plan options:
 - `--fetch`: fetch remote tracking refs before computing ahead/behind counts.
   A checkout whose remote URL is about to change is not fetched.
 - `--offline`: skip all network queries while planning (overrides `--fetch`).
+  Only a dry run can be offline; without `--dry-run` it is an error.
 - `--summary-only`: print only the `Plan:` summary line.
 - `--long`: show extended `url`, `ahead/behind`, and `error` lines beneath each
   planned entry (also enabled by `-vv`).

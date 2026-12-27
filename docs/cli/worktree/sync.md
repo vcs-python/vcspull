@@ -18,9 +18,18 @@ Create or update {ref}`worktrees <cli-worktree>` to match configuration.
 
 Sync all configured worktrees:
 
-```console
+```vcspull-console
 $ vcspull worktree sync '*'
+
+flask (~/code/flask)
+  + tag:v1.0             ~/code/flask-1.0 (created)
+  ✓ branch:develop       ~/code/flask-dev (up to date)
+
+Summary: Synced worktrees: +1 created, ~0 updated, ✓1 unchanged, ⚠0 blocked, ✗0 errors
 ```
+
+The repository itself has to be cloned first, with {ref}`vcspull sync <cli-sync>`.
+To do both at once, run `vcspull sync --include-worktrees`.
 
 Missing worktrees fetch configured remotes and establish their initial target
 with Git's linked-worktree operation. Creation holds the repository's ownership

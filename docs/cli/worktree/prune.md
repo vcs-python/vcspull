@@ -17,23 +17,45 @@ configuration.
 
 ## Basic usage
 
-Prune orphaned worktrees:
+See what would be removed:
+
+```vcspull-console
+$ vcspull worktree prune --dry-run '*'
+
+flask (~/code/flask)
+  - Would prune: ~/flask-dev
+
+Summary: Would prune 1 worktree
+Tip: run without --dry-run to apply changes.
+```
+
+Without `--dry-run`, it lists the same worktrees and asks before it removes them:
 
 ```console
 $ vcspull worktree prune '*'
 ```
 
-Prune scans all [git worktrees](https://git-scm.com/docs/git-worktree)
-registered with each matched repository and
-removes any that don't appear in the current config. Repositories that have
-had their `worktrees` config removed entirely are also scanned.
+It looks at every [git worktree](https://git-scm.com/docs/git-worktree) of each
+repository, also one that you made yourself with `git worktree add`. Any that no
+`worktrees:` entry names is removed.
 
-## Dry run
+## What it keeps
 
-Preview what would be removed:
+Some worktrees stay, with the reason, and the command exits 1:
+
+- one with uncommitted changes
+- one that is locked
+- one with commits that no branch or tag holds
+
+The branch of a removed worktree stays, so its commits do too.
+
+## In scripts
+
+Without a terminal, or with `--json` or `--ndjson`, `prune` cannot ask. Pass
+`--yes`, or it removes nothing and exits 1:
 
 ```console
-$ vcspull worktree prune --dry-run '*'
+$ vcspull worktree prune --yes '*'
 ```
 
 ## Filtering
@@ -52,11 +74,11 @@ condition. See {ref}`config-conditions-skipped`.
 ## JSON output
 
 ```console
-$ vcspull worktree prune --json '*'
+$ vcspull worktree prune --json --dry-run '*'
 ```
 
 ## NDJSON output
 
 ```console
-$ vcspull worktree prune --ndjson '*'
+$ vcspull worktree prune --ndjson --yes '*'
 ```

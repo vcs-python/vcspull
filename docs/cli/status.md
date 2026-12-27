@@ -2,10 +2,9 @@
 
 # vcspull status
 
-The `vcspull status` command checks the health of configured repositories,
-showing which repositories exist on disk, which are missing, and their native
-checkout state. It compares local metadata with your
-{ref}`configuration <configuration>` without fetching or changing a checkout.
+`vcspull status` shows which repositories are checked out, and how each checkout
+differs from what {ref}`vcspull sync <cli-sync>` would check out. It never
+fetches and changes nothing, so `ahead` and `behind` count from the last fetch.
 
 ## Command
 
@@ -19,48 +18,42 @@ checkout state. It compares local metadata with your
 
 ## Basic usage
 
-Check the status of all configured repositories:
+Check every configured repository:
 
 ```vcspull-console
 $ vcspull status
-✗ django-extensions: missing
-✗ tiktoken: missing
 ✓ flask: up to date
-✓ django: up to date
+~ django: behind by 1
+⚠ requests: dirty
+✗ tiktoken: missing
 
-Summary: 4 repositories, 2 exist, 2 missing
+Summary: 4 repositories, 3 exist, 1 missing
 ```
 
-The command shows:
+| Symbol | Meaning |
+|--------|---------|
+| `✓` | Nothing to do: `up to date`, or `ahead by 1` if you have commits to push |
+| `~` | `sync` moves it: `behind by 1`, or `on topic; config wants main` |
+| `⚠` | Needs you: `dirty` (uncommitted changes), `diverged`, or a check that failed |
+| `✗` | `missing`: not cloned yet |
 
-- Repository name
-- Whether the checkout exists on disk (`missing`)
-- The native working-copy state (`up to date`, `dirty`, or unavailable)
-- Whether the configured target resolves to the checked-out revision
+`sync` leaves a repository with `drift: keep` or `drift: warn` where it is, so it
+gets a `✓`, and the policy follows its position:
+`behind by 1 (drift: keep)`. See [checkout policy](sync.md#checkout-policy).
 
-## Configured target drift
+To count from what is on the server now, ask `sync` for a plan:
 
-Status uses each backend's native position and target resolution. Different
-branch or tag names at the same Git object ID match. A missing local target
-stays unknown; status does not fetch to resolve it. Subversion reports URL,
-mixed-revision, and switched-subtree facts as well as the root revision.
+```console
+$ vcspull sync --dry-run --fetch --all
+```
 
-JSON and NDJSON include `position`, `target_position`, `policy`, `drifted`, and
-ordered inspection `errors`. `drifted` is `true`, `false`, or `null` when
-available metadata cannot establish a match. A failed dirty-state inspection
-also leaves `clean` as `null`. A checkout whose VCS differs from its configured
-backend reports a configuration error.
-
-`sync.drift: warn` leaves the checkout untouched; status reports its drift.
-Sync previews apply the same keep/warn policy and retain the observed and
-target revisions. Previewing `dirty: discard` describes the required `--yes`
-authorization without discarding anything.
+For Subversion, `status` shows the revision of the checkout and does not ask the
+server: `r42; server not checked`.
 
 ## Filtering repositories
 
-Filter repositories using {mod}`fnmatch`-style patterns against repository
-names and {ref}`aliases <config-aliases>` (aliased entries print `(alias
-HANDLE)` after the name):
+Name repositories by name, {ref}`alias <config-aliases>`, path, or URL, as in
+{ref}`vcspull sync <cli-sync>`:
 
 ```vcspull-console
 $ vcspull status 'django*'
@@ -70,10 +63,10 @@ $ vcspull status 'django*'
 Summary: 2 repositories, 1 exist, 1 missing
 ```
 
-Multiple patterns are supported:
+Give several terms to check what any of them selects:
 
 ```console
-$ vcspull status django flask requests
+$ vcspull status django flask '~/study/*'
 ```
 
 Check the members of a {ref}`repository group <config-groups>` with `--group`:
@@ -84,30 +77,17 @@ $ vcspull status --group web
 
 ## Detailed status
 
-Show additional information with `--detailed` or `-d`:
+Add the path, the branch, and both counts with `--detailed` or `-d`:
 
 ```vcspull-console
-$ vcspull status --detailed
-✗ django-extensions: missing
-  Path: ~/code/django-extensions
-✗ tiktoken: missing
-  Path: ~/study/ai/tiktoken
-✓ django: dirty
+$ vcspull status --detailed django
+~ django: behind by 1
   Path: ~/code/django
   Branch: main
-  Ahead/Behind: 0/0
-✓ flask: up to date
-  Path: ~/code/flask
-  Branch: main
-  Ahead/Behind: 0/0
+  Ahead/Behind: 0/1
 
-Summary: 4 repositories, 2 exist, 2 missing
+Summary: 1 repositories, 1 exist, 0 missing
 ```
-
-This mode shows the full path, active branch, and divergence counters (`ahead`
-and `behind`) relative to the tracked upstream. If the working tree has
-uncommitted changes the headline reports `dirty` and the JSON payloads set
-`clean` to `false`.
 
 ## JSON output
 
@@ -176,8 +156,8 @@ Output format:
     "errors": [],
     "clean": true,
     "branch": null,
-    "ahead": null,
-    "behind": null,
+    "ahead": 0,
+    "behind": 0,
     "skip_reason": null
   },
   {
@@ -206,18 +186,17 @@ Each status entry includes:
 - `position`, `target_position`: Current and resolved checkout position objects (`null` when missing or unavailable)
 - `configured_target`: Whether `working_copy` is explicitly configured
 - `policy`: Effective `drift` and `dirty` policy (`null` when missing)
-- `drifted`: Whether `position` differs from `target_position` (`null` when unknown)
-- `errors`: List of `{"step", "message"}` status or target-resolution diagnostics
-- `clean`: Working tree cleanliness (`null` if missing or unavailable)
-- `branch`: Current branch (populated only with `--detailed`, otherwise `null`)
-- `ahead`, `behind`: Divergence counts relative to the upstream branch
-  (populated only with `--detailed`, otherwise `null`)
+- `drifted`: Whether `position` differs from `target_position`. It is `null` if
+  either is unknown, such as a tag that has not been fetched
+- `errors`: List of `{"step", "message"}` for each check that failed
+- `clean`: Whether there are no uncommitted changes (`null` if missing or unknown)
+- `branch`: Current branch (only with `--detailed`, otherwise `null`)
+- `ahead`, `behind`: Commits that only the checkout has, and commits that only
+  `target_position` has (`null` if missing, unknown, or not Git)
 - `skip_reason`: Why a {ref}`condition <config-conditions>` keeps the entry from
   applying on this machine, or `null`. Such an entry counts as `skipped` in the
   summary, not as `missing`, and vcspull looks no further into its checkout than
   `exists`, `is_git`, and `vcs`
-
-Combine `--json` with `--detailed` to fill in `branch`, `ahead`, and `behind`.
 
 Filter with [jq] to find missing repositories:
 
@@ -242,7 +221,7 @@ $ vcspull status --ndjson flask tiktoken
 
 ```vcspull-output
 {"reason": "status", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null, "skip_reason": null}
-{"reason": "status", "name": "flask", "alias": null, "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": null, "behind": null, "skip_reason": null}
+{"reason": "status", "name": "flask", "alias": null, "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "errors": [], "clean": true, "branch": null, "ahead": 0, "behind": 0, "skip_reason": null}
 {"reason": "summary", "total": 2, "exists": 1, "missing": 1, "clean": 1, "dirty": 0, "skipped": 0, "duration_ms": 4}
 ```
 

@@ -37,6 +37,12 @@ The formatter normalizes unpinned entries:
 - Consolidates duplicate workspace roots into a single merged section while
   logging any conflicts.
 
+```{warning}
+Rewriting a YAML file drops its comments, and writes `{a: b}` over several lines.
+This goes for every command that saves the file: `fmt --write`, `migrate --write`,
+`add`, `discover`, and `import`. Keep a copy, or keep the file in Git.
+```
+
 When a formatted file contains shared {ref}`repository aliases <config-aliases>`
 or pinned entries with redundant self-aliases, `vcspull fmt` prints a `Notes`
 section naming each entry without altering non-redundant aliases.

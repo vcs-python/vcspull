@@ -133,15 +133,16 @@ Plan: 3 to clone (+), 0 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 err
   + assets (alias libtmux-assets)  ~/work/libtmux/assets  missing
   + libtmux                        ~/work/libtmux/libtmux  missing
   + libtmux-haskell                ~/work/libtmux/libtmux-haskell  missing
-  ✓ docs (alias libtmux-docs)      ~/work/libtmux/docs  configured target matches
+  ✓ docs (alias libtmux-docs)      ~/work/libtmux/docs  up to date
 Tip: run without --dry-run to apply.
+Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
 
 ```vcspull-console
 $ vcspull worktree list libtmux-docs
 
 docs (alias libtmux-docs) (~/work/libtmux/docs)
-  + tag:v1.0.0           ~/work/docs-v1 (will create configured worktree)
+  + tag:v1.0.0           ~/work/docs-v1 (missing)
 ```
 
 `vcspull sync` classifies terms starting with `git`, `http`, `svn`, or `hg` as
@@ -214,7 +215,7 @@ Cannot add 'libtmux-assets': alias 'python-docs' equals the alias of '~/study/py
 ```vcspull-console
 $ vcspull discover ~/study/python --yes
 ! Skipping 'libtmux-assets': name 'libtmux-assets' equals the alias of '~/work/libtmux/assets' (alias, ~/.vcspull.yaml (user scope)). Rename or remove that alias to add it.
-! Found 1 existing repositories in configuration:
+! Found 1 existing repository in configuration:
   • docs (https://github.com/python/cpython-docs.git) at ~/study/python/docs in ~/.vcspull.yaml
 ✓ All found repositories already exist in the configuration. Nothing to do.
 ```
@@ -279,6 +280,7 @@ alias 'old-assets' of the entry 'assets' is lost: ~/.vcspull.yaml (user scope) r
     '~/work/libtmux/assets' (alias, entry 'assets' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))
     '~/work/libtmux/assets' (name, entry 'assets' under '~/work/libtmux/', ~/.vcspull.yaml (user scope))
 to keep it, add 'alias: old-assets' to the entry in ~/.vcspull.yaml (see 'vcspull config ls')
+✗ No repo found in config(s) for "old-assets"
 No repositories found.
 ```
 
@@ -301,6 +303,7 @@ alias 'project-docs' of the entry 'docs' in ~/work/libtmux/.vcspull.yaml (projec
     '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))
     '~/work/libtmux/docs' (alias, entry 'docs' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))
 to select the entry as 'project-docs', put that alias in ~/.config/vcspull/base.yaml in place of 'libtmux-docs'; otherwise nothing needs doing (see 'vcspull config ls')
+✗ No repo found in config(s) for "project-docs"
 No repositories found.
 ```
 

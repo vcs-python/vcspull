@@ -38,9 +38,9 @@ prune
 
 ## Configuration
 
-Worktrees are configured as a list under a repository entry. Each worktree
-requires a `dir` (relative to workspace root or absolute) and exactly one
-ref type: `tag`, `branch`, `commit`, or native `rev`.
+List the worktrees under a repository entry. Each needs a `dir` and one of `tag`,
+`branch`, `commit`, or `rev`. A relative `dir` is under the workspace root, so
+`myproject-dev` here is `~/code/myproject-dev`, beside the main clone.
 
 ```yaml
 ~/code/:
@@ -48,17 +48,17 @@ ref type: `tag`, `branch`, `commit`, or native `rev`.
     repo: "git+https://github.com/myorg/myproject.git"
     worktrees:
       # Pin a stable release (detached HEAD)
-      - dir: "../myproject-v2.0"
+      - dir: "myproject-v2.0"
         tag: "v2.0.0"
         lock: true
         lock_reason: "production reference"
 
       # Track a development branch (updatable)
-      - dir: "../myproject-dev"
+      - dir: "myproject-dev"
         branch: "develop"
 
       # Pin a specific commit (detached HEAD)
-      - dir: "../myproject-bisect"
+      - dir: "myproject-bisect"
         commit: "abc1234"
 ```
 
@@ -66,7 +66,7 @@ ref type: `tag`, `branch`, `commit`, or native `rev`.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `dir` | yes | Worktree path (relative to workspace root or absolute) |
+| `dir` | yes | Folder of the worktree: under the workspace root, or a full path such as `~/dev` |
 | `tag` | one of | Tag to checkout (creates detached HEAD) |
 | `branch` | one of | Branch to follow with fast-forward updates |
 | `commit` | one of | Commit SHA to checkout (creates detached HEAD) |
@@ -74,7 +74,7 @@ ref type: `tag`, `branch`, `commit`, or native `rev`.
 | `remote` | no | Fetch source for a branch target |
 | `sync` | no | Drift and dirty policies described in {ref}`cli-worktree-sync` |
 | `detach` | no | Keep the resolved target detached, including a branch |
-| `lock` | no | Lock the worktree to prevent accidental removal |
+| `lock` | no | Lock the worktree, so that `prune` and `git worktree remove` keep it |
 | `lock_reason` | no | Reason for locking (implies `lock: true`) |
 
 Exactly one of `tag`, `branch`, `commit`, or `rev` must be specified per entry.
@@ -117,7 +117,7 @@ Each worktree entry emits:
   "action": "unchanged",
   "exists": true,
   "is_dirty": false,
-  "detail": "already at configured target",
+  "detail": "up to date",
   "error": null,
   "position": {
     "revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
@@ -159,8 +159,11 @@ vcspull refuses to touch work it could destroy:
 **Dirty policy governs updates.** Updates abort on local changes by default.
 Configure `sync.dirty: preserve` to retain and restore them, or configure
 `discard` and pass `--yes` to authorize their removal. See
-{ref}`cli-worktree-sync` for recovery output and drift policy. Worktree
-pruning still refuses dirty checkouts.
+{ref}`cli-worktree-sync` for recovery output and drift policy.
+
+**Pruning asks first.** {ref}`cli-worktree-prune` lists what it would remove and
+waits for your answer. It keeps a worktree with uncommitted changes, with commits
+that no branch or tag holds, or with a lock.
 
 **Unknown refs stop creation.** `vcspull worktree list` and `--dry-run`
 inspect local metadata only, reporting unfetched refs as errors (`✗`) without
@@ -169,13 +172,13 @@ creating missing worktrees or updating branches, and reports an error (`✗`) if
 the target still cannot be resolved.
 
 **Locks guard against removal.** Worktrees created with `lock: true` or
-`lock_reason` are locked via `git worktree lock`, preventing accidental
-removal with `git worktree remove`.
+`lock_reason` are locked with `git worktree lock`. `git worktree remove` and
+`vcspull worktree prune` both leave them alone.
 
-## Pattern filtering
+## Selecting repositories
 
-Filter repositories using {mod}`fnmatch`-style patterns against repository
-names and {ref}`aliases <config-aliases>`:
+Name repositories by name, {ref}`alias <config-aliases>`, path, or URL, as in
+{ref}`vcspull sync <cli-sync>`:
 
 ```console
 $ vcspull worktree list 'django*'
@@ -241,9 +244,9 @@ Clone a repository trunk and pin multiple release tags for reference:
   cpython:
     repo: "git+https://github.com/python/cpython.git"
     worktrees:
-      - dir: "../cpython-3.12"
+      - dir: "cpython-3.12"
         tag: "v3.12.0"
-      - dir: "../cpython-3.13"
+      - dir: "cpython-3.13"
         tag: "v3.13.0"
 ```
 
@@ -259,9 +262,9 @@ Work on multiple feature branches without switching:
   webapp:
     repo: "git+https://github.com/myorg/webapp.git"
     worktrees:
-      - dir: "../webapp-feature-auth"
+      - dir: "webapp-feature-auth"
         branch: "feature/auth"
-      - dir: "../webapp-feature-billing"
+      - dir: "webapp-feature-billing"
         branch: "feature/billing"
 ```
 
@@ -274,11 +277,11 @@ Lock stable releases to prevent accidental modification:
   library:
     repo: "git+https://github.com/myorg/library.git"
     worktrees:
-      - dir: "../library-v1"
+      - dir: "library-v1"
         tag: "v1.0.0"
         lock: true
         lock_reason: "legacy API reference"
-      - dir: "../library-v2"
+      - dir: "library-v2"
         tag: "v2.0.0"
         lock: true
         lock_reason: "current stable reference"

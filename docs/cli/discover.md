@@ -25,12 +25,12 @@ Scan a directory for Git repositories:
 $ vcspull discover ~/code
 
 Found 2 new repositories to import:
-  + libvcs (https://github.com/vcs-python/libvcs.git)
-  + vcspull (https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git)
+  + vcspull (git+https://github.com/vcs-python/vcspull.git)
 
 Import these repositories? [y/N]: y
-+ Importing 'libvcs' (https://github.com/vcs-python/libvcs.git) under '~/code/'.
-+ Importing 'vcspull' (https://github.com/vcs-python/vcspull.git) under '~/code/'.
++ Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
++ Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
 ✓ Successfully updated ~/.vcspull.yaml.
 ```
 
@@ -64,10 +64,10 @@ Skip the confirmation prompt and import every discovered repository with `--yes`
 $ vcspull discover ~/code --recursive --yes
 
 Found 2 new repositories to import:
-  + libvcs (https://github.com/vcs-python/libvcs.git)
-  + vcspull (https://github.com/vcs-python/vcspull.git)
-+ Importing 'libvcs' (https://github.com/vcs-python/libvcs.git) under '~/code/'.
-+ Importing 'vcspull' (https://github.com/vcs-python/vcspull.git) under '~/code/'.
+  + libvcs (git+https://github.com/vcs-python/libvcs.git)
+  + vcspull (git+https://github.com/vcs-python/vcspull.git)
++ Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
++ Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
 ✓ Successfully updated ~/.vcspull.yaml.
 ```
 
@@ -85,8 +85,8 @@ Output shows:
 ```vcspull-output
 
 Found 2 new repositories to preview:
-  + libvcs (https://github.com/vcs-python/libvcs.git)
-  + vcspull (https://github.com/vcs-python/vcspull.git)
+  + libvcs (git+https://github.com/vcs-python/libvcs.git)
+  + vcspull (git+https://github.com/vcs-python/vcspull.git)
 
 → Dry run complete. No changes made to ~/.vcspull.yaml.
 ```
@@ -153,8 +153,8 @@ $ vcspull discover ~/company \
     --file ~/company/.vcspull.yaml
 ```
 
-Without `--file`, `discover` writes to `~/.vcspull.yaml` or `~/.vcspull.json`,
-whichever exists, or falls back to `./.vcspull.yaml` (creating the file if it
+Without `--file`, `discover` writes to your home file (`~/.vcspull.yaml`, `.yml`,
+or `.json`), or falls back to `./.vcspull.yaml` (creating the file if it
 does not exist). Project containment ({ref}`config-scopes`) applies to
 `./.vcspull.yaml`: scanning or writing destinations outside the current
 directory, or modifying an existing escaping `.vcspull.yaml`, requires `--file`
@@ -243,7 +243,7 @@ Repositories already present under the target workspace root are reported and
 skipped automatically rather than overwritten:
 
 ```vcspull-output
-! Found 1 existing repositories in configuration:
+! Found 1 existing repository in configuration:
   • flask (https://github.com/pallets/flask.git) at ~/code/flask in ~/.vcspull.yaml
 ✓ All found repositories already exist in the configuration. Nothing to do.
 ```

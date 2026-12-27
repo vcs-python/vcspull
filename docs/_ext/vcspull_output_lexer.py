@@ -59,6 +59,11 @@ class VcspullOutputLexer(RegexLexer):
     (Token.Name.Function, 'flask')
     >>> [tok for tok in lexer.get_tokens("vcspull config") if tok[1].strip()]
     [(Token.Name.Builtin, 'vcspull'), (Token.Name.Builtin, 'config')]
+
+    A summary has the symbol right before its count:
+
+    >>> next(lexer.get_tokens("~0 updated"))
+    (Token.Name.Exception, '~')
     """
 
     name = "vcspull Output"
@@ -107,7 +112,7 @@ class VcspullOutputLexer(RegexLexer):
                 _groups(Name.Exception, Whitespace, Name.Function),
             ),
             # Update/change symbol standalone (yellow) - must not eat "~/" paths
-            (r"~(?![/\w])", Name.Exception),
+            (r"~(?![/a-zA-Z_])", Name.Exception),
             # Bullet (muted)
             (r"•", Comment),
             # Arrow (muted)

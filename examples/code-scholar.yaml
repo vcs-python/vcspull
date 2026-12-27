@@ -95,7 +95,6 @@
   browserbuild: 'git+https://github.com/LearnBoost/browserbuild.git'
   engine.io: 'git+https://github.com/LearnBoost/engine.io.git'
   engine.io-client: 'git+https://github.com/LearnBoost/engine.io-client.git'
-  socket.io: 'git+https://github.com/LearnBoost/socket.io.git'
   socket.io-client: 'git+https://github.com/LearnBoost/socket.io-client.git'
   knox: 'git+https://github.com/LearnBoost/knox.git'
   jsonp: 'git+https://github.com/LearnBoost/jsonp.git'
@@ -106,7 +105,6 @@
   grunt-lib-contrib: 'git+https://github.com/gruntjs/grunt-lib-contrib.git'
   node-irc: 'git+https://github.com/martynsmith/node-irc.git'
   jasmine-node: 'git+https://github.com/mhevery/jasmine-node.git'
-  node-querystring: 'git+https://github.com/visionmedia/node-querystring.git'
   highlight.js: 'git+https://github.com/isagalaev/highlight.js.git'
 ~/study/javascript:
   backbone.deepmodel: 'git+https://github.com/powmedia/backbone-deep-model.git'
@@ -181,7 +179,6 @@
   pyradio: 'git+https://github.com/coderholic/pyradio.git'
 
   sh: 'git+https://github.com/amoffat/sh.git'
-  envoy: 'git+https://github.com/kennethreitz/envoy.git'
 
   glances: 'git+https://github.com/nicolargo/glances.git'
   powerline: 'git+https://github.com/Lokaltog/powerline.git'
@@ -205,7 +202,6 @@
   ckan: 'git+https://github.com/okfn/ckan.git'
   hackthebox: 'git+https://github.com/moloch--/RootTheBox.git'
   mediagoblin: 'git+git://gitorious.org/mediagoblin/mediagoblin.git'
-  ckan: 'git+https://github.com/okfn/ckan.git'
   reddit: 'git+https://github.com/reddit/reddit.git'
 
   python_koans: 'git+https://github.com/gregmalcolm/python_koans.git'

@@ -20,7 +20,7 @@ named by more than one scope comes from the strongest.
 | --- | --- | --- |
 | system | `/etc/vcspull/*.{yaml,yml,json}` | unrestricted |
 | user directory | `$VCSPULL_CONFIGDIR`, else `$XDG_CONFIG_HOME/vcspull/`, else `~/.config/vcspull/`, else `~/.vcspull/` — the first that exists | unrestricted |
-| user dotfile | `~/.vcspull.yaml` or `~/.vcspull.json` | unrestricted |
+| user dotfile | `~/.vcspull.yaml`, `~/.vcspull.yml`, or `~/.vcspull.json`: only one of them | unrestricted |
 | project | `.vcspull.{yaml,yml,json}` in each ancestor of your working directory, outermost first | inside project directory |
 
 The files of a system or user directory are read in the order of their names, so
@@ -62,6 +62,11 @@ The walk stops at `$HOME` or the filesystem root, whichever comes first. A
 than an intent, and the system scope already covers the machine-wide case.
 Override the stop set with `VCSPULL_CEILING_PATHS`, a `:`-separated list of
 directories.
+
+A relative workspace root, such as `./vendor/`, starts from the directory you run
+vcspull in, not from the file that names it. Run commands in the directory of that
+file, or write the root in full
+([#562](https://github.com/vcs-python/vcspull/issues/562)).
 
 To ignore the project scope entirely for one command:
 

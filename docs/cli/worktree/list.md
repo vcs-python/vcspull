@@ -19,8 +19,12 @@ without making changes.
 
 List all configured worktrees:
 
-```console
+```vcspull-console
 $ vcspull worktree list
+
+flask (~/code/flask)
+  ✓ tag:v1.0             ~/code/flask-1.0 (up to date)
+  + branch:develop       ~/code/flask-dev (missing)
 ```
 
 Each worktree is displayed with a status symbol:

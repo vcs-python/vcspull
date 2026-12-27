@@ -667,9 +667,10 @@ def discover_repos(
         else:
             # Show details only for small numbers
             log.info(
-                "%s Found %s existing repositories in configuration:",
+                "%s Found %s existing %s in configuration:",
                 colors.warning("!"),
                 colors.info(str(len(existing_repos))),
+                "repository" if len(existing_repos) == 1 else "repositories",
             )
             for (name, url, workspace_path, _shallow, _depth), file in existing_repos:
                 workspace_label = workspace_map.get(workspace_path)

@@ -71,7 +71,8 @@ vcspull resolves configuration from four locations across three scopes
    $ echo $XDG_CONFIG_HOME
    ```
 
-3. **Home dotfile**: `~/.vcspull.yaml` or `~/.vcspull.json`, not both
+3. **Home dotfile**: one of `~/.vcspull.yaml`, `~/.vcspull.yml`, and
+   `~/.vcspull.json`. More than one is an error
 4. **Project files**: `.vcspull.{yaml,yml,json}` in the working directory and
    its ancestors up to `$HOME` (or `VCSPULL_CEILING_PATHS`)
 
@@ -263,7 +264,8 @@ under the `worktrees` key of a repository entry:
 ```
 
 Each worktree entry requires:
-- `dir`: Path for the worktree (relative to workspace root or absolute)
+- `dir`: Path for the worktree, such as `/srv/dev` or `~/dev`. A relative one is
+  under the workspace root, so `myproject-dev` is beside the main clone
 - Exactly one of `tag`, `branch`, `commit`, or `rev`
 
 Optional fields:
@@ -528,9 +530,11 @@ See {ref}`cli-import` for full details on `--sync` and `--prune`.
 
 ### SSH Git URLs
 
-For git remotes using SSH authorization such as `git+git@github.com:tony/kaptan.git` use `git+ssh`:
+vcspull clones over SSH from each of these:
 
 ```text
+git@github.com:tony/kaptan.git
+git+git@github.com:tony/kaptan.git
 git+ssh://git@github.com/tony/kaptan.git
 ```
 

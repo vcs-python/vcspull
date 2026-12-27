@@ -261,52 +261,28 @@ $ vcspull add ~/study/python/pytest-docker \
     --file ~/configs/python.yaml
 ```
 
-## Handling duplicates
+## Repositories that are already listed
 
-vcspull merges duplicate workspace sections before writing so existing
-repositories stay intact. When it collapses multiple sections, the command logs
-a summary of the merge. Prefer to inspect duplicates yourself? Add
-`--no-merge` to keep every section untouched:
+If the file already has an entry for that checkout, `add` says where it is and
+leaves the file alone:
+
+```vcspull-console
+$ vcspull add ~/code/flask
+'flask' is already in ~/.vcspull.yaml, under '~/code/', with the URL git+https://github.com/pallets/flask.git. Nothing to add.
+```
+
+If you asked to record something that the entry does not have, such as another
+`--url`, `--pin`, or `--depth`, `add` names it, changes nothing, and exits 1. Edit
+the entry by hand.
+
+`add` never replaces an entry with a {ref}`pin <config-pin>` on it.
+
+If a workspace root is written twice in the file, `add` merges the two and says so.
+Pass `--no-merge` to keep both; each is then reported as a warning:
 
 ```console
 $ vcspull add ~/study/python/pytest-docker --no-merge
 ```
-
-The entry is still written; only the merging of repeated workspace roots is
-skipped, and each duplicate is reported as a warning instead.
-
-## Pinned entries
-
-Repositories whose configuration includes a {ref}`pin <config-pin>` on the
-`add` operation are skipped with a warning. For example, given this configuration:
-
-```yaml
-~/code/:
-  internal-fork:
-    repo: "git+git@github.com:myorg/internal-fork.git"
-    pin: true
-    pin_reason: "pinned to company fork — update manually"
-```
-
-Attempting to add a repo that matches an existing pinned entry previews it as
-usual, then warns and leaves the entry untouched:
-
-```vcspull-console
-$ vcspull add ~/code/internal-fork
-Found new repository to import:
-  + internal-fork (git@github.com:myorg/internal-fork.git)
-  • workspace: ~/code/
-  ↳ path: ~/code/internal-fork
-? Import this repository? [y/N]: y
-Repository 'internal-fork' is pinned (pinned to company fork — update manually) — skipping
-```
-
-The pin is checked when the entry is written, not when the preview is built, so
-confirming still reaches the warning rather than skipping the prompt.
-
-Both `pin: true` (global) and `pin.add: true` (per-operation)
-block the `add` command. The `pin_reason` (if set) is included in the warning.
-See {ref}`config-pin` for full pin configuration.
 
 ## After adding repositories
 

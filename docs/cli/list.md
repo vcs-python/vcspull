@@ -30,9 +30,9 @@ $ vcspull list
 
 ## Filtering repositories
 
-Filter repositories using {mod}`fnmatch`-style patterns against repository
-names and {ref}`aliases <config-aliases>` (aliased entries print `(alias
-HANDLE)` after the name):
+Name repositories by name, {ref}`alias <config-aliases>`, path, or URL, with
+{mod}`fnmatch` patterns if you like. An aliased entry prints `(alias HANDLE)` after
+its name:
 
 ```vcspull-console
 $ vcspull list 'flask*'
@@ -40,11 +40,14 @@ $ vcspull list 'flask*'
 • flask-sqlalchemy → ~/code/flask-sqlalchemy
 ```
 
-Multiple patterns are supported:
+Give several terms to list what any of them selects:
 
 ```console
-$ vcspull list django flask
+$ vcspull list django '~/study/*' 'git+https://github.com/pallets/*'
 ```
+
+A term that selects nothing is named on standard error. {ref}`cli-sync`,
+{ref}`cli-status`, and {ref}`cli-worktree` take the same terms.
 
 List the members of a {ref}`repository group <config-groups>` with `--group`:
 
@@ -78,7 +81,7 @@ repository with `--include-worktrees`:
 ```vcspull-console
 $ vcspull list --include-worktrees
 • tiktoken → ~/study/ai/tiktoken
-    └─ tag:0.7.0 → ../tiktoken-0.7.0
+    └─ tag:0.7.0 → tiktoken-0.7.0
 • flask → ~/code/flask
 ```
 
@@ -89,7 +92,7 @@ $ vcspull list --tree --include-worktrees
 
 ~/study/ai/
   • tiktoken → ~/study/ai/tiktoken
-      └─ tag:0.7.0 → ../tiktoken-0.7.0
+      └─ tag:0.7.0 → tiktoken-0.7.0
 
 ~/code/
   • flask → ~/code/flask
@@ -102,7 +105,7 @@ immediately after its parent repository:
 {
   "type": "worktree",
   "parent_repo": "tiktoken",
-  "dir": "../tiktoken-0.7.0",
+  "dir": "tiktoken-0.7.0",
   "ref_type": "tag",
   "ref_value": "0.7.0"
 }
