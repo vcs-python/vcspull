@@ -1045,7 +1045,8 @@ def test_load_rejects_recursive_metadata(
         },
     )
     if container == "list":
-        with pytest.raises(VCSPullError, match="metadata") as error:
+        reason = "line 3, column 15: a value cannot contain itself"
+        with pytest.raises(VCSPullError, match=reason) as error:
             config.load_configs([path])
         assert str(path) in str(error.value)
     else:
@@ -1060,7 +1061,7 @@ def test_load_rejects_recursive_metadata(
         assert is_valid_config(raw)
         with pytest.raises(VCSPullError, match="metadata") as error:
             config.extract_repos(raw)
-    assert "project" in str(error.value)
+        assert "project" in str(error.value)
     with pytest.raises(ValueError, match="metadata"):
         migrate_repo_entry(
             {"repo": "git+https://example.com/r.git", "metadata": metadata}

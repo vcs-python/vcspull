@@ -148,17 +148,6 @@ def migrate_single_config(
     """
     display_config_path = str(PrivatePath(config_file_path))
 
-    if not config_file_path.exists():
-        log.error(
-            "%s✗%s Config file %s%s%s not found.",
-            Fore.RED,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
-        )
-        return False
-
     if not project_config_contained(
         config_file_path,
         explicit=explicit,

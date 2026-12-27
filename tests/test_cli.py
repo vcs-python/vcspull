@@ -351,7 +351,7 @@ CLI_NEGATIVE_FIXTURES: list[CLINegativeFixture] = [
         test_id="discover-invalid-config",
         cli_args=["discover"],
         scenario="discover-non-dict-config",
-        expected_stderr_fragment="config.yaml: expected workspace roots at the top",
+        expected_stderr_fragment="config.yaml: expected workspace roots such as",
         expected_stdout_fragment=None,
     ),
     CLINegativeFixture(

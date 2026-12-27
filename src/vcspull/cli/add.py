@@ -628,9 +628,6 @@ def _declared_workspace_labels(config_file_path: pathlib.Path) -> list[str]:
     >>> _declared_workspace_labels(config_file)
     ['~/code/', '~/study/']
     """
-    if not (config_file_path.exists() and config_file_path.is_file()):
-        return []
-
     try:
         (
             raw_config,
@@ -989,11 +986,9 @@ def _read_items(config_file_path: pathlib.Path) -> list[tuple[str, object]]:
     >>> _read_items(pathlib.Path("/nonexistent.yaml"))
     []
     """
-    if not config_file_path.is_file():
-        return []
     try:
         items = DuplicateAwareConfigReader.load_items(config_file_path)
-    except (OSError, TypeError, ValueError, yaml.YAMLError, NotImplementedError):
+    except (OSError, RuntimeError, TypeError, ValueError, yaml.YAMLError):
         return []
     return [(str(k), v) for k, v in items if isinstance(k, str)]
 

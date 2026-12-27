@@ -452,7 +452,7 @@ def discover_repos(
     )
 
     reader = read_config(config_file_path, missing_ok=True)
-    raw_config = reader.content
+    raw_config: dict[str, object] = reader.content
     duplicate_root_occurrences = reader.duplicate_sections
     top_level_items = reader.top_level_items
     if config_file_path.exists():

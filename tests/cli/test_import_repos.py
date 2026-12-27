@@ -1687,7 +1687,7 @@ def test_import_repos_rejects_non_dict_config(
         config_path_str=str(config_file),
     )
 
-    assert "~/.vcspull.yaml: expected workspace roots at the top" in caplog.text
+    assert "~/.vcspull.yaml: expected workspace roots such as '~/code/'" in caplog.text
 
 
 def test_import_repos_non_mapping_workspace_returns_error(

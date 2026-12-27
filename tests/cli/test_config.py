@@ -976,14 +976,21 @@ def unreadable_files(scoped_cli: pathlib.Path) -> dict[str, bytes]:
         "latin1.json": b'{"~/caf\xe9/": {}}\n',
         "syntax.yaml": b"~/code/: {flask: [\n",
         "syntax.json": b'{"~/code/": \n',
+        "date.yaml": b"~/code/: {flask: {repo: a, rev: 2024-13-01}}\n",
+        "tag.yaml": b"~/code/: {flask: {repo: a, rev: !!bool maybe}}\n",
+        "deep.json": b'{"~/code/": ' + b"[" * 20_000 + b"]" * 20_000 + b"}\n",
+        "number.json": b'{"~/code/": ' + b"9" * 5_000 + b"}\n",
         "list.yaml": b"- flask\n",
         "list.json": b'["flask"]\n',
         "key.yaml": b"~/code/: {[a]: b, {c: d}: e}\n",
+        "text.yaml": b"flask\n",
+        "itself.yaml": b"~/code/: {flask: {repo: a, extra: &x [*x]}}\n",
         "repos.txt": b"~/code/: {}\n",
     }
     for name, content in files.items():
         (scoped_cli / name).write_bytes(content)
     (scoped_cli / "folder.yaml").mkdir()
+    (scoped_cli / "loop.yaml").symlink_to("loop.yaml")
     checkout = str(pathlib.Path.home() / "code" / "jq")
     subprocess.run(["git", "init", "--quiet", checkout], check=True)
     remote = ["remote", "add", "origin", "https://github.com/jqlang/jq.git"]
@@ -1000,9 +1007,17 @@ def unreadable_files(scoped_cli: pathlib.Path) -> dict[str, bytes]:
         ("latin1.json", "not UTF-8 text"),
         ("syntax.yaml", "invalid YAML at line 2, column 1: "),
         ("syntax.json", "invalid JSON: Expecting value: line 2"),
-        ("list.yaml", "expected workspace roots at the top"),
-        ("list.json", "expected workspace roots at the top"),
-        ("key.yaml", "invalid YAML at line 1, column "),
+        ("date.yaml", "invalid YAML at line 1, column 33: not a valid timestamp; "),
+        ("tag.yaml", "invalid YAML at line 1, column 33: not a valid bool; "),
+        ("deep.json", "nested too deeply"),
+        ("number.json", "invalid JSON: a number is too long"),
+        ("list.yaml", "expected workspace roots such as '~/code/' at the top, not a l"),
+        ("list.json", "expected workspace roots such as '~/code/' at the top, not a l"),
+        ("text.yaml", "expected workspace roots such as '~/code/' at the top, not a s"),
+        ("key.yaml", "invalid YAML at line 1, column 11: a key must be text, not a "),
+        ("itself.yaml", "invalid YAML at line 1, column 35: a value cannot contain "),
+        ("loop.yaml", "Too many levels of symbolic links"),
+        ("syntax.yaml/repos.yaml", "Not a directory"),
         ("repos.txt", "expected a .yaml, .yml, or .json file"),
     ],
 )
@@ -1029,6 +1044,49 @@ def test_file_argument_that_cannot_be_read_is_an_error(
     assert {
         name: (scoped_cli / name).read_bytes() for name in unreadable_files
     } == unreadable_files
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs a mode")
+@pytest.mark.parametrize("command", [*_READERS, *_CREATORS, *_REWRITERS])
+def test_file_argument_in_a_folder_that_cannot_be_entered(
+    command: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Asking whether the file exists raises there before Python 3.14."""
+    folder = scoped_cli / "locked"
+    folder.mkdir()
+    write_config(folder / "repos.yaml", "~/code/: {}\n")
+    (pathlib.Path.home() / "code").mkdir()
+    folder.chmod(0)
+    try:
+        status = _exit_status([*command.split(), "--file", "locked/repos.yaml"])
+    finally:
+        folder.chmod(0o755)
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert "locked/repos.yaml: Permission denied" in captured.out + captured.err
+
+
+@pytest.mark.parametrize("command", ["fmt", "migrate"])
+def test_all_goes_on_after_an_unusable_file(
+    command: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--all`` reports the file, handles the others, and exits 1."""
+    folder = pathlib.Path.home() / ".config" / "vcspull"
+    folder.mkdir(parents=True)
+    write_config(folder / "a.yaml", "~/a/: {x: {repo: u, rev: 2024-13-01}}\n")
+    good = write_config(folder / "b.yaml", "~/b/:\n  x:\n    url: u\n    rev: main\n")
+    before = good.read_bytes()
+
+    status = _exit_status([command, "--all", "--write"])
+
+    assert status == 1
+    assert "~/.config/vcspull/a.yaml: invalid YAML at line 1" in capsys.readouterr().out
+    assert good.read_bytes() != before
 
 
 @pytest.mark.parametrize("command", _READERS)

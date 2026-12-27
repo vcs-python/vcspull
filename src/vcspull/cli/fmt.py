@@ -486,18 +486,6 @@ def format_single_config(
     # Precompute redacted path for CLI output.
     display_config_path = str(PrivatePath(config_file_path))
 
-    # Check if file exists
-    if not config_file_path.exists():
-        log.error(
-            "%s✗%s Config file %s%s%s not found.",
-            Fore.RED,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
-        )
-        return False
-
     if scope is None and not project_config_contained(
         config_file_path,
         explicit=explicit,

@@ -1087,7 +1087,7 @@ def read_config(
     text: str | None = None,
     missing_ok: bool = False,
 ) -> DuplicateAwareConfigReader:
-    r"""Return the parsed *file*, for every command that reads or edits one.
+    r"""Return the parsed *file*, or raise with the reason it cannot be used.
 
     *text* is what the file is about to hold, if that is not what it holds now.
     With *missing_ok*, a file that does not exist reads as an empty one, for the
@@ -1108,7 +1108,8 @@ def read_config(
     >>> read_config(config_file)
     Traceback (most recent call last):
     ...
-    vcspull.exc.VCSPullError: .../repos.yaml: expected workspace roots at the top
+    vcspull.exc.VCSPullError: .../repos.yaml: expected workspace roots such as
+    '~/code/' at the top, not a list
     >>> read_config(tmp_path / "repos.txt", missing_ok=True)
     Traceback (most recent call last):
     ...
@@ -1126,8 +1127,12 @@ def read_config(
             cause, problem = error, _syntax_problem(error)
         except UnicodeDecodeError as error:
             cause, problem = error, "not UTF-8 text"
+        except RecursionError as error:
+            cause, problem = error, "nested too deeply"
         except TypeError as error:
-            cause, problem = error, "expected workspace roots at the top"
+            cause, problem = error, str(error)
+        except ValueError as error:
+            cause, problem = error, "invalid JSON: a number is too long"
         except OSError as error:
             if missing_ok and isinstance(error, FileNotFoundError):
                 return DuplicateAwareConfigReader({})
@@ -1291,7 +1296,6 @@ def _load_file_repos(
     scope: ScopeLabel | None = None,
 ) -> list[ConfigDict]:
     """Read one config file (or *text* override) and expand its entries."""
-    fmt = config_format_from_path(file)
     reader = read_config(file, text=text)
     config_content = reader.content
     duplicate_roots = reader.duplicate_sections
@@ -1301,31 +1305,9 @@ def _load_file_repos(
     _check_roots_are_text(file, config_content, text)
 
     if duplicate_roots:
-        full_occurrences: list[tuple[object, object]] = []
-        with contextlib.suppress(
-            yaml.constructor.ConstructorError, TypeError, NotImplementedError
-        ):
-            if text is None or fmt is None:
-                full_occurrences = DuplicateAwareConfigReader.load_items(file)
-            else:
-                full_occurrences = DuplicateAwareConfigReader.parse_items(text, fmt)
-        sections_to_validate: list[tuple[str, dict[str, t.Any]]] = (
-            [
-                (label, section)
-                for label, section in full_occurrences
-                if isinstance(label, str)
-                and label in duplicate_roots
-                and isinstance(section, dict)
-            ]
-            if full_occurrences
-            else [
-                (root_label, occurrence)
-                for root_label, occurrences in duplicate_roots.items()
-                for occurrence in occurrences
-                if isinstance(occurrence, dict)
-            ]
-        )
-        for root_label, occurrence in sections_to_validate:
+        for root_label, occurrence in reader.top_level_items:
+            if root_label not in duplicate_roots or not isinstance(occurrence, dict):
+                continue
             section = {root_label: occurrence}
             if not is_valid_config(section):
                 problem = misplaced_conditions(section.items()) or _shape_problem(
@@ -2593,7 +2575,7 @@ def in_active_stack(
 
 
 # What stops one file from loading, where the caller goes on without it.
-_LOAD_ERRORS = (exc.VCSPullError, TypeError, ValueError, OSError)
+_LOAD_ERRORS = (exc.VCSPullError, RecursionError, TypeError, ValueError, OSError)
 
 
 def _load_silently(file: pathlib.Path, cwd: pathlib.Path) -> list[ConfigDict]:
