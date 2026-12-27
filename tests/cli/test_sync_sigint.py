@@ -471,7 +471,9 @@ def test_stopped_plan_leaves_no_fetch_running(
     server = tmp_path / "server"
     server.write_text(f"#!/bin/sh\necho $$ > {tmp_path / 'hook'}\nexec sleep 60\n")
     server.chmod(0o700)
-    git_repo.run(["config", "remote.origin.uploadpack", str(server)])
+    git_repo.run(
+        ["config", "--file", ".git/config", "remote.origin.uploadpack", str(server)]
+    )
     config = tmp_path / "repos.json"
     config.write_text(
         json.dumps(
