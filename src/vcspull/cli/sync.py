@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import collections.abc
+import contextlib
 import copy
 import dataclasses
 import datetime as dt
@@ -2342,7 +2343,10 @@ def _run_sync_parallel(
 ) -> None:
     """Synchronize repositories concurrently using a ``SimpleQueue`` worker pool."""
     task_queue: queue.SimpleQueue[tuple[int, ConfigDict] | None] = queue.SimpleQueue()
-    done_queue: queue.SimpleQueue[_WorkerDone] = queue.SimpleQueue()
+    # Ctrl-C can discard whatever ``get()`` hands over before it is assigned, so
+    # results stay in ``finished`` and the queue only wakes the main thread.
+    finished: list[_WorkerDone] = []
+    wake_queue: queue.SimpleQueue[None] = queue.SimpleQueue()
     cancel_event = threading.Event()
     plain_buf_lock = threading.Lock()
     plain_bufs = [""] * effective_jobs
@@ -2377,6 +2381,10 @@ def _run_sync_parallel(
         if trailing:
             plain_write("".join(line + "\n" for line in trailing))
 
+    def _finish(done: _WorkerDone) -> None:
+        finished.append(done)
+        wake_queue.put(None)
+
     def _worker() -> None:
         while True:
             item = task_queue.get()
@@ -2397,7 +2405,7 @@ def _run_sync_parallel(
                     cancel_event=cancel_event,
                 )
             except SyncInterrupted as err:
-                done_queue.put(
+                _finish(
                     _WorkerDone(
                         slot_id=slot_id,
                         repo=repo,
@@ -2406,7 +2414,7 @@ def _run_sync_parallel(
                     )
                 )
             except exc.VCSPullError as err:
-                done_queue.put(
+                _finish(
                     _WorkerDone(
                         slot_id=slot_id,
                         repo=repo,
@@ -2414,7 +2422,7 @@ def _run_sync_parallel(
                     )
                 )
             except BaseException as err:
-                done_queue.put(
+                _finish(
                     _WorkerDone(
                         slot_id=slot_id,
                         repo=repo,
@@ -2422,7 +2430,7 @@ def _run_sync_parallel(
                     )
                 )
             else:
-                done_queue.put(
+                _finish(
                     _WorkerDone(
                         slot_id=slot_id,
                         repo=repo,
@@ -2442,11 +2450,12 @@ def _run_sync_parallel(
         thread.start()
 
     repo_iter = iter(found_repos)
-    in_flight = 0
+    dispatched = 0
+    handled = 0
     stop_dispatch = False
 
     def _dispatch_next(slot_id: int) -> bool:
-        nonlocal in_flight
+        nonlocal dispatched
         repo = next(repo_iter, None)
         if repo is None:
             return False
@@ -2455,7 +2464,7 @@ def _run_sync_parallel(
         indicator.heartbeat()
         indicator.start_slot(slot_id, repo_label(repo_name, repo.get("alias")))
         task_queue.put((slot_id, repo))
-        in_flight += 1
+        dispatched += 1
         return True
 
     interrupted = False
@@ -2465,15 +2474,15 @@ def _run_sync_parallel(
             if not _dispatch_next(slot_id):
                 break
 
-        while in_flight > 0:
-            while True:
+        while handled < dispatched:
+            while handled == len(finished):
                 try:
-                    done = done_queue.get(timeout=0.2)
-                    break
+                    wake_queue.get(timeout=0.2)
                 except queue.Empty:
                     indicator.heartbeat()
 
-            in_flight -= 1
+            done = finished[handled]
+            handled += 1
             _flush_plain_slot(done.slot_id)
 
             if done.fatal_exc is not None:
@@ -2546,17 +2555,24 @@ def _run_sync_parallel(
     except KeyboardInterrupt:
         interrupted = True
     finally:
-        if interrupted or pending_fatal is not None:
+        stopping = interrupted or pending_fatal is not None
+        if stopping:
             cancel_event.set()
             indicator.close()
-            while in_flight > 0:
-                try:
-                    done = done_queue.get(timeout=0.1)
-                except queue.Empty:
+        for _ in threads:
+            task_queue.put(None)
+        if stopping:
+            while True:
+                # Read before ``finished``: a worker adds its result, then ends.
+                running = any(thread.is_alive() for thread in threads)
+                if handled == len(finished):
+                    if not running:
+                        break
+                    with contextlib.suppress(queue.Empty, KeyboardInterrupt):
+                        wake_queue.get(timeout=0.1)
                     continue
-                except KeyboardInterrupt:
-                    continue
-                in_flight -= 1
+                done = finished[handled]
+                handled += 1
                 _flush_plain_slot(done.slot_id)
                 indicator.finish_slot(done.slot_id)
                 if done.fatal_exc is not None:
@@ -2592,8 +2608,6 @@ def _run_sync_parallel(
                         is_human=is_human,
                         finish_indicator=lambda _line: False,
                     )
-        for _ in threads:
-            task_queue.put(None)
         for thread in threads:
             thread.join(timeout=1.0)
 

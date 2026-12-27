@@ -190,6 +190,84 @@ def test_sync_interrupt_stops_worker(
             process.communicate(timeout=1)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+def test_parallel_sync_interrupt_keeps_finished_result(
+    git_repo: GitSync, tmp_path: pathlib.Path
+) -> None:
+    """SIGINT that lands as a result is handed over neither hangs nor loses it.
+
+    CPython runs the signal handler when ``SimpleQueue.get`` returns, before the
+    caller can store the item. The child sends itself SIGINT at that moment.
+    """
+    sibling_path = git_repo.path.parent / "sibling_repo"
+    subprocess.run(
+        ["git", "clone", str(git_repo.url), str(sibling_path)],
+        check=True,
+        capture_output=True,
+    )
+    names = {git_repo.path.name, sibling_path.name}
+    config = tmp_path / "repos.json"
+    config.write_text(
+        json.dumps(
+            {
+                str(git_repo.path.parent): {
+                    name: {"repo": f"git+{git_repo.url}"} for name in names
+                }
+            }
+        )
+    )
+    runner = (
+        "import queue, signal, sys, threading, types\n"
+        "from vcspull.cli import cli\n"
+        "class InterruptedQueue:\n"
+        "    sent = False\n"
+        "    def __init__(self):\n"
+        "        self._queue = queue.SimpleQueue()\n"
+        "        self.put = self._queue.put\n"
+        "    def get(self, *args, **kwargs):\n"
+        "        item = self._queue.get(*args, **kwargs)\n"
+        "        main = threading.current_thread() is threading.main_thread()\n"
+        "        if main and not InterruptedQueue.sent:\n"
+        "            InterruptedQueue.sent = True\n"
+        "            signal.raise_signal(signal.SIGINT)\n"
+        "        return item\n"
+        "sys.modules['vcspull.cli.sync'].queue = types.SimpleNamespace(\n"
+        "    SimpleQueue=InterruptedQueue, Empty=queue.Empty\n"
+        ")\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        "cli()\n"
+    )
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            runner,
+            "sync",
+            "--all",
+            "--no-log-file",
+            "--jobs",
+            "2",
+            "--file",
+            str(config),
+            "--ndjson",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        output, error = process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate(timeout=1)
+
+    assert process.returncode == -signal.SIGINT, (output, error)
+    events = [json.loads(line) for line in output.splitlines()]
+    assert {item["name"] for item in events if item["reason"] == "sync"} == names
+    assert [item["reason"] for item in events].count("summary") == 1
+
+
 @pytest.mark.skipif(
     sys.platform == "win32",
     reason="POSIX signal semantics only; Windows uses exit-code 130",
