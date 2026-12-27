@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import pathlib
 import typing as t
@@ -534,6 +535,51 @@ def test_format_config_merges_duplicate_roots_when_writing(
 
     yaml_text = config_file.read_text(encoding="utf-8")
     assert yaml_text == snapshot_yaml
+
+
+@pytest.mark.parametrize("option", [[], ["--no-merge"]], ids=["merge", "no-merge"])
+@pytest.mark.parametrize(
+    ("first_root", "second_root", "second_if"),
+    [
+        ("~/code/", "~/code", ""),
+        ("~/code/", "$HOME/code/", ""),
+        ("~/code/", "~/code", ", if: {hostname: no-such-machine}"),
+        ("~/code/", "~/code/", ""),
+    ],
+    ids=["slash", "variable", "other-machine", "same-spelling"],
+)
+def test_fmt_keeps_the_definition_in_use(
+    first_root: str,
+    second_root: str,
+    second_if: str,
+    option: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Joining or sorting roots never changes which repository is synced."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    write_config(
+        tmp_path / ".vcspull.yaml",
+        f"""\
+{first_root}:
+  flask: {{repo: git+https://example.com/first/flask.git}}
+{second_root}:
+  flask: {{repo: git+https://example.com/second/flask.git{second_if}}}
+""",
+    )
+
+    def listed() -> list[tuple[str, str]]:
+        capsys.readouterr()
+        cli(["list", "--json"])
+        return [
+            (repo["name"], repo["url"]) for repo in json.loads(capsys.readouterr().out)
+        ]
+
+    before = listed()
+    cli(["fmt", "--write", *option])
+    assert listed() == before
 
 
 class FmtIntegrationFixture(t.NamedTuple):

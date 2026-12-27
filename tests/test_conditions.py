@@ -1937,13 +1937,20 @@ def test_add_alias_edits_the_strongest_definition_and_says_it_is_conditional(
 
 
 @pytest.mark.parametrize(
-    ("root", "options"),
-    [("{home}/code", ""), ("~/code/", ""), ("~/code/", ", options: {pin: true}")],
-    ids=["other-spelling", "same-spelling", "pinned"],
+    ("root", "username", "options", "keeps_condition"),
+    [
+        ("{home}/code", "ana", "", True),
+        ("{home}/code", "nobody-here", "", False),
+        ("~/code/", "ana", "", False),
+        ("~/code/", "ana", ", options: {pin: true}", True),
+    ],
+    ids=["other-spelling", "other-machine", "same-spelling", "pinned"],
 )
 def test_fmt_says_how_to_keep_two_definitions(
     root: str,
+    username: str,
     options: str,
+    keeps_condition: bool,
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1952,13 +1959,13 @@ def test_fmt_says_how_to_keep_two_definitions(
         home / ".vcspull.yaml",
         f"~/code/: {{flask: {FLASK}}}\n"
         f"{root.format(home=home)}: "
-        f"{{flask: {{repo: {FLASK}, if: {{username: ana}}{options}}}}}\n",
+        f"{{flask: {{repo: {FLASK}, if: {{username: {username}}}{options}}}}}\n",
     )
 
     cli(["fmt", "--write"])
 
     [section] = yaml.safe_load(path.read_text(encoding="utf-8")).values()
-    assert ("if" in section["flask"]) == bool(options)
+    assert ("if" in section["flask"]) is keeps_condition
     advice = "for 'if:' to choose between two definitions, put them in two files"
     assert advice in caplog.text
 

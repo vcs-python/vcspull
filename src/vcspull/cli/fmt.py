@@ -30,8 +30,7 @@ from vcspull.config import (
     normalize_workspace_roots,
     project_config_contained,
     read_config,
-    save_config,
-    save_config_yaml_with_items,
+    save_config_items,
     warn_repeated_keys,
     writing_config,
 )
@@ -410,6 +409,28 @@ def format_config(
     return formatted, changes
 
 
+def _sorted_sections(
+    sections: collections.abc.Sequence[tuple[str, object]],
+    base_dirs: collections.abc.Mapping[str, pathlib.Path],
+) -> list[tuple[str, object]]:
+    """Sort *sections* by label, keeping those for one directory in file order.
+
+    Examples
+    --------
+    >>> home = pathlib.Path("/home/ana/code")
+    >>> sections = [("~/z/", 1), ("~/code/", 2), ("$HOME/code/", 3)]
+    >>> base_dirs = {"~/code/": home, "$HOME/code/": home}
+    >>> _sorted_sections(sections, base_dirs)
+    [('~/code/', 2), ('$HOME/code/', 3), ('~/z/', 1)]
+    """
+    first: dict[object, str] = {}
+    for label, _section in sections:
+        first.setdefault(base_dirs.get(label, label), label)
+    return sorted(
+        sections, key=lambda section: first[base_dirs.get(section[0], section[0])]
+    )
+
+
 def format_sections(
     sections: collections.abc.Sequence[tuple[str, object]],
     style: ConfigStyle | None = None,
@@ -425,7 +446,8 @@ def format_sections(
     style : ConfigStyle | None
         Passed to :func:`format_config`.
     base_dirs : Mapping[str, pathlib.Path] | None
-        Passed to :func:`format_config`.
+        Passed to :func:`format_config`. Sections with the same directory keep
+        their order, because the last definition of a repository is the one in use.
 
     Returns
     -------
@@ -443,7 +465,7 @@ def format_sections(
     2
     """
     formatted: list[tuple[str, object]] = []
-    ordered = sorted(sections, key=lambda item: item[0])
+    ordered = _sorted_sections(sections, base_dirs or {})
     changes = int([label for label, _ in sections] != [label for label, _ in ordered])
     for label, section in ordered:
         config, section_changes = format_config(
@@ -722,8 +744,7 @@ def format_single_config(
             "repository" if url_to_repo == 1 else "repositories",
         )
 
-    labels = [label for label, _section in sections]
-    if labels != sorted(labels):
+    if sections != _sorted_sections(sections, base_dirs):
         log.info(
             "  %s•%s Directories will be sorted alphabetically",
             Fore.BLUE,
@@ -749,10 +770,8 @@ def format_single_config(
         # Save formatted config
         try:
             with writing_config(config_file_path):
-                if repeated_sections:
-                    save_config_yaml_with_items(config_file_path, formatted_sections)
-                else:
-                    save_config(config_file_path, dict(formatted_sections))
+                # A dict is written with its roots sorted by their spelling.
+                save_config_items(config_file_path, formatted_sections)
             log.info(
                 "%s✓%s Successfully formatted %s%s%s",
                 Fore.GREEN,

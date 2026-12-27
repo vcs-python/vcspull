@@ -35,6 +35,7 @@ from vcspull.validator import (
     is_valid_config,
     match_vcs_url,
     misplaced_conditions,
+    validate_conditions,
     validate_legacy_options,
     validate_metadata,
     validate_repo_entry,
@@ -4836,6 +4837,43 @@ def _only_groups_differ(first: object, second: object) -> bool:
     return bool(stated[0] != stated[1]) and entries[0] == entries[1]
 
 
+def _applies_here(entry: object) -> bool:
+    """Return whether an entry's ``if:`` conditions hold on this machine.
+
+    Examples
+    --------
+    >>> _applies_here("git+https://example.com/a.git")
+    True
+    >>> _applies_here({"repo": "u", "if": {"hostname": "no-such-machine"}})
+    False
+
+    Writers merge without validating, and the loader refuses a malformed ``if:``:
+
+    >>> _applies_here({"repo": "u", "if": {"hostname": 5}})
+    True
+    """
+    fields = _as_mapping(entry)
+    if "if" not in fields:
+        return True
+    try:
+        validate_conditions(fields["if"])
+    except exc.VCSPullError:
+        return True
+    return not unmet_conditions(t.cast("ConditionsDict", fields["if"]), read_machine())
+
+
+def _entry_url(entry: object) -> str:
+    """Return the URL that an entry names, to tell two definitions apart.
+
+    Examples
+    --------
+    >>> _entry_url({"url": "git+https://example.com/a.git"})
+    'git+https://example.com/a.git'
+    """
+    fields = _as_mapping(entry)
+    return str(fields.get("repo", fields.get("url", entry)))
+
+
 def _split_hint(kept: object, dropped: object) -> str:
     """Say how to keep both definitions, if a condition was meant to choose.
 
@@ -5118,16 +5156,20 @@ def normalize_workspace_roots(
                         change_count += 1
                     elif existing_value[repo_name] != repo_config:
                         existing = existing_value[repo_name]
+                        # The loader uses the last definition that applies here.
+                        kept, dropped = repo_config, existing
+                        if _applies_here(existing) and not _applies_here(repo_config):
+                            kept, dropped = existing, repo_config
                         existing_value[repo_name] = _keep_groups(
-                            existing, existing, repo_config
+                            copy.deepcopy(kept), existing, repo_config
                         )
                         if _only_groups_differ(existing, repo_config):
                             continue
                         conflicts.append(
-                            f"Workspace root '{label}' contains conflicting "
-                            f"definitions for repository '{repo_name}'. Keeping the "
-                            "existing entry"
-                            f"{_split_hint(existing_value[repo_name], repo_config)}."
+                            f"Workspace root '{label}' defines '{repo_name}' again. "
+                            f"Keeping the definition in use, {_entry_url(kept)}, "
+                            f"and dropping {_entry_url(dropped)}"
+                            f"{_split_hint(kept, dropped)}."
                         )
             elif existing_value != value:
                 conflict_message = (

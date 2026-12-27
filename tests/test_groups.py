@@ -1216,7 +1216,9 @@ def test_groups_keep_the_order_of_the_file(
     cli(["fmt", "--write"])
 
     assert _groups_in(path) == {"flask": ["web", "docs"]}
-    kept = second_wins and second_root == "~/code/"
+    # A repeated root keeps the first entry unless a later one is pinned; two
+    # spellings of a root keep the last. Either way it is the one in use.
+    kept = second_wins or second_root != "~/code/"
     assert (extra.split()[0] in path.read_text(encoding="utf-8")) is kept
 
 
