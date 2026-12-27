@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import signal
 import subprocess
 import threading
 import time
@@ -853,6 +854,32 @@ def test_status_names_an_unfinished_command(
 
     expected = f"⚠ {git_repo.path.name}: up to date; rebase in progress"
     assert expected in capsys.readouterr().out
+
+
+def test_map_in_threads_stops_what_a_stopped_check_starts_next() -> None:
+    """The ``git`` that ran next went on after vcspull had ended."""
+    commands: list[subprocess.Popen[bytes]] = []
+
+    def check(_repo: object) -> str:
+        for _ in range(3):
+            commands.append(subprocess.Popen(["sleep", "30"]))
+            commands[-1].wait()
+        return "done"
+
+    repo: t.Any = {"name": "hung"}
+    try:
+        map_in_threads(
+            check,
+            [repo],
+            limit=1,
+            timeout=0.1,
+            on_result=lambda _: None,
+            on_failure=lambda _repo, error: str(error),
+        )
+        assert [command.returncode for command in commands] == [-signal.SIGKILL] * 3
+    finally:
+        for command in commands:
+            command.kill()
 
 
 def test_map_in_threads_keeps_order_and_limit() -> None:

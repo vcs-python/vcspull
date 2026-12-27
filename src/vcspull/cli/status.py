@@ -303,6 +303,7 @@ def map_in_threads(
         done.put((index, result))
 
     waiting = collections.deque(range(len(repos)))
+    threads: list[threading.Thread] = []
     deadlines: dict[int, float] = {}
     results: dict[int, ResultT] = {}
     left_running = True
@@ -312,7 +313,8 @@ def map_in_threads(
             while waiting and len(deadlines) < limit:
                 index = waiting.popleft()
                 deadlines[index] = time.monotonic() + timeout
-                threading.Thread(target=run, args=(index,), daemon=True).start()
+                threads.append(threading.Thread(target=run, args=(index,), daemon=True))
+                threads[-1].start()
             first, deadline = next(iter(deadlines.items()))
             try:
                 index, result = done.get(timeout=max(0, deadline - time.monotonic()))
@@ -327,8 +329,23 @@ def map_in_threads(
     finally:
         # Ctrl-C, too, must not leave a `git fetch` that changes a repository later.
         if left_running:
-            stop_descendants(os.getpid())
+            _stop_checks(threads)
     return [results[index] for index in range(len(repos))]
+
+
+def _stop_checks(threads: collections.abc.Sequence[threading.Thread]) -> None:
+    """Stop the git commands of the checks that are still running.
+
+    A check whose command was killed may start the next one, which would go on
+    after vcspull has ended. So this repeats until each check is over, or for a
+    second: one that waits for a hung filesystem has no command to stop.
+    """
+    give_up_at = time.monotonic() + 1
+    while running := [thread for thread in threads if thread.is_alive()]:
+        stop_descendants(os.getpid())
+        running[0].join(timeout=0.05)
+        if time.monotonic() > give_up_at:
+            break
 
 
 def _run_git_command(
