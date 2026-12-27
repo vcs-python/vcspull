@@ -18,6 +18,7 @@ from vcspull.log import setup_logger
 from vcspull.types import ConfigStyle
 from vcspull.util import write_stderr, write_stdout
 
+from ._colors import Colors, get_color_mode
 from ._formatter import VcspullHelpFormatter
 from .add import add_repo, create_add_subparser, handle_add_command
 from .config import (
@@ -654,10 +655,13 @@ def _run(_args: builtins.list[str] | None) -> None:
     # ``args.verbosity`` is only set by the sync subcommand; default 0
     # everywhere else. The sync ``-v`` ladder (0 → libvcs WARNING; 1 → INFO;
     # 2+ → DEBUG) is documented in :func:`vcspull.log.setup_logger`.
+    color_mode = get_color_mode(getattr(args, "color", None))
     setup_logger(
         log=log,
         level=args.log_level.upper(),
         verbosity=getattr(args, "verbosity", 0),
+        color=Colors(color_mode).enabled,
+        stderr_color=Colors(color_mode, sys.stderr).enabled,
     )
 
     if args.subparser_name is None:

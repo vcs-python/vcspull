@@ -5,10 +5,11 @@ from __future__ import annotations
 import io
 import logging
 import pathlib
+import time
 import typing as t
 
 import pytest
-from colorama import Fore
+from colorama import Fore, Style
 
 from vcspull.log import (
     LEVEL_COLORS,
@@ -572,6 +573,44 @@ def test_debug_formatter_integration(caplog: LogCaptureFixture) -> None:
     logger.debug("debug message")
 
     assert "debug message" in caplog.text
+
+
+def test_debug_formatter_shows_time_and_traceback() -> None:
+    """Debug output has the time of day and the stack of a logged exception."""
+    with pytest.raises(ValueError, match="many") as caught:
+        int("many")
+    record = logging.LogRecord(
+        "vcspull",
+        logging.DEBUG,
+        "cli.py",
+        1,
+        "failed",
+        (),
+        (caught.type, caught.value, caught.tb),
+    )
+    record.created = time.mktime((2026, 12, 27, 14, 35, 52, 0, 0, -1))
+
+    first, *stack = DebugLogFormatter(color=False).format(record).splitlines()
+
+    assert first.startswith("(D) [14:35:52] vcspull ")
+    assert stack[0] == "    Traceback (most recent call last):"
+    assert stack[-1].startswith("    ValueError: invalid literal for int()")
+
+
+def test_repo_formatter_color() -> None:
+    """The repository name is not dimmed, and ``color=False`` gives plain text."""
+    record = logging.LogRecord(
+        "libvcs.sync.git", logging.WARNING, "git.py", 1, "target drifted", (), None
+    )
+    record.bin_name = "git"
+    record.keyword = "flask"
+
+    dimmed, _, rest = RepoLogFormatter().format(record).partition("|git| ")
+    assert Style.DIM in dimmed
+    assert rest.startswith(Style.NORMAL)
+    assert RepoLogFormatter(color=False).format(record) == (
+        "|git| (flask)  target drifted"
+    )
 
 
 def test_repo_filter_integration(caplog: LogCaptureFixture) -> None:

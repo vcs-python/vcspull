@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import typing as t
 from enum import Enum
 
 from colorama import Fore, Style
@@ -29,15 +30,23 @@ class Colors:
     MUTED = Fore.BLUE  # Subdued info, bullets
     RESET = Style.RESET_ALL
 
-    def __init__(self, mode: ColorMode = ColorMode.AUTO) -> None:
+    def __init__(
+        self,
+        mode: ColorMode = ColorMode.AUTO,
+        stream: t.TextIO | None = None,
+    ) -> None:
         """Initialize color manager.
 
         Parameters
         ----------
         mode : ColorMode
             Color mode to use (auto, always, never)
+        stream : typing.TextIO, optional
+            Where the text goes, standard output by default. AUTO mode colors
+            it only on a terminal.
         """
         self.mode = mode
+        self._stream = stream
         self._enabled = self._should_enable_color()
 
     def _should_enable_color(self) -> bool:
@@ -73,8 +82,12 @@ class Colors:
         if os.environ.get("NO_COLOR"):
             return False
 
-        # AUTO mode: check if stdout is a TTY
-        return bool(sys.stdout.isatty())
+        return bool((self._stream or sys.stdout).isatty())
+
+    @property
+    def enabled(self) -> bool:
+        """Whether text is colored."""
+        return self._enabled
 
     def colorize(self, text: str, color: str) -> str:
         """Apply color to text if colors are enabled.

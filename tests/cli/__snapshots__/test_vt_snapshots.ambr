@@ -1841,9 +1841,8 @@
   └──────────────────────────────────────────────────────────────────────────────┘
   row 0 used=48 written=48
   style 0,0:6 fg=ansi:green bg=default dim
-  style 0,6:16 fg=ansi:yellow bg=default dim
-  style 0,16:17 dim
-  style 0,17:48 fg=ansi:magenta bg=default bold dim
+  style 0,6:16 fg=ansi:yellow bg=default
+  style 0,17:48 fg=ansi:magenta bg=default bold
   row 1 used=71 written=71
   style 1,0:1 fg=ansi:red bg=default
   style 1,17:24 fg=ansi:cyan bg=default
@@ -1869,9 +1868,8 @@
   └──────────────────────────────────────────────────────────────────────────────┘
   row 0 used=48 written=48
   style 0,0:6 fg=ansi:green bg=default dim
-  style 0,6:16 fg=ansi:yellow bg=default dim
-  style 0,16:17 dim
-  style 0,17:48 fg=ansi:magenta bg=default bold dim
+  style 0,6:16 fg=ansi:yellow bg=default
+  style 0,17:48 fg=ansi:magenta bg=default bold
   row 1 used=42 written=42
   row 2 used=40 written=40
   row 3 used=27 written=27

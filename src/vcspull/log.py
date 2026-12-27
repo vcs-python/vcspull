@@ -15,6 +15,7 @@ import logging
 import os
 import pathlib
 import pkgutil
+import re
 import sys
 import tempfile
 import time
@@ -33,6 +34,20 @@ LEVEL_COLORS = {
     "ERROR": Fore.RED,
     "CRITICAL": Fore.RED,
 }
+
+
+_STYLE_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    r"""Return *text* without its color codes.
+
+    Examples
+    --------
+    >>> _plain("\x1b[32m✓\x1b[0m done")
+    '✓ done'
+    """
+    return _STYLE_RE.sub("", text)
 
 
 @lru_cache(maxsize=1)
@@ -76,6 +91,9 @@ def setup_logger(
     log: logging.Logger | None = None,
     level: t.Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO",
     verbosity: int = 0,
+    *,
+    color: bool = True,
+    stderr_color: bool = True,
 ) -> None:
     """Configure the vcspull logging hierarchy once and reuse it everywhere.
 
@@ -90,11 +108,19 @@ def setup_logger(
     on the StreamHandlers that bump would also open the terminal floodgate.
     See ``tests/test_log.py::test_setup_file_logger_does_not_open_stream_floodgate``
     for the regression guard.
+
+    Without ``color``, color codes are removed from vcspull's lines on standard
+    output; without ``stderr_color``, from libvcs's lines on standard error.
     """
     resolved_level = getattr(logging, level.upper(), logging.INFO)
     libvcs_stream_level = _libvcs_stream_level(verbosity)
 
     vcspull_logger = logging.getLogger("vcspull")
+    formatter: logging.Formatter = (
+        DebugLogFormatter(color=color)
+        if resolved_level <= logging.DEBUG
+        else SimpleLogFormatter(color=color)
+    )
 
     # ``vcspull`` installs a NullHandler at import time so library consumers don't
     # see "No handler could be found" warnings.  When running the CLI we need a
@@ -111,20 +137,11 @@ def setup_logger(
             if vcs_handler_is_null:
                 vcspull_logger.removeHandler(handler)
         stream_handler = StdoutHandler(sys.stdout)
-        if resolved_level <= logging.DEBUG:
-            stream_handler.setFormatter(DebugLogFormatter())
-        else:
-            stream_handler.setFormatter(SimpleLogFormatter())
+        stream_handler.setFormatter(formatter)
         vcspull_logger.addHandler(stream_handler)
         existing_handlers = [stream_handler]
     else:
         # Update formatter to match requested verbosity
-        formatter: logging.Formatter
-        formatter = (
-            DebugLogFormatter()
-            if resolved_level <= logging.DEBUG
-            else SimpleLogFormatter()
-        )
         for handler in existing_handlers:
             if isinstance(handler, logging.StreamHandler):
                 with contextlib.suppress(ValueError):
@@ -164,7 +181,6 @@ def setup_logger(
     repo_logger = logging.getLogger("libvcs")
     if not repo_logger.handlers:
         repo_channel = logging.StreamHandler()
-        repo_channel.setFormatter(RepoLogFormatter())
         repo_channel.addFilter(RepoFilter())
         repo_logger.addHandler(repo_channel)
     # Pin the libvcs StreamHandler's per-handler level using the verbosity
@@ -177,6 +193,7 @@ def setup_logger(
             logging.FileHandler,
         ):
             handler.setLevel(libvcs_stream_level)
+            handler.setFormatter(RepoLogFormatter(color=stderr_color))
     # The libvcs *logger* level is the floor for everything attached to it,
     # including any FileHandler we install later. Keep it low enough that
     # both the StreamHandler and the eventual FileHandler still see records
@@ -255,6 +272,7 @@ class LogFormatter(logging.Formatter):
             validate=validate,
             defaults=defaults,
         )
+        self.color = color
 
     def format(self, record: logging.LogRecord) -> str:
         """Format log record."""
@@ -263,13 +281,18 @@ class LogFormatter(logging.Formatter):
         except Exception as e:
             record.message = f"Bad message ({e!r}): {record.__dict__!r}"
 
-        date_format = "%H:%m:%S"
+        date_format = "%H:%M:%S"
         formatting = self.converter(record.created)
         record.asctime = time.strftime(date_format, formatting)
         prefix = self.template(record) % record.__dict__
 
         formatted = prefix + " " + record.message
-        return formatted.replace("\n", "\n    ")
+        if record.exc_info and not record.exc_text:
+            record.exc_text = self.formatException(record.exc_info)
+        if record.exc_text:
+            formatted += "\n" + record.exc_text
+        formatted = formatted.replace("\n", "\n    ")
+        return formatted if self.color else _plain(formatted)
 
 
 class DebugLogFormatter(LogFormatter):
@@ -340,16 +363,21 @@ class RepoLogFormatter(LogFormatter):
             raise AttributeError(msg)
         return (
             f"{Fore.GREEN + Style.DIM}|{record.bin_name}| "
-            f"{Fore.YELLOW}({record.keyword}) {Fore.RESET}"
+            f"{Style.NORMAL}{Fore.YELLOW}({record.keyword}) {Fore.RESET}"
         )
 
 
 class SimpleLogFormatter(logging.Formatter):
     """Simple formatter that outputs only the message, like print()."""
 
+    def __init__(self, *, color: bool = True) -> None:
+        super().__init__()
+        self.color = color
+
     def format(self, record: logging.LogRecord) -> str:
         """Format log record to just return the message."""
-        return record.getMessage()
+        message = record.getMessage()
+        return message if self.color else _plain(message)
 
 
 class StdoutHandler(logging.StreamHandler[t.TextIO]):

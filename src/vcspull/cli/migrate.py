@@ -224,7 +224,7 @@ def migrate_single_config(
 
     if change_count == 0:
         log.info(
-            "%s%s %s%s%s already uses checkout targets and backend options",
+            "%s✓%s %s%s%s already uses checkout targets and backend options",
             Fore.GREEN,
             Style.RESET_ALL,
             Fore.BLUE,
