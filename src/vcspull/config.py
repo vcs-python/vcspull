@@ -3979,6 +3979,7 @@ def detect_git_shallow(repo_path: pathlib.Path) -> bool:
             check=True,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except (OSError, subprocess.CalledProcessError):
         return (repo_path / ".git" / "shallow").exists()
@@ -4053,6 +4054,7 @@ def detect_git_depth(repo_path: pathlib.Path) -> int | None:
             check=True,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except (OSError, subprocess.CalledProcessError):
         return None

@@ -107,6 +107,7 @@ def _read_git_remotes(repo_path: pathlib.Path) -> dict[str, str] | None:
             check=True,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except (FileNotFoundError, subprocess.CalledProcessError):
         return None

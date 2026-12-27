@@ -292,6 +292,7 @@ def _read_origin_url(repo_path: pathlib.Path) -> str | None:
             check=True,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except (subprocess.CalledProcessError, OSError) as error:
         log.debug("No origin URL for %s: %s", PrivatePath(repo_path), error)

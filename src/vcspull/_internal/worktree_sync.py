@@ -437,6 +437,7 @@ def _is_worktree_dirty(worktree_path: pathlib.Path) -> bool:
             cwd=worktree_path,
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
         )
         if result.returncode != 0:
@@ -541,6 +542,7 @@ def _get_worktree_head(worktree_path: pathlib.Path) -> str | None:
             cwd=worktree_path,
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
         )
         if result.returncode == 0:
@@ -834,6 +836,7 @@ def _compare_worktree(entry: WorktreePlanEntry) -> tuple[WorktreeAction, str]:
         cwd=entry.worktree_path,
         capture_output=True,
         text=True,
+        errors="replace",
         check=True,
     ).stdout.split()
     behind, ahead = map(int, counts)
@@ -1158,6 +1161,7 @@ def _read_worktrees(repo_path: pathlib.Path) -> dict[pathlib.Path, str | None]:
             cwd=repo_path,
             capture_output=True,
             text=True,
+            errors="surrogateescape",
             check=True,
         )
     except (subprocess.CalledProcessError, OSError):
@@ -1309,6 +1313,7 @@ def remove_worktree(repo_path: pathlib.Path, worktree_path: pathlib.Path) -> Non
             check=True,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except subprocess.CalledProcessError as error:
         raise exc.WorktreeError(error.stderr.strip()) from error

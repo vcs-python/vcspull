@@ -288,6 +288,7 @@ def _run_git_command(
             },
             capture_output=True,
             text=True,
+            errors="replace",
             check=True,
         )
     except (subprocess.CalledProcessError, FileNotFoundError):

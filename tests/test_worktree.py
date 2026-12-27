@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import pathlib
 import subprocess
 import typing as t
@@ -2394,7 +2395,10 @@ def test_prune_keeps_local_work(
 ) -> None:
     """Prune keeps changes, commits that exist nowhere else, and what git protects."""
     _add_worktrees(git_repo, tmp_path, "dirty", "commits", "locked", "clean", "entry")
-    (tmp_path / "dirty" / "new").write_text("mine", encoding="utf-8")
+    latin_1_name = os.fsdecode(b"caf\xe9")
+    (tmp_path / "dirty" / latin_1_name).write_text("mine", encoding="utf-8")
+    quoting = ["config", "core.quotePath", "false"]
+    subprocess.run(["git", *quoting], cwd=git_repo.path, check=True)
     identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
     commit = [*identity, "commit", "--quiet", "--allow-empty", "--message", "mine"]
     lock = ["worktree", "lock", "--reason", "on a stick", str(tmp_path / "locked")]

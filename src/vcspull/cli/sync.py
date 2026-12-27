@@ -285,6 +285,7 @@ def _maybe_fetch(
             cwd=repo_path,
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             timeout=config.fetch_timeout,
             env=_get_no_prompt_env(),
@@ -1497,6 +1498,7 @@ def _list_remote_branches(repo_path: pathlib.Path) -> list[str]:
             ],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=5,
             check=False,
         )
