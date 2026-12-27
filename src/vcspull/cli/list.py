@@ -17,7 +17,7 @@ from vcspull.config import (
 from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
-from ._output import OutputFormatter, get_output_mode, repo_label
+from ._output import OutputFormatter, get_output_mode, repo_label, skip_note
 from ._workspaces import add_group_argument, filter_by_workspace
 
 log = logging.getLogger(__name__)
@@ -201,6 +201,7 @@ def _output_flat(
                 "workspace_root": str(repo.get("workspace_root", "")),
                 # A new list, because `list[str]` is not a `list[JsonValue]`.
                 "groups": list(repo.get("groups", [])),
+                "skip_reason": repo.get("skip_reason"),
             },
         )
 
@@ -208,7 +209,8 @@ def _output_flat(
         formatter.emit_text(
             f"{colors.muted('•')} "
             f"{colors.info(repo_label(repo_name, repo.get('alias')))} "
-            f"{colors.muted('→')} {PrivatePath(repo_path)}",
+            f"{colors.muted('→')} {PrivatePath(repo_path)}"
+            f"{colors.muted(skip_note(repo.get('skip_reason')))}",
         )
 
         # Output worktrees if enabled
@@ -289,6 +291,7 @@ def _output_tree(
                     "workspace_root": workspace,
                     # A new list, because `list[str]` is not a `list[JsonValue]`.
                     "groups": list(repo.get("groups", [])),
+                    "skip_reason": repo.get("skip_reason"),
                 },
             )
 
@@ -296,7 +299,8 @@ def _output_tree(
             formatter.emit_text(
                 f"  {colors.muted('•')} "
                 f"{colors.info(repo_label(repo_name, repo.get('alias')))} "
-                f"{colors.muted('→')} {PrivatePath(repo_path)}",
+                f"{colors.muted('→')} {PrivatePath(repo_path)}"
+                f"{colors.muted(skip_note(repo.get('skip_reason')))}",
             )
 
             # Output worktrees if enabled

@@ -131,6 +131,7 @@ Output format:
     "groups": [
       "web"
     ],
+    "skip_reason": null,
     "matched_fields": [
       "name",
       "path",

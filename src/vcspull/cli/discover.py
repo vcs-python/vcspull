@@ -17,15 +17,16 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
     _check_project_write_target,
-    active_scope_files,
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
     check_workspace_roots,
+    conditional_checkouts,
     expand_dir,
     find_home_config_files,
     find_raw_entry_at_checkout,
     get_pin_reason,
+    in_active_stack,
     is_pinned_for_op,
     known_entries_for_writer,
     merge_duplicate_workspace_roots,
@@ -39,6 +40,7 @@ from vcspull.config import (
     workspace_root_label,
 )
 from vcspull.exc import VCSPullError
+from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
@@ -487,7 +489,9 @@ def discover_repos(
             )
             return 0
         warn_repeated_keys(config_file_path)
-        check_workspace_roots(config_file_path, raw_config, cwd=cwd)
+        check_workspace_roots(
+            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+        )
     else:
         raw_config = {}
         duplicate_root_occurrences = {}
@@ -677,16 +681,20 @@ def discover_repos(
     )
 
     repos_to_add: list[_FoundRepo] = []
-    existing_repos: list[_FoundRepo] = []
+    existing_repos: list[tuple[_FoundRepo, pathlib.Path]] = []
 
+    expanded: dict[str, list[ConfigDict]] = {}
     known = known_entries_for_writer(
         cwd=cwd,
         include_project=include_project,
+        expanded=expanded,
     )
-    target_in_stack = not explicit_target or os.path.realpath(config_file_path) in {
-        os.path.realpath(file)
-        for file, _ in active_scope_files(cwd=cwd, include_project=include_project)
-    }
+    target_in_stack = not explicit_target or in_active_stack(
+        config_file_path, cwd=cwd, include_project=include_project
+    )
+    conditional = conditional_checkouts(
+        cwd=cwd, include_project=include_project, expanded=expanded
+    )
 
     for found in found_repos:
         name, url, workspace_path = found.name, found.url, found.workspace_path
@@ -701,6 +709,7 @@ def discover_repos(
             workspace_map[workspace_path] = workspace_label
 
         checkout_dir = pathlib.Path(os.path.normpath(workspace_path / name))
+        configured_in = config_file_path
         target_section = raw_config.get(workspace_label, {})
         existing_entry: object = (
             target_section.get(name) if isinstance(target_section, dict) else None
@@ -711,15 +720,18 @@ def discover_repos(
             )
             if located_raw is not None:
                 existing_entry = located_raw[2]
-        if (
-            existing_entry is None
-            and target_in_stack
-            and any(
-                entry.where == checkout_dir and entry.alias is not None
-                for entry in known
+        if existing_entry is None and target_in_stack:
+            other_file = conditional.get(checkout_dir) or next(
+                (
+                    entry.file
+                    for entry in known
+                    if entry.where == checkout_dir and entry.alias is not None
+                ),
+                None,
             )
-        ):
-            existing_entry = {"repo": url}
+            if other_file is not None:
+                existing_entry = {"repo": url}
+                configured_in = other_file
         discover_action = _classify_discover_action(existing_entry)
         if discover_action in {
             DiscoverAction.SKIP_EXISTING,
@@ -732,7 +744,7 @@ def discover_repos(
                     name,
                     f" ({reason})" if reason else "",
                 )
-            existing_repos.append(found)
+            existing_repos.append((found, configured_in))
         elif conflict := check_alias_conflict(
             raw_config,
             name,
@@ -773,7 +785,7 @@ def discover_repos(
                 colors.warning("!"),
                 colors.info(str(len(existing_repos))),
             )
-            for name, url, workspace_path, _shallow, _depth in existing_repos:
+            for (name, url, workspace_path, _shallow, _depth), file in existing_repos:
                 workspace_label = workspace_map.get(workspace_path)
                 if workspace_label is None:
                     workspace_label = workspace_root_label(
@@ -790,7 +802,7 @@ def discover_repos(
                     colors.info(name),
                     colors.warning(url),
                     colors.highlight(f"{workspace_label}{name}"),
-                    colors.muted(display_config_path),
+                    colors.muted(str(PrivatePath(file))),
                 )
 
     changes_made = merge_duplicates and (
@@ -838,7 +850,7 @@ def discover_repos(
     for (
         repo_name,
         repo_url,
-        _determined_base_key,
+        _workspace_path,
         repo_shallow,
         repo_depth,
     ) in shown_to_add:

@@ -32,6 +32,19 @@ def repo_label(name: str, alias: str | None = None) -> str:
     return f"{name} (alias {alias})" if alias else name
 
 
+def skip_note(reason: str | None) -> str:
+    """Return the note after an entry that does not apply on this machine.
+
+    Examples
+    --------
+    >>> skip_note("username 'ana' does not match 'deploy'")
+    " (skipped here: username 'ana' does not match 'deploy')"
+    >>> skip_note(None)
+    ''
+    """
+    return f" (skipped here: {reason})" if reason else ""
+
+
 class _PlanEntryPayloadRequired(t.TypedDict):
     """Required keys for a plan-entry JSON payload."""
 
@@ -70,6 +83,7 @@ class _PlanSummaryPayloadRequired(t.TypedDict):
     unchanged: int
     blocked: int
     errors: int
+    skipped: int
     total: int
 
 
@@ -95,6 +109,8 @@ class PlanAction(Enum):
     UNCHANGED = "unchanged"
     BLOCKED = "blocked"
     ERROR = "error"
+    SKIPPED = "skipped"
+    """The entry's ``if:`` does not match this machine, so nothing is planned."""
 
 
 @dataclass
@@ -238,6 +254,9 @@ class PlanSummary:
     errors : int
         Repositories that could not be planned, such as when refreshing
         remotes failed.
+    skipped : int
+        Repositories whose ``if:`` does not match this machine. They are not
+        planned, so :meth:`total` leaves them out.
     duration_ms : int | None
         Wall-clock time spent building the plan, in milliseconds; ``None``
         when no timing was recorded, and then omitted from the payload.
@@ -248,6 +267,7 @@ class PlanSummary:
     unchanged: int = 0
     blocked: int = 0
     errors: int = 0
+    skipped: int = 0
     duration_ms: int | None = None
 
     def total(self) -> int:
@@ -281,6 +301,7 @@ class PlanSummary:
             "unchanged": self.unchanged,
             "blocked": self.blocked,
             "errors": self.errors,
+            "skipped": self.skipped,
             "total": self.total(),
         }
         if isinstance(self.duration_ms, int):

@@ -111,8 +111,8 @@ Found new repository to import:
 ```
 
 When the path you pass already resolves to a configured destination,
-`vcspull add PATH --alias HANDLE` attaches `alias: HANDLE` to the winning
-repository entry in place, keeping key order and every other setting untouched:
+`vcspull add PATH --alias HANDLE` attaches `alias: HANDLE` to the strongest
+definition of it in place, keeping key order and every other setting untouched:
 
 ```vcspull-console
 $ vcspull add ~/work/libtmux/assets --alias libtmux-assets --yes

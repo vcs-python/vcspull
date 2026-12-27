@@ -323,6 +323,8 @@ CASES: list[SchemaCase] = [
     SchemaCase("groups-valid", True, {"groups": ["maintained", "web", "2026"]}),
     SchemaCase("groups-valid-empty", True, {"groups": []}),
     SchemaCase("groups-valid-repeated", True, {"groups": ["web", "web"]}),
+    SchemaCase("if-valid", True, {"if": {"hostname": ["web-*", "db"]}}),
+    SchemaCase("if-valid-env", True, {"if": {"env": {"CI": "*", "X": ["a"]}}}),
 ]
 
 

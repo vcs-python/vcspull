@@ -533,10 +533,9 @@ def test_containment_catches_literal_path_worktrees_duplicates_and_rogue_symlink
         "./vendor/:\n  pwn: {repo: hg+ssh://127.0.0.1/r, hg: {ssh: 'sh -c id'}}\n",
     )
     assert config.load_scoped_configs(cwd=proj, report=False) == []
-    assert (
-        config._project_skip_reason(scopes.ConfigSource("project", cfg, proj), cwd=proj)
-        == "hg command option"
-    )
+    source = scopes.ConfigSource("project", cfg, proj)
+    skip = config._project_skip_reason(source, cwd=proj)
+    assert skip == ("hg command option", "pwn")
     assert not config.project_config_contained(cfg, cwd=proj, report=False)
 
     write_config(
@@ -1025,3 +1024,68 @@ def test_rogue_project_symlinks_to_user_config_stay_project(
         )
         == "project"
     )
+
+
+@pytest.mark.parametrize(
+    ("include_project", "variables"),
+    [
+        (True, {}),
+        (False, {}),
+        (True, {"VCSPULL_NO_PROJECT": "1"}),
+        (True, {"VCSPULL_CEILING_PATHS": "{home}/code"}),
+    ],
+    ids=["project", "flag", "no-project", "ceiling"],
+)
+@pytest.mark.parametrize("config_dir", [".config/vcspull", ".vcspull", None])
+def test_new_file_is_read_if_it_would_be_found(
+    config_dir: str | None,
+    include_project: bool,
+    variables: dict[str, str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer for a file that is not there is the one after writing it."""
+    names = [
+        "etc/new.yaml",
+        "home/.vcspull.json",
+        "home/.vcspull.yml",
+        "home/.vcspull/new.yaml",
+        "home/.config/vcspull/new.yaml",
+        "home/.config/vcspull/notes.txt",
+        "home/dotfiles/new.yaml",
+        "home/server.yaml",
+        "home/link.yaml",
+        "home/code/.vcspull.yaml",
+        "home/code/app/.vcspull.yml",
+        "home/code/app/docs/.vcspull.yaml",
+        "home/code/app/server.yaml",
+    ]
+    read = set()
+    for number, name in enumerate(names):
+        home = tmp_path / str(number) / "home"
+        monkeypatch.setattr(scopes, "SYSTEM_CONFIG_DIR", home.parent / "etc")
+        environ = {"HOME": str(home)}
+        environ |= {key: value.format(home=home) for key, value in variables.items()}
+        cwd = home / "code" / "app"
+        cwd.mkdir(parents=True)
+        if config_dir is not None:
+            (home / "dotfiles").mkdir()
+            (home / config_dir).parent.mkdir(exist_ok=True)
+            (home / config_dir).symlink_to(home / "dotfiles")
+        path = home.parent / name
+        if name == "home/link.yaml":
+            target = home / ".config" / "vcspull" / "linked.yaml"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(target)
+        expected = scopes.reads_new_file(
+            path, cwd=cwd, environ=environ, include_project=include_project
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+        found = scopes.resolve_sources(
+            cwd=cwd, environ=environ, include_project=include_project
+        )
+        reals = [source.path.resolve() for source in found]
+        assert expected == (path.resolve() in reals), name
+        read |= {name} if expected else set()
+    assert {"etc/new.yaml", "home/.vcspull.json"} < read < set(names)

@@ -26,6 +26,7 @@ from vcspull.validator import (
     alias_problem,
     is_valid_config,
     match_vcs_url,
+    misplaced_conditions,
     validate_legacy_options,
     validate_metadata,
     validate_repo_entry,
@@ -39,8 +40,9 @@ from ._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
 )
+from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
-from .types import ConfigDict, WorktreeConfigDict
+from .types import ConditionsDict, ConfigDict, WorktreeConfigDict
 from .util import expand_user, get_config_dir
 
 log = logging.getLogger(__name__)
@@ -99,6 +101,22 @@ ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
 GroupNames: t.TypeAlias = list[str] | tuple[str, ...]
 
 
+def _dir_as_written(path: str | pathlib.Path, cwd: pathlib.Path) -> pathlib.Path:
+    """Return *path* expanded, or as the file has it if its home is unknown.
+
+    For commands that only show an entry, which an unknown user must not stop.
+
+    Examples
+    --------
+    >>> _dir_as_written("~nosuchuser/code/", tmp_path)
+    PosixPath('~nosuchuser/code')
+    """
+    path = pathlib.Path(path)
+    with contextlib.suppress(exc.UnknownHomeError):
+        path = expand_dir(path, cwd)
+    return pathlib.Path(os.path.normpath(path))
+
+
 def _unknown_home_in_entry(
     error: exc.UnknownHomeError,
     file: pathlib.Path,
@@ -132,12 +150,13 @@ def entry_directory(
     Returns
     -------
     pathlib.Path
-        Normalized absolute checkout directory.
+        Normalized absolute checkout directory. An unknown home stays as written
+        in an entry with ``if:``, whose user may exist only where it applies.
 
     Raises
     ------
     exc.VCSPullError
-        When ``path`` is in the home of an unknown user.
+        When ``path`` of an entry without ``if:`` is in the home of an unknown user.
 
     Examples
     --------
@@ -145,13 +164,17 @@ def entry_directory(
     PosixPath('/w/docs')
     >>> entry_directory({"path": "docs"}, pathlib.Path("/c"))
     PosixPath('/c/docs')
+    >>> entry_directory({"path": "~nosuchuser/docs", "if": {"username": "bob"}})
+    PosixPath('~nosuchuser/docs')
     """
+    path = pathlib.Path(str(repo["path"]))
     try:
-        path = expand_dir(pathlib.Path(str(repo["path"])), cwd)
+        path = expand_dir(path, cwd)
     except exc.UnknownHomeError as error:
-        if file is None:
-            raise
-        raise _unknown_home_in_entry(error, file, repo, "path") from error
+        if "if" not in repo:
+            if file is None:
+                raise
+            raise _unknown_home_in_entry(error, file, repo, "path") from error
     return pathlib.Path(os.path.normpath(path))
 
 
@@ -626,6 +649,7 @@ def load_configs(
     terms: Sequence[str] = (),
     groups: GroupNames = (),
     notices_out: list[HandleNotice] | None = None,
+    machine: Machine | None = None,
 ) -> list[ConfigDict]:
     """Return repos from a list of files, nearest file winning.
 
@@ -660,11 +684,15 @@ def load_configs(
         Groups to warn about when a stronger file took an entry out of one.
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
+    machine : Machine, optional
+        Facts to check ``if:`` against. Defaults to the current machine, read
+        once and only if an entry has conditions.
 
     Returns
     -------
     list of ConfigDict
-        Expanded configuration entries.
+        Expanded configuration entries. One with a ``skip_reason`` does not
+        apply on *machine*, and the CLI does not sync it.
 
     Raises
     ------
@@ -679,10 +707,13 @@ def load_configs(
         gate=gate,
         scope_labels=scope_labels,
         report=report,
+        check_conditions=True,
+        machine=machine,
     )
     if report:
         _emit_handle_notices(result.notices, terms)
         _warn_lost_groups(result.notices, groups)
+        _warn_skipped_groups(result.entries.values(), groups)
     if notices_out is not None:
         notices_out.extend(result.notices)
     return list(result.entries.values())
@@ -942,6 +973,24 @@ class HandleNotice:
         return self.template.replace(_SELECTION, resolved)
 
 
+class _Definition(t.NamedTuple):
+    """One file's definition of an entry, and where its alias comes from.
+
+    Attributes
+    ----------
+    repo : ConfigDict
+        The expanded entry.
+    file : pathlib.Path
+        The file that defines it.
+    alias_file : pathlib.Path | None
+        The file its alias comes from, or ``None`` without an alias.
+    """
+
+    repo: ConfigDict
+    file: pathlib.Path
+    alias_file: pathlib.Path | None
+
+
 @dataclasses.dataclass
 class _Merged:
     """Outcome of :func:`_merge_files`.
@@ -956,12 +1005,16 @@ class _Merged:
         Configuration file holding the effective ``alias`` per merge identity.
     notices : list[HandleNotice]
         Handle notices accumulated across the merge.
+    fallbacks : dict[pathlib.Path, list[_Definition]]
+        Weaker definitions per merge identity that apply where the ``if:`` of a
+        stronger one is not met.
     """
 
     entries: dict[pathlib.Path, ConfigDict]
     origins: dict[pathlib.Path, pathlib.Path]
     alias_origins: dict[pathlib.Path, pathlib.Path]
     notices: list[HandleNotice]
+    fallbacks: dict[pathlib.Path, list[_Definition]]
 
 
 def _emit_handle_notices(
@@ -1024,22 +1077,29 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
 
 def check_workspace_roots(
     file: pathlib.Path,
-    labels: Iterable[str],
+    sections: Sequence[tuple[str, object]],
     *,
     cwd: pathlib.Path,
 ) -> None:
-    """Raise if a workspace root of *file* is in the home of an unknown user.
+    """Raise if a command must not write to *file* because of a workspace root.
+
+    That is a condition in the place of one, or a root in the home of an unknown
+    user. *sections* are the pairs at the top of the file, with any repeated root
+    in it as often as the file has it.
 
     Examples
     --------
     >>> check_workspace_roots(
-    ...     pathlib.Path("/repos.yaml"), ["~nosuchuser/c"], cwd=pathlib.Path("/")
+    ...     pathlib.Path("/repos.yaml"), [("~nosuchuser/c", {})], cwd=pathlib.Path("/")
     ... )
     Traceback (most recent call last):
     ...
     vcspull.exc.VCSPullError: /repos.yaml: no home directory for '~nosuchuser/c'
     """
-    for label in labels:
+    if problem := misplaced_conditions(sections):
+        misplaced_message = f"{PrivatePath(file)}: {problem}"
+        raise exc.VCSPullError(misplaced_message)
+    for label, _section in sections:
         try:
             canonicalize_workspace_path(label, cwd=cwd)
         except exc.UnknownHomeError as error:
@@ -1145,11 +1205,15 @@ def _load_file_repos(
             ]
         )
         for root_label, occurrence in sections_to_validate:
-            if not is_valid_config({root_label: occurrence}):
-                invalid_message = f"{file}: {_shape_problem({root_label: occurrence})}"
+            section = {root_label: occurrence}
+            if not is_valid_config(section):
+                problem = misplaced_conditions(section.items()) or _shape_problem(
+                    section
+                )
+                invalid_message = f"{file}: {problem}"
                 raise exc.VCSPullError(invalid_message)
             try:
-                extract_repos({root_label: occurrence}, cwd=cwd)
+                extract_repos(section, cwd=cwd)
             except exc.VCSPullError as error:
                 location_message = f"{file}: {error}"
                 raise exc.VCSPullError(location_message) from error
@@ -1207,6 +1271,9 @@ def _load_file_repos(
                 },
             )
 
+    if problem := misplaced_conditions(config_content.items()):
+        misplaced_message = f"{file}: {problem}"
+        raise exc.VCSPullError(misplaced_message)
     if not is_valid_config(config_content):
         invalid_message = f"{file}: {_shape_problem(config_content)}"
         raise exc.VCSPullError(invalid_message)
@@ -1268,13 +1335,25 @@ def _merge_files(
     report: bool = True,
     texts: Mapping[pathlib.Path, str] | None = None,
     expanded: dict[str, list[ConfigDict]] | None = None,
+    check_conditions: bool = False,
+    machine: Machine | None = None,
 ) -> _Merged:
-    """Read *files* weakest first and merge them nearest-wins by destination."""
+    """Read *files* weakest first and merge them nearest-wins by destination.
+
+    With *check_conditions*, an entry whose ``if:`` does not match *machine* is
+    marked with a ``skip_reason`` and never replaces one that applies. Writers
+    leave it off: which entries a file defines does not depend on the machine.
+    """
     warn = log.warning if report else _no_log
     info = log.info if report else _no_log
     merged: dict[pathlib.Path, ConfigDict] = {}
     origins: dict[pathlib.Path, pathlib.Path] = {}
     alias_origins: dict[pathlib.Path, pathlib.Path] = {}
+    fallbacks: dict[pathlib.Path, list[_Definition]] = {}
+    skipped_worktrees: dict[pathlib.Path, list[pathlib.Path]] = {}
+    other_groups: dict[pathlib.Path, dict[str, str]] = {}
+    # Held back, because a stronger file can still replace the entry in use.
+    not_overriding: dict[pathlib.Path, list[tuple[object, ...]]] = {}
     notices: list[HandleNotice] = []
     # Protect aliases declared in system or user scopes from project redefinition.
     outside: dict[pathlib.Path, tuple[str, pathlib.Path, ConfigDict]] = {}
@@ -1285,6 +1364,15 @@ def _merge_files(
         for path, label in (scope_labels or {}).items()
     }
     texts_by_real = {os.path.realpath(f): text for f, text in (texts or {}).items()}
+
+    def keep_worktrees(repo: ConfigDict) -> None:
+        # By checkout, because entries of different names can share one.
+        root = _dir_as_written(repo["workspace_root"], cwd)
+        kept = _worktree_destinations(repo.get("worktrees"), root)
+        # None of them can be here if the root is in an unknown home.
+        skipped_worktrees.setdefault(_dir_as_written(repo["path"], cwd), []).extend(
+            path for path in kept if path.is_absolute()
+        )
 
     for file in files:
         if isinstance(file, str):
@@ -1318,26 +1406,69 @@ def _merge_files(
         # override its destination with ``path:`` and never touch the
         # workspace root the key declares.
         if gate is not None and not gate(file, repos):
+            if any("env" in repo.get("if", {}) for repo in repos):
+                for repo in repos:
+                    keep_worktrees(repo)
             continue
         for emit_fn, emit_args, emit_kwargs in pending_logs:
             emit_fn(*emit_args, **emit_kwargs)
         notices.extend(file_notices)
 
+        if check_conditions:
+            repos, machine = mark_skipped_repos(repos, machine)
+
         is_project = labels.get(file) == "project"
+
+        for repo in repos:
+            if "groups" in repo and "if" not in repo and not is_project:
+                # On every machine, these replace the groups of weaker files.
+                other_groups.pop(_identity(repo), None)
+        for repo in repos:
+            named = other_groups.setdefault(_identity(repo), {})
+            why = ""
+            if "skip_reason" in repo:
+                why = f"{PrivatePath(file)} is skipped: {repo['skip_reason']}"
+            named.update(dict.fromkeys(repo.get("groups", []), why))
 
         for repo in _add_up_groups(repos):
             key = _identity(repo)
+            displaced = merged.get(key)
+            if "skip_reason" in repo:
+                keep_worktrees(repo)
+            elif displaced is not None and "skip_reason" in displaced:
+                grouped.pop(key, None)
+            if displaced is not None and "skip_reason" not in displaced:
+                if "skip_reason" in repo:
+                    if any(
+                        displaced.get(field) != repo.get(field)
+                        for field in ("url", "vcs", "working_copy", "alias")
+                    ):
+                        not_overriding.setdefault(key, []).append(
+                            (
+                                PrivatePath(file),
+                                PrivatePath(origins[key]),
+                                PrivatePath(key),
+                                repo["skip_reason"],
+                            )
+                        )
+                    continue
+                not_overriding.pop(key, None)
+                if _entries_diverge(displaced, repo):
+                    warn(
+                        "%s overrides %s for '%s' (url or vcs differs)",
+                        PrivatePath(file),
+                        PrivatePath(origins[key]),
+                        PrivatePath(key),
+                    )
             if "groups" in repo and not is_project:
                 grouped.setdefault(key, []).append((file, repo))
-            displaced = merged.get(key)
-            if displaced is not None and _entries_diverge(displaced, repo):
-                warn(
-                    "%s overrides %s for '%s' (url or vcs differs)",
-                    PrivatePath(file),
-                    PrivatePath(origins[key]),
-                    PrivatePath(key),
-                )
             protected = outside.get(key) if is_project else None
+            if "if" not in repo:
+                fallbacks.pop(key, None)
+            elif displaced is not None:
+                fallbacks.setdefault(key, []).append(
+                    _Definition(displaced, origins[key], alias_origins.get(key))
+                )
             if displaced is not None:
                 repo = _settle_alias(
                     repo,
@@ -1349,7 +1480,8 @@ def _merge_files(
                     notices=notices,
                     cwd=cwd,
                 )
-                repo = _settle_groups(repo, displaced, adds=is_project)
+                if ("skip_reason" in repo) == ("skip_reason" in displaced):
+                    repo = _settle_groups(repo, displaced, adds=is_project)
             if not is_project:
                 if repo.get("alias"):
                     outside[key] = (repo["alias"], file, repo)
@@ -1366,10 +1498,33 @@ def _merge_files(
             merged[key] = repo
             origins[key] = file
 
-    notices.extend(_shared_handle_notices(merged, origins, alias_origins, labels, cwd))
+    for skipped in not_overriding.values():
+        for details in skipped:
+            warn(
+                "%s does not override %s for '%s' here: %s "
+                "(url, vcs, target, or alias differs)",
+                *details,
+            )
+    if any(skipped_worktrees.values()):
+        for key, repo in merged.items():
+            if paths := skipped_worktrees.get(_dir_as_written(repo["path"], cwd)):
+                merged[key] = copy.copy(repo)
+                merged[key]["skipped_worktrees"] = paths
+    for key, named in other_groups.items():
+        emptied = ""
+        if key in grouped and not grouped[key][-1][1]["groups"]:
+            emptied = f"{PrivatePath(grouped[key][-1][0])} has 'groups: []'"
+        kept = merged[key].get("groups", [])
+        if elsewhere := {
+            name: why or emptied for name, why in named.items() if name not in kept
+        }:
+            merged[key] = copy.copy(merged[key])
+            merged[key]["other_groups"] = elsewhere
+    here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
+    notices.extend(_shared_handle_notices(here, origins, alias_origins, labels, cwd))
     for key, definitions in grouped.items():
         notices.extend(_lost_group_notices(merged[key], definitions, labels, cwd))
-    return _Merged(merged, origins, alias_origins, notices)
+    return _Merged(merged, origins, alias_origins, notices, fallbacks)
 
 
 _Name = t.TypeVar("_Name")
@@ -1397,6 +1552,8 @@ def _add_up(*stated: Iterable[_Name]) -> list[_Name]:
 def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
     """Return the *repos* of one file, each with every group the file gives it.
 
+    A definition that is skipped here adds nothing to one that applies.
+
     Examples
     --------
     >>> flask = {"name": "flask", "path": pathlib.Path("flask")}
@@ -1404,13 +1561,14 @@ def _add_up_groups(repos: Sequence[ConfigDict]) -> list[ConfigDict]:
     >>> [repo["groups"] for repo in _add_up_groups(repos)]
     [['web', 'docs'], ['web', 'docs'], ['web', 'docs']]
     """
-    stated: dict[pathlib.Path, list[list[str]]] = {}
-    for repo in repos:
+    stated: dict[tuple[pathlib.Path, bool], list[list[str]]] = {}
+    keys = [(_identity(repo), "skip_reason" in repo) for repo in repos]
+    for key, repo in zip(keys, repos, strict=True):
         if "groups" in repo:
-            stated.setdefault(_identity(repo), []).append(repo["groups"])
+            stated.setdefault(key, []).append(repo["groups"])
     summed: list[ConfigDict] = []
-    for repo in repos:
-        if (sections := stated.get(_identity(repo))) is not None:
+    for key, repo in zip(keys, repos, strict=True):
+        if (sections := stated.get(key)) is not None:
             repo = copy.copy(repo)
             repo["groups"] = _add_up(*sections)
         summed.append(repo)
@@ -1481,10 +1639,7 @@ def _lost_group_notices(
     for origin, definition in definitions:
         if origin != file and lost.isdisjoint(definition["groups"]):
             continue
-        try:
-            checkout = entry_directory(definition, cwd)
-        except exc.UnknownHomeError:
-            checkout = pathlib.Path(definition["path"])
+        checkout = _dir_as_written(definition["path"], cwd)
         scope = scope_labels.get(origin)
         holders.append(
             _holder_of(definition, "name", origin, scope, cwd, checkout=checkout)
@@ -1525,6 +1680,32 @@ def _warn_lost_groups(
                 group,
                 _HANDLE_POINTER,
             )
+
+
+def _warn_skipped_groups(repos: Iterable[ConfigDict], groups: GroupNames) -> None:
+    """Warn about each entry that is in one of *groups* only on another machine.
+
+    Examples
+    --------
+    >>> caplog = getfixture("caplog")
+    >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
+    >>> flask["other_groups"] = {"web": "~/.vcspull.yaml has 'groups: []'"}
+    >>> django = {**flask, "path": pathlib.Path("/code/django")}
+    >>> _warn_skipped_groups([flask, django], ["docs"])
+    >>> _warn_skipped_groups([flask, django], ["web", "web"])
+    >>> [record.getMessage().partition(":")[0] for record in caplog.records]
+    ['/code/flask', '/code/django']
+    """
+    for group in dict.fromkeys(groups):
+        for repo in repos:
+            reason = repo.get("other_groups", {}).get(group)
+            if reason:
+                log.warning(
+                    "%s: not in the group '%s' here, because the definition in %s",
+                    PrivatePath(repo["path"]),
+                    group,
+                    reason,
+                )
 
 
 def _settle_alias(
@@ -1699,6 +1880,7 @@ def handle_notices(
     cwd: pathlib.Path,
     gate: ConfigGate | None = None,
     scope_labels: Mapping[pathlib.Path, str] | None = None,
+    machine: Machine | None = None,
 ) -> list[HandleNotice]:
     r"""Return every handle notice of the merge without logging.
 
@@ -1721,6 +1903,8 @@ def handle_notices(
         gate=gate,
         scope_labels=scope_labels,
         report=False,
+        check_conditions=True,
+        machine=machine,
     ).notices
 
 
@@ -1926,7 +2110,47 @@ def _entries_diverge(displaced: ConfigDict, winner: ConfigDict) -> bool:
     )
 
 
-_SkipReason: t.TypeAlias = t.Literal["outside directory", "hg command option"]
+_SkipReason: t.TypeAlias = t.Literal[
+    "outside directory", "hg command option", "env condition"
+]
+
+
+class _Skip(t.NamedTuple):
+    """Why a project file is skipped, and the entry that causes it.
+
+    Attributes
+    ----------
+    reason : _SkipReason
+        The limit of project files that it breaks.
+    entry : str | None
+        The place in the file, or ``None`` when the whole file is the cause.
+    """
+
+    reason: _SkipReason
+    entry: str | None = None
+
+
+def _project_limit(
+    skip: _Skip,
+    source: scopes.ConfigSource | None = None,
+) -> tuple[str, str]:
+    """Return the verb and object for what *source*, or any project, may not do.
+
+    Examples
+    --------
+    >>> _project_limit(_Skip("outside directory"))
+    ('target', 'paths outside their directory')
+    >>> _project_limit(_Skip("env condition", "flask"))
+    ('use', "if.env, as 'flask' does")
+    """
+    root = PrivatePath(os.path.realpath(source.root)) if source else "their directory"
+    limits: dict[_SkipReason, tuple[str, str]] = {
+        "outside directory": ("target", f"paths outside {root}"),
+        "hg command option": ("set", "hg.ssh or hg.remote_cmd"),
+        "env condition": ("use", "if.env"),
+    }
+    verb, what = limits[skip.reason]
+    return verb, f"{what}, as {skip.entry!r} does" if skip.entry else what
 
 
 def _project_symlink_escapes(source: scopes.ConfigSource) -> bool:
@@ -1949,12 +2173,32 @@ def _has_command_options(value: object) -> bool:
     )
 
 
+def _entry_limit(value: object) -> _SkipReason | None:
+    """Return what an entry does that a project file may not, or ``None``.
+
+    Examples
+    --------
+    >>> _entry_limit({"repo": "hg+https://hg.nginx.org/nginx", "hg": {"ssh": "ssh"}})
+    'hg command option'
+    >>> flask = "git+https://github.com/pallets/flask.git"
+    >>> _entry_limit({"repo": flask, "if": {"env": {"CI": "*"}}})
+    'env condition'
+    """
+    if _has_command_options(value):
+        return "hg command option"
+    # What a clone syncs is visible to the hosts it names, so a condition on a
+    # variable would tell them its value.
+    if isinstance(value, Mapping) and isinstance(value.get("if"), Mapping):
+        return "env condition" if "env" in value["if"] else None
+    return None
+
+
 def _repos_skip_reason(
     source: scopes.ConfigSource,
     repos: Iterable[ConfigDict],
     *,
     cwd: pathlib.Path,
-) -> _SkipReason | None:
+) -> _Skip | None:
     """Return why expanded *repos* from *source* must be skipped, or ``None``."""
     if source.scope != "project":
         return None
@@ -1964,33 +2208,32 @@ def _repos_skip_reason(
         config_dir=source.root,
         cwd=cwd,
     ):
-        return "outside directory"
-    if any(_has_command_options(repo) for repo in repo_list):
-        return "hg command option"
+        return _Skip("outside directory")
+    for repo in repo_list:
+        if limit := _entry_limit(repo):
+            return _Skip(limit, repo["name"])
     return None
 
 
 def _warn_escaping_project_source(
     source: scopes.ConfigSource,
-    reason: _SkipReason = "outside directory",
+    skip: _Skip,
 ) -> None:
     """Emit a one-line warning when a discovered project config is skipped.
 
     Examples
     --------
     >>> src = scopes.ConfigSource("project", tmp_path / ".vcspull.yaml", tmp_path)
-    >>> _warn_escaping_project_source(src)
+    >>> _warn_escaping_project_source(src, _Skip("outside directory"))
     """
     cfg = PrivatePath(source.path)
-    detail = (
-        "set hg.ssh or hg.remote_cmd"
-        if reason == "hg command option"
-        else f"target paths outside {PrivatePath(os.path.realpath(source.root))}"
-    )
+    verb, what = _project_limit(skip, source)
     log.warning(
-        "skipping %s: project configs cannot %s (pass -f %s or link it in user config)",
+        "skipping %s: project configs cannot %s %s "
+        "(pass -f %s or link it in user config)",
         cfg,
-        detail,
+        verb,
+        what,
         cfg,
     )
 
@@ -2005,13 +2248,15 @@ def load_scoped_configs(
     terms: Sequence[str] = (),
     groups: GroupNames = (),
     notices_out: list[HandleNotice] | None = None,
+    machine: Machine | None = None,
 ) -> list[ConfigDict]:
     """Return every repository the configuration scopes in effect define.
 
     An explicit *config_path* replaces the whole stack. Otherwise the system,
     user, and project scopes are unioned nearest-wins, and any project config
     whose destinations resolve outside its own directory is skipped with a
-    warning.
+    warning. An entry with a ``skip_reason`` does not apply on this machine, and
+    the CLI does not sync it.
 
     Parameters
     ----------
@@ -2034,6 +2279,8 @@ def load_scoped_configs(
         Groups the command selects; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
+    machine : Machine, optional
+        Facts to check ``if:`` against; see :func:`load_configs`.
     """
     cwd = cwd or pathlib.Path.cwd()
 
@@ -2046,25 +2293,27 @@ def load_scoped_configs(
             scope_labels={config_path: "explicit"},
             report=report,
             terms=terms,
+            groups=groups,
             notices_out=notices_out,
+            machine=machine,
         )
 
     sources: list[scopes.ConfigSource] = []
     for source in scopes.resolve_sources(cwd=cwd, include_project=include_project):
         if _project_symlink_escapes(source):
             if report:
-                _warn_escaping_project_source(source)
+                _warn_escaping_project_source(source, _Skip("outside directory"))
             continue
         sources.append(source)
     by_path = {source.path: source for source in sources}
 
     def gate(path: pathlib.Path, repos: Sequence[ConfigDict]) -> bool:
         source = by_path[path]
-        reason = _repos_skip_reason(source, repos, cwd=cwd)
-        if reason is None:
+        skip = _repos_skip_reason(source, repos, cwd=cwd)
+        if skip is None:
             return True
         if report:
-            _warn_escaping_project_source(source, reason)
+            _warn_escaping_project_source(source, skip)
         return False
 
     return load_configs(
@@ -2077,6 +2326,7 @@ def load_scoped_configs(
         terms=terms,
         groups=groups,
         notices_out=notices_out,
+        machine=machine,
     )
 
 
@@ -2104,6 +2354,9 @@ class KnownEntry:
     alias_scope : ScopeLabel | None
         Configuration scope tier of ``alias_file``, or ``None`` when matching
         ``scope``.
+    fallbacks : tuple[KnownEntry, ...]
+        Weaker definitions of the entry, in effect where the ``if:`` of this one
+        is not met.
 
     Examples
     --------
@@ -2122,6 +2375,7 @@ class KnownEntry:
     checkout: pathlib.Path | None = None
     alias_file: pathlib.Path | None = None
     alias_scope: ScopeLabel | None = None
+    fallbacks: tuple[KnownEntry, ...] = ()
 
     @property
     def where(self) -> pathlib.Path:
@@ -2183,6 +2437,64 @@ def active_scope_files(
     ]
 
 
+def in_active_stack(
+    file: pathlib.Path,
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+) -> bool:
+    r"""Return whether a command without ``--file`` reads *file*.
+
+    A file that is not there yet counts if it will be read once it is written.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     file = tmp_path / ".vcspull.yaml"
+    ...     _ = file.write_text("{}\n", encoding="utf-8")
+    ...     in_active_stack(file, cwd=tmp_path)
+    ...     in_active_stack(tmp_path / "server.yaml", cwd=tmp_path)
+    True
+    False
+    """
+    if not file.exists():
+        return scopes.reads_new_file(
+            file,
+            cwd=cwd or pathlib.Path.cwd(),
+            include_project=include_project,
+        )
+    return os.path.realpath(file) in {
+        os.path.realpath(active)
+        for active, _ in active_scope_files(cwd=cwd, include_project=include_project)
+    }
+
+
+# What stops one file from loading, where the caller goes on without it.
+_LOAD_ERRORS = (exc.VCSPullError, TypeError, ValueError, OSError)
+
+
+def _load_silently(file: pathlib.Path, cwd: pathlib.Path) -> list[ConfigDict]:
+    r"""Return the entries of *file* without printing a warning about it.
+
+    Examples
+    --------
+    >>> file = tmp_path / "silent.yaml"
+    >>> _ = file.write_text("/c/: {jq: git+https://example.com/jq.git}", "utf-8")
+    >>> [repo["name"] for repo in _load_silently(file, tmp_path)]
+    ['jq']
+    """
+    return _load_file_repos(
+        file,
+        cwd,
+        merge_duplicates=True,
+        warn_legacy_options=False,
+        warn=_no_log,
+        info=_no_log,
+    )
+
+
 def _load_known_entries(
     *,
     cwd: pathlib.Path | None = None,
@@ -2212,15 +2524,8 @@ def _load_known_entries(
             )
             continue
         try:
-            repos = _load_file_repos(
-                source.path,
-                cwd,
-                merge_duplicates=True,
-                warn_legacy_options=False,
-                warn=_no_log,
-                info=_no_log,
-            )
-        except (exc.VCSPullError, TypeError, ValueError, OSError) as e:
+            repos = _load_silently(source.path, cwd)
+        except _LOAD_ERRORS as e:
             reason = shorten_reason(
                 " ".join(str(e).split()).removeprefix(f"{source.path}: ")
             )
@@ -2231,14 +2536,9 @@ def _load_known_entries(
             continue
         cached[os.path.realpath(source.path)] = repos
         if skip := _repos_skip_reason(source, repos, cwd=cwd):
-            root_display = PrivatePath(os.path.realpath(source.root))
-            why = (
-                "sets hg.ssh or hg.remote_cmd"
-                if skip == "hg command option"
-                else f"targets paths outside {root_display}"
-            )
+            verb, what = _project_limit(skip, source)
             record_problem(
-                f"{PrivatePath(source.path)} {why} and was skipped; "
+                f"{PrivatePath(source.path)} {verb}s {what} and was skipped; "
                 "handles in it were not checked"
             )
             continue
@@ -2257,23 +2557,48 @@ def _load_known_entries(
         report=False,
         expanded=cached,
     )
-    return [
-        KnownEntry(
+
+    def known(
+        key: pathlib.Path,
+        definition: _Definition,
+        fallbacks: tuple[KnownEntry, ...] = (),
+    ) -> KnownEntry:
+        repo, file, alias_file = definition
+        return KnownEntry(
             identity=key,
             name=repo["name"],
             alias=repo.get("alias"),
-            file=merged.origins[key],
-            scope=scope_by_path[merged.origins[key]],
-            checkout=entry_directory(repo, cwd, file=merged.origins[key]),
-            alias_file=merged.alias_origins.get(key),
-            alias_scope=(
-                scope_by_path[merged.alias_origins[key]]
-                if key in merged.alias_origins
-                else None
-            ),
+            file=file,
+            scope=scope_by_path[file],
+            checkout=entry_directory(repo, cwd, file=file),
+            alias_file=alias_file,
+            alias_scope=scope_by_path[alias_file] if alias_file else None,
+            fallbacks=fallbacks,
+        )
+
+    return [
+        known(
+            key,
+            _Definition(repo, merged.origins[key], merged.alias_origins.get(key)),
+            tuple(known(key, weaker) for weaker in merged.fallbacks.get(key, ())),
         )
         for key, repo in merged.entries.items()
     ]
+
+
+def _every_definition(known: Iterable[KnownEntry]) -> list[KnownEntry]:
+    """Return *known* with the definitions that apply on other machines.
+
+    Examples
+    --------
+    >>> weaker = KnownEntry(
+    ...     pathlib.Path("/w/docs"), "docs", "d", pathlib.Path("/a.yaml"), "user"
+    ... )
+    >>> stronger = dataclasses.replace(weaker, alias=None, fallbacks=(weaker,))
+    >>> [entry.alias for entry in _every_definition([stronger])]
+    [None, 'd']
+    """
+    return [each for entry in known for each in (entry, *entry.fallbacks)]
 
 
 def shorten_reason(text: str, *, limit: int = 300) -> str:
@@ -2436,7 +2761,7 @@ def check_alias_conflict(
     if alias is not None and alias == name:
         return f"alias {alias!r} equals its own name"
     cwd = cwd or pathlib.Path.cwd()
-    other_known = list(known)
+    known = other_known = _every_definition(known)
     if target is not None:
         target_real = os.path.realpath(target)
         target_scope = scope_of_file(target, known, explicit=explicit, cwd=cwd)
@@ -2492,6 +2817,7 @@ def project_handle_warning(
     >>> print(project_handle_warning([held], "new", "shared"))
     alias 'shared' equals the alias of '/r/docs' (alias, /p/.vcspull.yaml (...
     """
+    known = _every_definition(known)
     candidates = (
         [
             entry
@@ -2542,6 +2868,100 @@ def known_entries_for_writer(
     )
 
 
+def _conditional_entries(
+    file: pathlib.Path,
+    cwd: pathlib.Path,
+    *,
+    report: bool = True,
+) -> list[ConfigDict]:
+    r"""Return the entries with ``if:`` of a *file* that does not load.
+
+    A mistake in one entry must not hide the conditions of the others, so only
+    what decides the checkout is read, and any URL stands in for the real one.
+
+    Examples
+    --------
+    >>> file = tmp_path / "work.yaml"
+    >>> _ = file.write_text(
+    ...     "/c/: {jq-dev: {url: 5, name: jq, if: {user: a}}}\n7: {flask: {if: }}",
+    ...     encoding="utf-8",
+    ... )
+    >>> [str(entry["path"]) for entry in _conditional_entries(file, tmp_path)]
+    ['/c/jq', '...7/flask']
+    """
+    try:
+        items = DuplicateAwareConfigReader.load_items(file)
+    except (yaml.YAMLError, *_LOAD_ERRORS) as error:
+        if report:
+            log.warning(
+                "%s could not be read (%s); conditions in it were not checked",
+                PrivatePath(file),
+                shorten_reason(" ".join(str(error).split())),
+            )
+        return []
+    entries: list[ConfigDict] = []
+    for label, section in items:
+        if not isinstance(section, dict):
+            continue
+        places = {
+            str(key): {
+                "repo": "git+https://example.com/any.git",
+                **{name: value[name] for name in ("name", "path") if name in value},
+            }
+            for key, value in section.items()
+            if isinstance(value, dict) and "if" in value
+        }
+        for repo in _expand_leniently({str(label): places}, cwd=cwd):
+            repo["if"] = {}
+            entries.append(repo)
+    return entries
+
+
+def conditional_checkouts(
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+    report: bool = True,
+    expanded: dict[str, list[ConfigDict]] | None = None,
+) -> dict[pathlib.Path, pathlib.Path]:
+    r"""Return the checkouts of entries with ``if:``, each with the file it is in.
+
+    A second definition without ``if:`` in another file would apply on every
+    machine, so commands that write configuration add none. Of two such files the
+    stronger is returned. *expanded* is the cache of
+    :func:`known_entries_for_writer`, where the caller has one. Set *report* to
+    ``False`` for JSON output, which a warning about a file would break.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     _ = (tmp_path / ".vcspull.yaml").write_text(
+    ...         "~/c/:\n  jq: git+https://github.com/jqlang/jq.git\n  flask:\n"
+    ...         "    repo: git+https://github.com/pallets/flask.git\n"
+    ...         "    if: {hostname: laptop}\n",
+    ...         encoding="utf-8",
+    ...     )
+    ...     found = conditional_checkouts(cwd=tmp_path)
+    >>> [(checkout.name, file.name) for checkout, file in found.items()]
+    [('flask', '.vcspull.yaml')]
+    """
+    cwd = cwd or pathlib.Path.cwd()
+    found: dict[pathlib.Path, pathlib.Path] = {}
+    for file, _scope in active_scope_files(cwd=cwd, include_project=include_project):
+        repos = (expanded or {}).get(os.path.realpath(file))
+        if repos is None:
+            try:
+                repos = _load_silently(file, cwd)
+            except _LOAD_ERRORS:
+                repos = _conditional_entries(file, cwd, report=report)
+        for repo in repos:
+            if "if" in repo:
+                found[entry_directory(repo, cwd, file=file)] = file
+    return found
+
+
 def check_entry_homes(
     repos: Iterable[ConfigDict],
     config_path: pathlib.Path | None = None,
@@ -2549,13 +2969,15 @@ def check_entry_homes(
     worktrees: bool,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
+    machine: Machine | None = None,
 ) -> None:
     """Raise if a checkout of *repos* is in the home of an unknown user.
 
     Call this before a command writes checkouts, so that none is changed when
-    another cannot be. *worktrees* also checks where their worktrees go.
-    *config_path* and *include_project* are what *repos* were loaded with; the
-    error names the file that defines the entry.
+    another cannot be. *worktrees* also checks where their worktrees go. An entry
+    with a ``skip_reason`` passes: its user may exist only where it applies.
+    *config_path*, *include_project*, and *machine* are what *repos* were loaded
+    with; the error names the file that defines the entry.
 
     Examples
     --------
@@ -2571,6 +2993,8 @@ def check_entry_homes(
     home directory for '~nosuchuser/flask'
     """
     for repo in repos:
+        if "skip_reason" in repo:
+            continue
         fields = {"path": str(repo["path"])}
         if worktrees:
             for index, worktree in enumerate(repo.get("worktrees") or ()):
@@ -2591,6 +3015,8 @@ def check_entry_homes(
                         gate=None,
                         scope_labels=dict(stack),
                         report=False,
+                        check_conditions=True,
+                        machine=machine,
                     ).origins[_identity(repo)]
                 raise _unknown_home_in_entry(error, file, repo, field) from error
 
@@ -2663,14 +3089,14 @@ def _inspect_project_source(
     source: scopes.ConfigSource,
     *,
     cwd: pathlib.Path,
-) -> tuple[tuple[pathlib.Path, ...], bool]:
-    """Return ``(escaping_paths, has_command_options)`` for *source*."""
+) -> tuple[tuple[pathlib.Path, ...], _Skip | None]:
+    """Return the paths *source* has outside its directory, and any other limit."""
     if source.scope != "project":
-        return (), False
+        return (), None
     if _project_symlink_escapes(source):
-        return (scopes._real(source.path),), False
+        return (scopes._real(source.path),), None
     if not source.path.is_file():
-        return (), False
+        return (), None
     try:
         try:
             items = DuplicateAwareConfigReader.load_items(source.path)
@@ -2684,7 +3110,7 @@ def _inspect_project_source(
             ]
         repos: list[ConfigDict] = []
         raw_paths: list[pathlib.Path] = []
-        raw_cmd = False
+        limits: list[_Skip] = []
         for label, section in items:
             if not isinstance(label, str) or not isinstance(section, Mapping):
                 continue
@@ -2707,13 +3133,16 @@ def _inspect_project_source(
                     if wts := value.get("worktrees"):
                         ws_path = expand_dir(pathlib.Path(label), cwd=cwd)
                         raw_paths.extend(_worktree_destinations(wts, ws_path))
-                raw_cmd = raw_cmd or _has_command_options(value)
+                if limit := _entry_limit(value):
+                    limits.append(_Skip(limit, str(key)))
         escapes = scopes.escaping_destinations(
             [*repo_destinations(repos, cwd=cwd), *raw_paths],
             config_dir=source.root,
             cwd=cwd,
         )
-        return escapes, raw_cmd or any(_has_command_options(r) for r in repos)
+        if skip := _repos_skip_reason(source, repos, cwd=cwd):
+            limits.append(skip)
+        return escapes, next(iter(limits), None)
     except (
         OSError,
         RuntimeError,
@@ -2723,21 +3152,17 @@ def _inspect_project_source(
         yaml.YAMLError,
         exc.VCSPullError,
     ):
-        return (), False
+        return (), None
 
 
 def _project_skip_reason(
     source: scopes.ConfigSource,
     *,
     cwd: pathlib.Path,
-) -> _SkipReason | None:
+) -> _Skip | None:
     """Return why a discovered project *source* is skipped, or ``None``."""
-    escapes, command_opts = _inspect_project_source(source, cwd=cwd)
-    if escapes:
-        return "outside directory"
-    if command_opts:
-        return "hg command option"
-    return None
+    escapes, limit = _inspect_project_source(source, cwd=cwd)
+    return _Skip("outside directory") if escapes else limit
 
 
 def source_escapes(
@@ -2824,11 +3249,11 @@ def project_config_contained(
     ):
         return True
     source = scopes.ConfigSource("project", anchor, anchor.parent)
-    reason = _project_skip_reason(source, cwd=resolved_cwd)
-    if reason is None:
+    skip = _project_skip_reason(source, cwd=resolved_cwd)
+    if skip is None:
         return True
     if report:
-        _warn_escaping_project_source(source, reason)
+        _warn_escaping_project_source(source, skip)
     return False
 
 
@@ -2859,14 +3284,10 @@ def _check_project_write_target(
     display = PrivatePath(anchor)
     root = PrivatePath(os.path.realpath(anchor.parent))
     source = scopes.ConfigSource("project", anchor, anchor.parent)
-    if reason := _project_skip_reason(source, cwd=resolved_cwd):
-        detail = (
-            "set hg.ssh or hg.remote_cmd"
-            if reason == "hg command option"
-            else f"target paths outside {root}"
-        )
+    if skip := _project_skip_reason(source, cwd=resolved_cwd):
+        verb, what = _project_limit(skip, source)
         msg = (
-            f"refusing to modify {display}: project configs cannot {detail} "
+            f"refusing to modify {display}: project configs cannot {verb} {what} "
             f"(pass -f {display})"
         )
         raise exc.VCSPullError(msg)
@@ -3037,6 +3458,8 @@ def filter_by_group(
     """Return the *repos* in at least one of *groups*, in their original order.
 
     Names are exact and case-sensitive. Without *groups*, every repo is returned.
+    A group that an entry has only on another machine selects nothing, and is no
+    error: the same command has to work on every machine.
 
     Parameters
     ----------
@@ -3054,7 +3477,7 @@ def filter_by_group(
     Raises
     ------
     vcspull.exc.VCSPullError
-        When no entry in *repos* belongs to one of the *groups*.
+        When one of the *groups* has no entry in *repos*, here or on another machine.
 
     Examples
     --------
@@ -3065,6 +3488,8 @@ def filter_by_group(
     ... ]
     >>> [repo["name"] for repo in filter_by_group(repos, ["web", "maintained"])]
     ['flask', 'ripgrep']
+    >>> filter_by_group([{"name": "tmux", "other_groups": {"cli": "..."}}], ["cli"])
+    []
     >>> filter_by_group(repos, ["wbe"])
     Traceback (most recent call last):
     ...
@@ -3074,8 +3499,9 @@ def filter_by_group(
     if not groups:
         return repos
     known = {group for repo in repos for group in repo.get("groups", [])}
+    elsewhere = {group for repo in repos for group in repo.get("other_groups", {})}
     for group in groups:
-        if group in known:
+        if group in known or group in elsewhere:
             continue
         example = group if alias_problem(group) is None else "web"
         remedy = (
@@ -3088,6 +3514,127 @@ def filter_by_group(
         raise exc.VCSPullError(msg)
     wanted = set(groups)
     return [repo for repo in repos if not wanted.isdisjoint(repo.get("groups", []))]
+
+
+def unmet_conditions(conditions: ConditionsDict, machine: Machine) -> list[str]:
+    """Return why an entry with *conditions* does not apply on *machine*.
+
+    The value of an environment variable stays out of the reasons, because
+    status output ends up in logs.
+
+    Parameters
+    ----------
+    conditions : ConditionsDict
+        Conditions of an entry, already validated.
+    machine : Machine
+        Facts to compare them with.
+
+    Returns
+    -------
+    list[str]
+        One reason per condition that does not match, empty when all do.
+
+    Examples
+    --------
+    >>> laptop = Machine(
+    ...     env={"CI": "true"},
+    ...     hostname="Laptop",
+    ...     username="ana",
+    ...     unix_groups=frozenset({"docker"}),
+    ... )
+    >>> unmet_conditions({"hostname": "laptop", "unix_group": "docker"}, laptop)
+    []
+    >>> unmet_conditions({"hostname": ["web-*", "db-*"]}, laptop)
+    ["hostname 'Laptop' does not match 'web-*' or 'db-*'"]
+    >>> unmet_conditions({"env": {"VCSPULL_ROLE": "web", "CI": "1"}}, laptop)
+    ['env VCSPULL_ROLE is not set', "env CI does not match '1'"]
+    """
+    unmet: list[str] = []
+
+    def compare(
+        subject: str,
+        found: Iterable[str],
+        wanted: str | list[str],
+        *,
+        ignore_case: bool = False,
+    ) -> None:
+        patterns = [wanted] if isinstance(wanted, str) else wanted
+        fold = str.lower if ignore_case else str
+        if not any(
+            fnmatch.fnmatchcase(fold(name), fold(pattern))
+            for name in found
+            for pattern in patterns
+        ):
+            unmet.append(f"{subject} {' or '.join(map(repr, patterns))}")
+
+    for name, wanted in conditions.get("env", {}).items():
+        if name in machine.env:
+            compare(f"env {name} does not match", [machine.env[name]], wanted)
+        else:
+            unmet.append(f"env {name} is not set")
+    if "hostname" in conditions:
+        compare(
+            f"hostname {machine.hostname!r} does not match",
+            [machine.hostname],
+            conditions["hostname"],
+            ignore_case=True,
+        )
+    if "username" in conditions:
+        compare(
+            f"username {machine.username!r} does not match",
+            [machine.username],
+            conditions["username"],
+        )
+    if "unix_group" in conditions:
+        if machine.unix_groups is None:
+            unmet.append("this system has no Unix groups")
+        else:
+            compare(
+                "not in the Unix group", machine.unix_groups, conditions["unix_group"]
+            )
+    return unmet
+
+
+def mark_skipped(repo: ConfigDict, machine: Machine) -> ConfigDict:
+    """Return *repo*, with a ``skip_reason`` if it does not apply on *machine*.
+
+    Examples
+    --------
+    >>> laptop = Machine(
+    ...     env={}, hostname="laptop", username="ana", unix_groups=frozenset()
+    ... )
+    >>> entry = {"name": "tmux", "if": {"username": "deploy"}}
+    >>> mark_skipped(entry, laptop)["skip_reason"]
+    "username 'ana' does not match 'deploy'"
+    >>> mark_skipped({"name": "flask"}, laptop)
+    {'name': 'flask'}
+    """
+    unmet = unmet_conditions(repo.get("if", {}), machine)
+    if not unmet:
+        return repo
+    marked = copy.copy(repo)
+    marked["skip_reason"] = "; ".join(unmet)
+    return marked
+
+
+def mark_skipped_repos(
+    repos: list[ConfigDict],
+    machine: Machine | None,
+) -> tuple[list[ConfigDict], Machine | None]:
+    """Mark the *repos* that do not apply, and return the machine they were checked on.
+
+    Without a *machine*, this one is read, and only if a repository has ``if:``.
+    Pass the result on so that one command reads it once.
+
+    Examples
+    --------
+    >>> mark_skipped_repos([{"name": "flask"}], None)
+    ([{'name': 'flask'}], None)
+    """
+    if not any("if" in repo for repo in repos):
+        return repos, machine
+    machine = machine or read_machine()
+    return [mark_skipped(repo, machine) for repo in repos], machine
 
 
 def is_config_file(
@@ -4127,6 +4674,21 @@ def _only_groups_differ(first: object, second: object) -> bool:
     return bool(stated[0] != stated[1]) and entries[0] == entries[1]
 
 
+def _split_hint(kept: object, dropped: object) -> str:
+    """Say how to keep both definitions, if a condition was meant to choose.
+
+    Examples
+    --------
+    >>> _split_hint("u", {"repo": "v", "if": {"username": "ana"}})
+    "; for 'if:' to choose between two definitions, put them in two files"
+    >>> _split_hint("u", {"repo": "v"})
+    ''
+    """
+    if any(isinstance(entry, dict) and "if" in entry for entry in (kept, dropped)):
+        return "; for 'if:' to choose between two definitions, put them in two files"
+    return ""
+
+
 def duplicate_alias_drops(
     occurrences: Sequence[object],
 ) -> list[tuple[str, object, Mapping[str, object]]]:
@@ -4214,6 +4776,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{label}': pinned entry for '{repo_name}'"
                         f" displaced earlier definition{suffix}"
                         f"{_alias_fate(repo_config, displaced, key=repo_name)}"
+                        f"{_split_hint(repo_config, displaced)}"
                     )
                 else:  # KEEP_EXISTING
                     reason = get_pin_reason(merged[repo_name])
@@ -4227,6 +4790,7 @@ def merge_duplicate_workspace_root_entries(
                         f"'{label}': keeping {qualifier}entry for "
                         f"'{repo_name}'{suffix}"
                         f"{_alias_fate(merged[repo_name], repo_config, key=repo_name)}"
+                        f"{_split_hint(merged[repo_name], repo_config)}"
                     )
                     merged[repo_name] = _keep_groups(
                         merged[repo_name], merged[repo_name], repo_config
@@ -4395,16 +4959,11 @@ def normalize_workspace_roots(
                         )
                         if _only_groups_differ(existing, repo_config):
                             continue
-                        conflict_message = (
-                            f"Workspace root '{label}' contains conflicting "
-                            "definitions for repository '{repo}'. Keeping the existing "
-                            "entry."
-                        )
                         conflicts.append(
-                            conflict_message.format(
-                                label=normalized_label,
-                                repo=repo_name,
-                            ),
+                            f"Workspace root '{label}' contains conflicting "
+                            f"definitions for repository '{repo_name}'. Keeping the "
+                            "existing entry"
+                            f"{_split_hint(existing_value[repo_name], repo_config)}."
                         )
             elif existing_value != value:
                 conflict_message = (

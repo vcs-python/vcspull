@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import os
 import pathlib
-import pwd
 import typing as t
 
 if t.TYPE_CHECKING:
@@ -96,8 +95,10 @@ def _resolve_home(
                 break
     if env_home is None:
         try:
+            import pwd  # absent on Windows
+
             env_home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
-        except (AttributeError, KeyError, OSError):
+        except (AttributeError, ImportError, KeyError, OSError):
             env_home = pathlib.Path("/nonexistent-home")
 
     if home is None:
@@ -454,6 +455,44 @@ def resolve_sources(
                 sources.append(ConfigSource("project", path, directory))
 
     return tuple(sources)
+
+
+def reads_new_file(
+    path: pathlib.Path,
+    *,
+    cwd: pathlib.Path,
+    environ: Mapping[str, str] = os.environ,
+    include_project: bool = True,
+) -> bool:
+    """Return whether :func:`resolve_sources` finds *path* once it is written.
+
+    Examples
+    --------
+    >>> reads_new_file(tmp_path / ".vcspull.yaml", cwd=tmp_path)
+    True
+    >>> reads_new_file(tmp_path / "server.yaml", cwd=tmp_path)
+    False
+    >>> new = tmp_path / "vcspull" / "work.yaml"
+    >>> reads_new_file(new, cwd=tmp_path, environ={"XDG_CONFIG_HOME": str(tmp_path)})
+    True
+    """
+    home = _resolve_home(None, environ)
+    directories = [SYSTEM_CONFIG_DIR]
+    for candidate in _user_config_dirs(home=home, environ=environ):
+        # Only the first that exists is read, and writing the file creates one.
+        directories.append(candidate)
+        if candidate.is_dir():
+            break
+    # A link that leads nowhere yet is read once its target is written.
+    files = [entry for place in directories for entry in _config_entries_in(place)]
+    files += [home / ".vcspull.yaml", home / ".vcspull.json"]
+    if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
+        places = project_dirs(cwd, ceilings=ceiling_paths(environ, home=home))
+        files += [place / name for place in places for name in _PROJECT_FILENAMES]
+    real = _real(path)
+    return real in map(_real, files) or (
+        real.suffix in CONFIG_SUFFIXES and real.parent in map(_real, directories)
+    )
 
 
 def _posix_norm(

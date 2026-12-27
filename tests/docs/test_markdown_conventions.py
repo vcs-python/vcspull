@@ -83,6 +83,8 @@ def _vcspull_command(command: str) -> str | None:
     except ValueError as exc:
         msg = f"could not parse docs command {command!r}"
         raise AssertionError(msg) from exc
+    while tokens and re.match(r"[A-Z_]+=", tokens[0]):
+        del tokens[0]
     if not tokens or tokens[0] != "vcspull":
         return None
     command_tokens: list[str] = []

@@ -21,7 +21,7 @@ from vcspull.types import ConfigDict
 from vcspull.util import expand_user
 
 from ._colors import Colors, get_color_mode
-from ._output import OutputFormatter, get_output_mode
+from ._output import OutputFormatter, get_output_mode, skip_note
 from ._workspaces import add_group_argument, filter_by_workspace
 
 log = logging.getLogger(__name__)
@@ -509,6 +509,7 @@ def find_search_matches(
                 "workspace": workspace,
                 "workspace_root": str(workspace_raw or ""),
                 "groups": repo.get("groups", []),
+                "skip_reason": repo.get("skip_reason"),
                 "matched_fields": matched_fields,
                 "matches": matches_by_field,
             },
@@ -816,6 +817,7 @@ def search_repos(
                 "path": result["path"],
                 "workspace_root": result["workspace_root"],
                 "groups": result["groups"],
+                "skip_reason": result["skip_reason"],
                 "matched_fields": result["matched_fields"],
             },
         )
@@ -840,7 +842,8 @@ def search_repos(
             )
             name_display = f"{name_display} (alias {alias_display})"
         formatter.emit_text(
-            f"{colors.muted('•')} {name_display} {colors.muted('→')} {path_display}",
+            f"{colors.muted('•')} {name_display} {colors.muted('→')} {path_display}"
+            f"{colors.muted(skip_note(result['skip_reason']))}",
         )
 
         matched_fields = set(result.get("matched_fields", []))

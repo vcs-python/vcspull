@@ -126,7 +126,8 @@ Output format:
     "url": "git+https://github.com/openai/tiktoken.git",
     "path": "~/study/ai/tiktoken",
     "workspace_root": "~/study/ai/",
-    "groups": []
+    "groups": [],
+    "skip_reason": null
   },
   {
     "name": "flask",
@@ -136,13 +137,16 @@ Output format:
     "workspace_root": "~/code/",
     "groups": [
       "web"
-    ]
+    ],
+    "skip_reason": null
   }
 ]
 ```
 
 The `workspace_root` field shows which configuration section the repository
-belongs to, matching the keys in your `.vcspull.yaml` file.
+belongs to, matching the keys in your `.vcspull.yaml` file. `skip_reason` says
+why a {ref}`condition <config-conditions>` keeps the entry from applying on this
+machine, and is `null` when it applies.
 
 Filter JSON output with tools like [jq]:
 
@@ -159,8 +163,8 @@ $ vcspull list --ndjson
 ```
 
 ```vcspull-output
-{"name": "tiktoken", "alias": null, "url": "git+https://github.com/openai/tiktoken.git", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "groups": []}
-{"name": "flask", "alias": null, "url": "git+https://github.com/pallets/flask.git", "path": "~/code/flask", "workspace_root": "~/code/", "groups": ["web"]}
+{"name": "tiktoken", "alias": null, "url": "git+https://github.com/openai/tiktoken.git", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "groups": [], "skip_reason": null}
+{"name": "flask", "alias": null, "url": "git+https://github.com/pallets/flask.git", "path": "~/code/flask", "workspace_root": "~/code/", "groups": ["web"], "skip_reason": null}
 ```
 
 Each line is a complete JSON object, making it ideal for:
