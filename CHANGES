@@ -32,11 +32,22 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.75.x (unreleased)
+## vcspull v1.76.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## vcspull v1.75.0 (2026-12-27)
+
+vcspull v1.75.0 ships repository groups and per-machine conditions.
+`vcspull sync --group web` syncs one named set of repositories
+({ref}`config-groups`), and `if:` lets one shared file sync different repositories
+on each machine ({ref}`config-conditions`). Commands that rewrite a configuration
+file keep entries and settings that they used to drop, and a file that cannot be
+used is named with the reason instead of a traceback. Scripts that pipe an answer
+to {ref}`cli-add` or {ref}`cli-discover` now need `--yes`; {ref}`migration` covers
+this and the other breaking changes.
 
 ### Breaking changes
 
