@@ -497,20 +497,18 @@ class RepoPlacement(t.NamedTuple):
     ----------
     workspace_label : str
         Workspace root label the entry is recorded under.
-    display_path : str
-        Destination path of the working tree, shortened for display.
+    path : pathlib.Path
+        Working tree that ``sync`` clones to and updates.
     """
 
     workspace_label: str
-    display_path: str
+    path: pathlib.Path
 
 
 def _resolve_placement(
     workspace_root_input: str,
     repo_name: str,
-    repo_path: pathlib.Path,
     *,
-    url_mode: bool,
     cwd: pathlib.Path,
 ) -> RepoPlacement:
     """Derive the workspace label and destination path for a workspace root.
@@ -525,46 +523,21 @@ def _resolve_placement(
         Workspace root as the user, the config, or the prompt supplied it.
     repo_name : str
         Repository name that becomes the config key.
-    repo_path : pathlib.Path
-        Existing checkout. Unused in URL mode, where nothing is on disk.
-    url_mode : bool
-        ``True`` when declaring from a URL rather than importing a checkout.
     cwd : pathlib.Path
         Current working directory, for resolving relative roots.
 
     Returns
     -------
     RepoPlacement
-        Label and destination path to preview and to write under.
+        Label to write under, and the path that ``sync`` will use.
 
     Examples
     --------
-    In URL mode the destination is the workspace root joined with the name:
-
-    >>> placement = _resolve_placement(
-    ...     "~/code/",
-    ...     "flask",
-    ...     pathlib.Path("/nonexistent"),
-    ...     url_mode=True,
-    ...     cwd=pathlib.Path.cwd(),
-    ... )
+    >>> placement = _resolve_placement("~/code/", "flask", cwd=pathlib.Path.cwd())
     >>> placement.workspace_label
     '~/code/'
-    >>> placement.display_path
+    >>> str(PrivatePath(placement.path))
     '~/code/flask'
-
-    In path mode the destination is the checkout itself:
-
-    >>> checkout = tmp_path / "workspace" / "flask"
-    >>> placement = _resolve_placement(
-    ...     str(tmp_path / "workspace"),
-    ...     "flask",
-    ...     checkout,
-    ...     url_mode=False,
-    ...     cwd=pathlib.Path.cwd(),
-    ... )
-    >>> placement.display_path == str(checkout)
-    True
     """
     workspace_path = expand_dir(pathlib.Path(workspace_root_input), cwd=cwd)
     return RepoPlacement(
@@ -574,9 +547,7 @@ def _resolve_placement(
             home=pathlib.Path.home(),
             preserve_cwd_label=workspace_root_input in {".", "./"},
         ),
-        display_path=str(
-            PrivatePath(workspace_path / repo_name if url_mode else repo_path),
-        ),
+        path=workspace_path / repo_name,
     )
 
 
@@ -1301,7 +1272,7 @@ def _unrecorded_options(
     >>> _unrecorded_options(entry, url="git+https://e.com/a", rev="v1", depth=None)
     []
     >>> _unrecorded_options(entry, url="git+https://e.com/b", rev="v2", depth=1)
-    ['the URL git+https://e.com/b', "'rev: v2'", "'depth: 1'"]
+    ['the URL git+https://e.com/b', "'working_copy: {rev: v2}'", "'git: {depth: 1}'"]
     """
     entry = value if isinstance(value, collections.abc.Mapping) else {}
 
@@ -1315,9 +1286,9 @@ def _unrecorded_options(
     if url is not None and url != _entry_url(value):
         unrecorded.append(f"the URL {url}")
     if rev is not None and str(recorded("working_copy", "rev")) != rev:
-        unrecorded.append(f"'rev: {rev}'")
+        unrecorded.append(f"'working_copy: {{rev: {rev}}}'")
     if depth is not None and recorded("git", "depth") != depth:
-        unrecorded.append(f"'depth: {depth}'")
+        unrecorded.append(f"'git: {{depth: {depth}}}'")
     return unrecorded
 
 
@@ -2245,8 +2216,6 @@ def handle_add_command(args: argparse.Namespace) -> int:
         placement = _resolve_placement(
             workspace_root_input,
             repo_name,
-            repo_path,
-            url_mode=url_mode,
             cwd=cwd,
         )
         log.info(
@@ -2257,8 +2226,15 @@ def handle_add_command(args: argparse.Namespace) -> int:
         log.info(
             "  %s path: %s",
             colors.muted("↳"),
-            colors.muted(placement.display_path),
+            colors.muted(str(PrivatePath(placement.path))),
         )
+        if not url_mode and placement.path.resolve() != repo_path.resolve():
+            log.warning(
+                "  %s 'vcspull sync' will clone to that path, not use %s. "
+                "Move the checkout there to keep using it.",
+                colors.warning("!"),
+                PrivatePath(repo_path),
+            )
 
     explicit_depth = getattr(args, "depth", None)
     if explicit_depth is not None and explicit_depth < 1:

@@ -268,7 +268,7 @@ When syncing, vcspull replaces only the `repo` URL (migrating any legacy
 - `git`, `hg`, and `svn` backend blocks
 - `pin`, `pin_reason`, and `allow_overwrite`
 - `remotes`
-- `shell_command_after`
+- `shell_command_after` (vcspull keeps it, but does not run it)
 - `if`
 - `worktrees`
 
@@ -306,8 +306,8 @@ is updated to SSH while `remotes` and `shell_command_after` are kept:
 
 ### Provenance tracking
 
-When `--sync` (or `--prune`) is used, vcspull tags each imported repo with
-a `metadata.imported_from` field recording the import source:
+vcspull tags each repository it adds with a `metadata.imported_from` field recording
+the import source:
 
 ```yaml
 ~/code/:

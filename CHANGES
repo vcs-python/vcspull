@@ -287,6 +287,22 @@ last, without a word. vcspull still uses the last value, and now prints a
 warning that names the file and the key. {ref}`cli-fmt` `--write` and other
 commands that rewrite a file print it before the earlier values are deleted.
 
+#### `add` and `discover` say what `sync` will do
+
+- {ref}`cli-add` with `--name` or `--workspace` showed the path of your checkout, but
+  {ref}`cli-sync` then cloned a second one. It now shows the path that `sync` uses, and
+  warns if that is not your checkout.
+- {ref}`cli-discover` `--workspace` recorded one of two repositories with the same name
+  and said nothing. It now names the one that it skips.
+
+#### Advice that works as written
+
+The messages that send you to another command now give the command that does it:
+`vcspull migrate --write`, `vcspull sync` with the path to clone, and the key to edit
+after `add --pin` or `--depth`. A misspelled key in an entry names the one it is
+closest to. After a timeout, `git fetch` is suggested only for a repository that has
+been cloned.
+
 #### An unknown `~user` is named instead of ending in a traceback (#633)
 
 A workspace root such as `~nosuchuser/code/` stopped every command that needed

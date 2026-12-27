@@ -244,7 +244,7 @@ skipped automatically rather than overwritten:
 
 ```vcspull-output
 ! Found 1 existing repository in configuration:
-  • flask (https://github.com/pallets/flask.git) at ~/code/flask in ~/.vcspull.yaml
+  • flask (git+https://github.com/pallets/flask.git) at ~/code/flask in ~/.vcspull.yaml
 ✓ All found repositories already exist in the configuration. Nothing to do.
 ```
 

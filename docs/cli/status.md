@@ -247,9 +247,7 @@ $ vcspull status --json \
 Check which repositories need {ref}`syncing <cli-sync>`:
 
 ```console
-$ vcspull status --json \
-    | jq -r '.[] | select(.reason == "status" and .exists == false and .skip_reason == null) | .name' \
-    | xargs vcspull sync
+$ vcspull sync --dry-run --fetch --all
 ```
 
 Generate reports:

@@ -28,8 +28,8 @@ flask (~/code/flask)
 Summary: Synced worktrees: +1 created, ~0 updated, ✓1 unchanged, ⚠0 blocked, ✗0 errors
 ```
 
-The repository itself has to be cloned first, with {ref}`vcspull sync <cli-sync>`.
-To do both at once, run `vcspull sync --include-worktrees`.
+The repository itself has to be cloned first, with {ref}`vcspull sync flask <cli-sync>`.
+To do both at once, run `vcspull sync --include-worktrees flask`.
 
 Missing worktrees fetch configured remotes and establish their initial target
 with Git's linked-worktree operation. Creation holds the repository's ownership

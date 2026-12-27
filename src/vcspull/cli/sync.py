@@ -1533,8 +1533,13 @@ def _emit_rerun_recipe(
             f"    vcspull sync --all --timeout {suggested_timeout} -vv",
         )
 
+    cloned = [
+        repo for repo in timed_out_repos if (pathlib.Path(repo.path) / ".git").exists()
+    ]
+    if not cloned:
+        return
     shown_probes, remaining_probes = preview.slice_preview(
-        timed_out_repos,
+        cloned,
         preview.INLINE_PREVIEW_LIMIT,
     )
     formatter.emit_text(

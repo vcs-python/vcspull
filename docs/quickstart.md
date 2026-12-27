@@ -84,6 +84,13 @@ configuration file:
 $ vcspull sync --all
 ```
 
+Each repository gets 10 seconds, which is enough for an update but not for the first
+clone of a large one. Allow more with `--timeout`:
+
+```console
+$ vcspull sync --timeout 600 --all
+```
+
 Want to manage multiple branches or tags of the same repository?
 See {ref}`cli-worktree` for declarative worktree support.
 

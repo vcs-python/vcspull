@@ -47,7 +47,7 @@ from vcspull.types import ConfigDict
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
-from .add import get_git_origin_url
+from .add import _entry_url, get_git_origin_url
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +75,8 @@ class _FoundRepo(t.NamedTuple):
         Whether to record ``git.depth: 1``.
     depth : int | None
         Clone depth to record as ``git.depth``, or ``None`` for none.
+    source : pathlib.Path
+        Where the checkout was found.
     """
 
     name: str
@@ -82,6 +84,7 @@ class _FoundRepo(t.NamedTuple):
     workspace_path: pathlib.Path
     shallow: bool
     depth: int | None
+    source: pathlib.Path
 
 
 def _classify_discover_action(existing_entry: t.Any) -> DiscoverAction:
@@ -532,6 +535,7 @@ def discover_repos(
                 override_workspace_path or repo_path.parent,
                 repo_shallow,
                 repo_depth,
+                repo_path,
             ),
         )
 
@@ -552,6 +556,7 @@ def discover_repos(
 
     repos_to_add: list[_FoundRepo] = []
     existing_repos: list[tuple[_FoundRepo, pathlib.Path]] = []
+    taken: dict[pathlib.Path, str] = {}
 
     expanded: dict[str, list[ConfigDict]] = {}
     known = known_entries_for_writer(
@@ -602,6 +607,25 @@ def discover_repos(
             if other_file is not None:
                 existing_entry = {"repo": url}
                 configured_in = other_file
+        there = taken.get(checkout_dir)
+        if there == url:
+            continue
+        if there is None and existing_entry is not None:
+            there = url if found.source == checkout_dir else _entry_url(existing_entry)
+        if there not in {None, url}:
+            log.warning(
+                "%s Skipping '%s' at %s (%s): %s is the place of another "
+                "repository (%s). Add it under a name of its own with "
+                "'vcspull add %s --name NAME'.",
+                colors.warning("!"),
+                name,
+                PrivatePath(found.source),
+                url,
+                PrivatePath(checkout_dir),
+                there,
+                PrivatePath(found.source),
+            )
+            continue
         discover_action = _classify_discover_action(existing_entry)
         if discover_action in {
             DiscoverAction.SKIP_EXISTING,
@@ -639,6 +663,7 @@ def discover_repos(
             ):
                 log.warning("Adding '%s': %s", name, project_warning)
             repos_to_add.append(found)
+            taken[checkout_dir] = url
 
     check_target_sections(
         config_file_path,
@@ -663,7 +688,8 @@ def discover_repos(
                 colors.info(str(len(existing_repos))),
                 "repository" if len(existing_repos) == 1 else "repositories",
             )
-            for (name, url, workspace_path, _shallow, _depth), file in existing_repos:
+            for found, file in existing_repos:
+                name, workspace_path = found.name, found.workspace_path
                 workspace_label = workspace_map.get(workspace_path)
                 if workspace_label is None:
                     workspace_label = workspace_root_label(
@@ -678,7 +704,7 @@ def discover_repos(
                     "  %s %s (%s) at %s in %s",
                     colors.muted("•"),
                     colors.info(name),
-                    colors.warning(url),
+                    colors.warning(found.url),
                     colors.highlight(f"{workspace_label}{name}"),
                     colors.muted(str(PrivatePath(file))),
                 )
@@ -723,6 +749,7 @@ def discover_repos(
         _workspace_path,
         repo_shallow,
         repo_depth,
+        _source,
     ) in shown_to_add:
         log.info(
             "  %s %s (%s)",
@@ -776,7 +803,8 @@ def discover_repos(
             return 0
 
     imported_count = 0
-    for repo_name, repo_url, workspace_path, repo_shallow, repo_depth in repos_to_add:
+    for found in repos_to_add:
+        repo_name, workspace_path = found.name, found.workspace_path
         workspace_label = workspace_map.get(workspace_path)
         if workspace_label is None:
             workspace_label = workspace_root_label(
@@ -794,10 +822,10 @@ def discover_repos(
         if repo_name not in workspace_section:
             try:
                 new_entry = build_repo_entry(
-                    repo_url,
+                    found.url,
                     rev=rev,
-                    shallow=repo_shallow,
-                    depth=repo_depth,
+                    shallow=found.shallow,
+                    depth=found.depth,
                 )
             except VCSPullError as error:
                 log.error("%s: %s", repo_name, error)  # noqa: TRY400
@@ -813,7 +841,7 @@ def discover_repos(
                     "%s Importing %s (%s) under '%s'.",
                     colors.success("+"),
                     colors.info(f"'{repo_name}'"),
-                    colors.warning(repo_url),
+                    colors.warning(found.url),
                     colors.highlight(workspace_label),
                 )
             changes_made = True

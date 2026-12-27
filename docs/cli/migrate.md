@@ -52,11 +52,11 @@ Given:
 ```yaml
 ~/code/:
   flask:
+    git:
+      depth: 1
     repo: git+https://github.com/pallets/flask.git
     working_copy:
       rev: v3.0.0
-    git:
-      depth: 1
 ```
 
 ## Writing changes

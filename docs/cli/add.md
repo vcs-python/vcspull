@@ -149,6 +149,10 @@ isn't the label you want stored in the configuration:
 $ vcspull add ~/study/python/pytest-docker --name docker-pytest
 ```
 
+`sync` then clones to `~/study/python/docker-pytest` and leaves the checkout you named
+alone. `add` says so when the two paths differ, also with `--workspace`. Move the
+checkout there to keep using it.
+
 `--name` is required, rather than optional, when a URL carries no path segment
 to name — vcspull stops instead of writing an entry you could not address:
 

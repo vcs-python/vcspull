@@ -2313,6 +2313,35 @@ def test_handle_add_command_url_rev_conflicts_with_pin(
     assert config_file.read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize(
+    ("options", "destination"),
+    [("", None), ("--name lib", "~/src/lib"), ("--workspace ~/code/", "~/code/tool")],
+)
+def test_add_says_when_sync_will_not_use_the_checkout(
+    options: str,
+    destination: str | None,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview named the checkout, and ``sync`` cloned a second one."""
+    from vcspull.cli import cli
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.chdir(tmp_path)
+    checkout = tmp_path / "src/tool"
+    init_git_repo(checkout, "https://example.com/tool.git")
+
+    cli(["add", str(checkout), "--dry-run", "-f", "c.yaml", *options.split()])
+
+    output, warnings = capsys.readouterr()
+    assert f"↳ path: {destination or '~/src/tool'}\n" in output
+    assert ("not use ~/src/tool. Move the checkout there" in warnings) is bool(
+        destination
+    )
+
+
 def test_handle_add_command_preview_matches_chosen_workspace(
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,

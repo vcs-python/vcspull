@@ -922,6 +922,49 @@ def test_discover_with_workspace_override(
     assert "myrepo" in config["~/projects/"]
 
 
+@pytest.mark.parametrize("configured", [False, True])
+def test_discover_names_a_repository_whose_place_is_taken(
+    configured: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Two repositories of one name do not fit in one workspace root."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    config_file = tmp_path / ".vcspull.yaml"
+    first = "git+https://example.com/a/docs.git"
+    init_git_repo(tmp_path / "src/b/docs", "https://example.com/b/docs.git")
+    if configured:
+        config_file.write_text(f"~/code/: {{docs: '{first}'}}\n", encoding="utf-8")
+    else:
+        init_git_repo(tmp_path / "src/a/docs", first)
+        init_git_repo(tmp_path / "src/c/docs", first)
+
+    discover_repos(
+        scan_dir_str="~/src",
+        config_file_path_str=str(config_file),
+        recursive=True,
+        workspace_root_override="~/code/",
+        yes=True,
+        dry_run=False,
+    )
+
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+    ] == [
+        (
+            "! Skipping 'docs' at ~/src/b/docs (git+https://example.com/b/docs.git): "
+            f"~/code/docs is the place of another repository ({first}). Add it under a "
+            "name of its own with 'vcspull add ~/src/b/docs --name NAME'."
+        )
+    ]
+    entries = yaml.safe_load(config_file.read_text(encoding="utf-8"))["~/code/"]
+    assert entries == {"docs": first if configured else {"repo": first}}
+
+
 @pytest.mark.parametrize(
     list(DiscoverExistingSummaryFixture._fields),
     DISCOVER_EXISTING_SUMMARY_FIXTURES,

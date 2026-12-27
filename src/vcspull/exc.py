@@ -52,7 +52,9 @@ class WorktreeNotClonedError(WorktreeError):
     """The repository that a worktree belongs to has no checkout yet."""
 
     def __init__(self, repo_path: pathlib.Path) -> None:
-        super().__init__(f"no checkout at {repo_path}; run 'vcspull sync' first")
+        super().__init__(
+            f"no checkout at {repo_path}; run 'vcspull sync {repo_path}' first"
+        )
         self.repo_path = repo_path
 
 

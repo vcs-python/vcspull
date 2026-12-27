@@ -2571,7 +2571,8 @@ def test_worktree_of_a_repository_that_is_not_cloned(
     with contextlib.suppress(SystemExit):
         cli(["worktree", action, "-f", str(config_path)])
     output = capsys.readouterr().out
-    assert f"(no checkout at {tmp_path / 'flask'}; run 'vcspull sync' first)" in output
+    checkout = tmp_path / "flask"
+    assert f"(no checkout at {checkout}; run 'vcspull sync {checkout}' first)" in output
 
 
 def test_worktree_sync_names_the_commits_it_leaves(

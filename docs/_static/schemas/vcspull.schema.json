@@ -448,7 +448,7 @@
               "type": "null"
             }
           ],
-          "description": "Commands to run after synchronization; null disables the hook.",
+          "description": "Commands for other tools. vcspull keeps them and runs none of them.",
           "title": "Shell Command After"
         },
         "git": {

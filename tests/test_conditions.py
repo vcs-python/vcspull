@@ -252,16 +252,26 @@ def test_bad_condition_names_the_file_the_entry_and_the_fix(
     assert not SCHEMA.is_valid(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-def test_condition_beside_the_url_says_where_it_goes(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    ("key", "hint"),
+    [
+        ("hostname", "; conditions go under 'if'"),
+        ("group", "; did you mean 'groups'?"),
+        ("colour", ""),
+    ],
+)
+def test_unknown_key_says_what_to_write(
+    key: str, hint: str, tmp_path: pathlib.Path
+) -> None:
     """An entry has no key called ``hostname``, but it has a place for one."""
     path = write_config(
         tmp_path / "repos.yaml",
-        f"~/code/: {{flask: {{repo: {FLASK}, hostname: laptop}}}}\n",
+        f"~/code/: {{flask: {{repo: {FLASK}, {key}: laptop}}}}\n",
     )
     with pytest.raises(exc.VCSPullError) as error:
         load_configs([path])
     assert str(error.value) == (
-        f"{path}: '~/code/' -> 'flask'.hostname: unknown key; conditions go under 'if'"
+        f"{path}: '~/code/' -> 'flask'.{key}: unknown key{hint}"
     )
 
 

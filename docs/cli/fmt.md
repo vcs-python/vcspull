@@ -49,8 +49,8 @@ section naming each entry without altering non-redundant aliases.
 
 ### Pinned entries
 
-Repositories pinned for the `fmt` operation are preserved **verbatim** — no
-normalization, no key reordering, no string-to-dict expansion. For example,
+Repositories pinned for the `fmt` operation keep their form: no normalization and
+no string-to-dict expansion. Their keys are still sorted. For example,
 given this configuration:
 
 ```yaml
@@ -63,16 +63,16 @@ given this configuration:
 ```
 
 After `vcspull fmt --write`, only `libvcs` is normalized. The `pinned-dep` entry
-keeps its original `url` key and field order:
+keeps its original `url` key:
 
 ```yaml
 ~/code/:
   libvcs:
     repo: git+https://github.com/vcspull/libvcs.git
   pinned-dep:
-    url: git+https://corp.example.com/team/pinned-dep.git
     pin:
       fmt: true
+    url: git+https://corp.example.com/team/pinned-dep.git
 ```
 
 See {ref}`config-pin` for full pin configuration.

@@ -422,7 +422,7 @@ class RepoEntryDict(_IfDict, total=False):
     remotes: dict[str, str | RemoteURLsDict]
     """Named fetch and push URLs, separate from checkout targets."""
     shell_command_after: str | list[str] | None
-    """Commands to run after synchronization; null disables the hook."""
+    """Commands for other tools. vcspull keeps them and runs none of them."""
     git: GitOptionsDict
     """Git clone and transport options."""
     hg: HgOptionsDict

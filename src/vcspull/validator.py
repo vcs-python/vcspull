@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import difflib
 import math
 import pathlib
 import re
@@ -647,7 +648,14 @@ def validate_repo_entry(value: dict[str, t.Any], *, location: str) -> None:
     unknown = value.keys() - allowed
     if unknown:
         key = min(map(str, unknown))
-        hint = "; conditions go under 'if'" if key in CONDITIONS else ""
+        near = difflib.get_close_matches(key, allowed, n=1)
+        hint = (
+            "; conditions go under 'if'"
+            if key in CONDITIONS
+            else f"; did you mean {near[0]!r}?"
+            if near
+            else ""
+        )
         fail(key, f"unknown key{hint}")
     for alias in ("repo", "url"):
         if alias in value and (

@@ -6,6 +6,7 @@ import contextlib
 import importlib
 import json
 import os
+import pathlib
 import signal
 import socket
 import sys
@@ -37,7 +38,6 @@ sync_module = importlib.import_module("vcspull.cli.sync")
 if t.TYPE_CHECKING:
     import collections.abc
     import datetime as dt
-    import pathlib
     import queue
 
     from libvcs.sync.git import GitSync
@@ -659,6 +659,8 @@ def test_rerun_recipe_emits_one_line_per_workspace(
             duration=10.1,
         ),
     ]
+    for repo in timed_out[:2]:
+        (pathlib.Path(repo.path) / ".git").mkdir(parents=True)
 
     _emit_rerun_recipe(
         formatter,
@@ -679,9 +681,9 @@ def test_rerun_recipe_emits_one_line_per_workspace(
     assert "--timeout 120" in captured
     # Include a verbose-logging variant for diagnosis.
     assert "-vv" in captured
-    # Include a manual git probe so the user can isolate the failure mode.
-    assert "GIT_TERMINAL_PROMPT=0" in captured
-    assert "git -C" in captured
+    # Include a manual git probe so the user can isolate the failure mode,
+    # except where nothing was cloned yet.
+    assert captured.count("GIT_TERMINAL_PROMPT=0 timeout 10 git -C") == 2
     # The rerun recipe itself must stay emoji-free -- plain ASCII markers
     # only. Clock/stopwatch emoji had shipped as the prior prefix; guard it.
     assert "⏱" not in captured
@@ -1678,6 +1680,8 @@ def test_rerun_recipe_bounds_large_timeout_batches(
         )
         for idx in range(14)
     ]
+    for repo in timed_out:
+        (pathlib.Path(repo.path) / ".git").mkdir(parents=True)
 
     _emit_rerun_recipe(
         formatter,

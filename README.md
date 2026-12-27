@@ -155,7 +155,7 @@ compare environment variables, the username, and Unix groups.
 Register a single repository by pointing at the checkout:
 
 ```console
-$ vcspull add ~/projects/libs/my-lib
+$ vcspull add ~/projects/libs/my-lib --file ~/.vcspull.yaml
 ```
 
 - vcspull infers the name from the directory and detects the `origin` remote.
@@ -167,7 +167,8 @@ $ vcspull add ~/projects/libs/my-lib
   entry's key with `--name` (which writes no `path:`, so `sync` targets
   `<workspace_root>/<name>`).
 - `--dry-run` previews the update, while `--yes` skips the confirmation prompt.
-- `--file` selects an alternate configuration file.
+- `--file` is needed only until `~/.vcspull.yaml` exists: without a configuration file,
+  `add` writes one in the current directory.
 - Append `--no-merge` if you prefer to review duplicate workspace roots
   yourself instead of having vcspull merge them automatically.
 - Follow with `vcspull sync my-lib` to clone or update the working tree
@@ -270,6 +271,13 @@ $ vcspull sync --all
 $ vcspull sync --jobs 4 --all
 ```
 
+Each repository gets 10 seconds, which is enough for an update but not for the first
+clone of a large one. Allow more with `--timeout`:
+
+```console
+$ vcspull sync --timeout 600 --all
+```
+
 Multiple matched repositories update concurrently by default (`--jobs` /
 `VCSPULL_JOBS`, or `--jobs 1` for sequential order). Preview planned work with
 Terraform-style plan output or emit structured data for CI/CD:
@@ -297,7 +305,8 @@ project with a git dependency:
   sdl2pp: "git+https://github.com/libSDL2pp/libSDL2pp.git"
 ```
 
-Clone / update repos via config file:
+Clone / update repos via config file. `./vendor/` starts from the directory you run
+this in, so run it in your project root:
 
 ```console
 $ vcspull sync --file external_deps.yaml '*'
@@ -312,10 +321,10 @@ Have a lot of repos? Choose to update only select repos through
 [fnmatch](http://pubs.opengroup.org/onlinepubs/009695399/functions/fnmatch.html)
 patterns. Add the repos to your `~/.vcspull.{json,yaml}` first.
 
-`vcspull sync` routes patterns starting with `./`, `/`, `~`, or `$HOME` to the
-checkout path, patterns starting with `git`, `http`, `svn`, or `hg` to the VCS
-URL, and all other patterns to the repository `name` or case-sensitive `alias`
-(`list`, `status`, and `worktree` match `name` and `alias` patterns directly).
+Patterns starting with `./`, `/`, `~`, or `$HOME` match the checkout path, patterns
+starting with `git`, `http`, `svn`, or `hg` the VCS URL, and all other patterns the
+repository `name` or case-sensitive `alias`. `list`, `status`, and `worktree` take the
+same patterns.
 
 Any repo starting with "fla":
 

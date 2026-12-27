@@ -55,7 +55,8 @@
       INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
       INFO     vcspull.cli.add:add.py:<line>   + pytest-docker (https://github.com/example/dot-nomerge)
       INFO     vcspull.cli.add:add.py:<line>   • workspace: ./
-      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/study/python/pytest-docker
+      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/pytest-docker
+      WARNING  vcspull.cli.add:add.py:<line>   ! 'vcspull sync' will clone to that path, not use ~/study/python/pytest-docker. Move the checkout there to keep using it.
       INFO     vcspull.cli.add:add.py:<line> ? Import this repository? [y/N]: y (auto-confirm)
       INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
       INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/dot-nomerge) to ~/.vcspull.yaml under './'.
@@ -70,7 +71,8 @@
       INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
       INFO     vcspull.cli.add:add.py:<line>   + pytest-docker (https://github.com/example/dot)
       INFO     vcspull.cli.add:add.py:<line>   • workspace: ./
-      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/study/python/pytest-docker
+      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/pytest-docker
+      WARNING  vcspull.cli.add:add.py:<line>   ! 'vcspull sync' will clone to that path, not use ~/study/python/pytest-docker. Move the checkout there to keep using it.
       INFO     vcspull.cli.add:add.py:<line> ? Import this repository? [y/N]: y (auto-confirm)
       INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
       INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/dot) to ~/.vcspull.yaml under './'.
@@ -100,7 +102,8 @@
       INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
       INFO     vcspull.cli.add:add.py:<line>   + project-alias (https://github.com/example/project)
       INFO     vcspull.cli.add:add.py:<line>   • workspace: ~/study/python/
-      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/study/python/pytest-docker
+      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/study/python/project-alias
+      WARNING  vcspull.cli.add:add.py:<line>   ! 'vcspull sync' will clone to that path, not use ~/study/python/pytest-docker. Move the checkout there to keep using it.
       INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
       INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'project-alias' (git+https://github.com/example/project) to ~/.vcspull.yaml under '~/study/python/'.
   
@@ -173,7 +176,8 @@
       INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
       INFO     vcspull.cli.add:add.py:<line>   + pytest-docker (https://github.com/example/workspace)
       INFO     vcspull.cli.add:add.py:<line>   • workspace: ~/custom/
-      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/study/python/pytest-docker
+      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/custom/pytest-docker
+      WARNING  vcspull.cli.add:add.py:<line>   ! 'vcspull sync' will clone to that path, not use ~/study/python/pytest-docker. Move the checkout there to keep using it.
       INFO     vcspull.cli.add:add.py:<line> ? Import this repository? [y/N]: y (auto-confirm)
       INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
       INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/workspace) to ~/.vcspull.yaml under '~/custom/'.

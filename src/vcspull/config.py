@@ -1451,7 +1451,7 @@ def _load_file_repos(
             warn(
                 "%s: legacy option locations are deprecated; move targets to "
                 "working_copy and backend options to git/hg/svn "
-                "(run 'vcspull migrate'). Affected: %s",
+                "(run 'vcspull migrate --write'). Affected: %s",
                 PrivatePath(file),
                 affected,
                 extra={

@@ -509,9 +509,8 @@ inside individual `worktrees` entries and passes `--lock` to
 
 ## Import provenance
 
-When repositories are imported with `--sync` or `--prune`, vcspull records
-which service and owner the import came from. This is stored in a
-`metadata.imported_from` field:
+{ref}`vcspull import <cli-import>` records which service and owner a repository came
+from. This is stored in a `metadata.imported_from` field:
 
 ```yaml
 ~/code/:

@@ -216,7 +216,7 @@ Cannot add 'libtmux-assets': alias 'python-docs' equals the alias of '~/study/py
 $ vcspull discover ~/study/python --yes
 ! Skipping 'libtmux-assets': name 'libtmux-assets' equals the alias of '~/work/libtmux/assets' (alias, ~/.vcspull.yaml (user scope)). Rename or remove that alias to add it.
 ! Found 1 existing repository in configuration:
-  • docs (https://github.com/python/cpython-docs.git) at ~/study/python/docs in ~/.vcspull.yaml
+  • docs (git+https://github.com/python/cpython-docs.git) at ~/study/python/docs in ~/.vcspull.yaml
 ✓ All found repositories already exist in the configuration. Nothing to do.
 ```
 

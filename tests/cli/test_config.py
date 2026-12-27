@@ -1424,8 +1424,8 @@ def test_debug_log_has_the_traceback_of_a_failed_sync(
     [
         ("-w ~/code/", f"~/code/: {{a: b}}\n~/code/: {{click: {_CLICK}}}", 0, ""),
         ("-w ./", f"~/work/proj/: {{click: {_CLICK}}}", 0, "Nothing to add."),
-        ("-w ./ --pin v1", f"~/work/proj/: {{click: {_CLICK}}}", 1, "'rev: v1'"),
-        ("-w ./ --depth 2", f"~/work/proj/: {{click: {_CLICK}}}", 1, "'depth: 2'"),
+        ("-w ./ --pin v1", f"~/work/proj/: {{click: {_CLICK}}}", 1, "{rev: v1}"),
+        ("-w ./ --depth 2", f"~/work/proj/: {{click: {_CLICK}}}", 1, "{depth: 2}"),
         ("-w ~/code/", f"~/code/: {{click: {_PINNED}}}", 1, f"the URL {_CLICK}"),
     ],
     ids=["repeated-root", "other-label", "pin", "depth", "url"],

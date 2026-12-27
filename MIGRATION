@@ -109,6 +109,14 @@ After:
   env: git+file:///srv/git/env.git
 ```
 
+### Entries that `discover --recursive` recorded in the wrong place
+
+{ref}`vcspull discover --recursive <cli-discover>` used to record
+`~/code/python/flask` as `~/code/flask`, so {ref}`vcspull sync <cli-sync>` cloned it a
+second time. Run `discover` again to add the right entry. Then delete the old one, and
+the second checkout if you do not need it. {ref}`vcspull status <cli-status>` lists an
+entry without a checkout as `missing`.
+
 ### `~/.vcspull.json` inside a project
 
 If your home file is `~/.vcspull.json`, {ref}`add <cli-add>`,
