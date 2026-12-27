@@ -48,11 +48,13 @@ from vcspull.config import (
     migrate_repo_entry,
     normalize_config_file_path,
     project_handle_warning,
+    read_config,
     save_config,
     warn_repeated_keys,
     workspace_root_label,
+    writing_config,
 )
-from vcspull.exc import MultipleConfigError
+from vcspull.exc import MultipleConfigError, VCSPullError
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user
 
@@ -1095,76 +1097,33 @@ def _run_import(
         target_in_stack = False
 
     # Load existing config or create new
-    raw_config: dict[str, t.Any]
-    top_level_items: list[tuple[str, object]] = []
-    if config_file_path.exists():
-        try:
-            raw_config, duplicate_roots, top_level_items = (
-                DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
-            )
-            raw_config = raw_config or {}
-        except TypeError:
-            if dry_run:
-                log.warning(
-                    "%s Config file is not a valid mapping: %s "
-                    "(dry-run will preview against empty config)",
-                    colors.warning("!"),
-                    display_config_path,
-                )
-                raw_config = {}
-                duplicate_roots = {}
-            else:
-                log.error(  # noqa: TRY400
-                    "%s Config file is not a valid mapping: %s",
-                    colors.error("✗"),
-                    display_config_path,
-                )
-                return 1
-        except Exception:
-            if dry_run:
-                log.warning(
-                    "Error loading config file %s "
-                    "(dry-run will preview against empty config)",
-                    display_config_path,
-                )
-                raw_config = {}
-                duplicate_roots = {}
-            else:
-                log.exception("Error loading config file")
-                return 1
-
-        if not isinstance(raw_config, dict):
-            if dry_run:
-                log.warning(
-                    "%s Config file is not a valid mapping: %s "
-                    "(dry-run will preview against empty config)",
-                    colors.warning("!"),
-                    display_config_path,
-                )
-                raw_config = {}
-                duplicate_roots = {}
-            else:
-                log.error(
-                    "%s Config file is not a valid mapping: %s",
-                    colors.error("✗"),
-                    display_config_path,
-                )
-                return 1
-
-        if is_human:
-            warn_repeated_keys(config_file_path)
-        check_workspace_roots(
-            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
+    try:
+        reader = read_config(config_file_path, missing_ok=True)
+    except VCSPullError as error:
+        if not dry_run:
+            log.error("%s %s", colors.error("✗"), error)  # noqa: TRY400
+            return 1
+        log.warning(
+            "%s dry-run will preview against empty config: %s",
+            colors.warning("!"),
+            error,
         )
+        reader = DuplicateAwareConfigReader({})
+    raw_config = reader.content
+    duplicate_roots = reader.duplicate_sections
 
-        # Merge duplicate workspace root sections so repos from all
-        # occurrences are preserved (PyYAML only keeps the last key).
-        if duplicate_roots:
-            raw_config, _conflicts, _changes, _details = (
-                merge_duplicate_workspace_roots(raw_config, duplicate_roots)
-            )
-    else:
-        raw_config = {}
+    if is_human:
+        warn_repeated_keys(config_file_path)
+    check_workspace_roots(
+        config_file_path, reader.top_level_items or list(raw_config.items()), cwd=cwd
+    )
+
+    # Merge duplicate workspace root sections so repos from all
+    # occurrences are preserved (PyYAML only keeps the last key).
+    if duplicate_roots:
+        raw_config, _conflicts, _changes, _details = merge_duplicate_workspace_roots(
+            raw_config, duplicate_roots
+        )
 
     if reconcile_inactive_target and import_source and not dry_run and not yes:
         stale_to_prune = sum(
@@ -1691,7 +1650,8 @@ def _run_import(
         return 0
 
     try:
-        save_config(config_file_path, raw_config)
+        with writing_config(config_file_path):
+            save_config(config_file_path, raw_config)
         if not is_human:
             return 0
         if added_count > 0:
@@ -1741,8 +1701,8 @@ def _run_import(
                 colors.warning("!"),
                 colors.info(str(skip_pinned_count)),
             )
-    except OSError:
-        log.exception("Error saving config to %s", display_config_path)
+    except VCSPullError as error:
+        log.error("%s %s", colors.error("✗"), error)  # noqa: TRY400
         return 1
 
     return 0

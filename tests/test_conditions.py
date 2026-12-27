@@ -330,7 +330,7 @@ def test_condition_outside_an_entry_is_an_error(
 
     with pytest.raises(exc.VCSPullError) as error:
         load_configs([path])
-    assert str(error.value) == f"{path}: {problem}"
+    assert str(error.value) == f"~/.vcspull.yaml: {problem}"
     assert not SCHEMA.is_valid(yaml.safe_load(before))
 
     for command in ("fmt", "migrate"):

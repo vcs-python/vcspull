@@ -342,7 +342,7 @@ class CLINegativeFixture(t.NamedTuple):
     test_id: str
     cli_args: list[str]
     scenario: t.Literal["discover-non-dict-config", "status-missing-git"]
-    expected_log_fragment: str | None
+    expected_stderr_fragment: str | None
     expected_stdout_fragment: str | None
 
 
@@ -351,14 +351,14 @@ CLI_NEGATIVE_FIXTURES: list[CLINegativeFixture] = [
         test_id="discover-invalid-config",
         cli_args=["discover"],
         scenario="discover-non-dict-config",
-        expected_log_fragment="not a valid YAML dictionary",
+        expected_stderr_fragment="config.yaml: expected workspace roots such as",
         expected_stdout_fragment=None,
     ),
     CLINegativeFixture(
         test_id="status-missing-git",
         cli_args=["status", "--detailed"],
         scenario="status-missing-git",
-        expected_log_fragment=None,
+        expected_stderr_fragment=None,
         expected_stdout_fragment="Summary:",
     ),
 ]
@@ -1560,7 +1560,7 @@ def test_cli_negative_flows(
     test_id: str,
     cli_args: list[str],
     scenario: t.Literal["discover-non-dict-config", "status-missing-git"],
-    expected_log_fragment: str | None,
+    expected_stderr_fragment: str | None,
     expected_stdout_fragment: str | None,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
@@ -1623,8 +1623,8 @@ def test_cli_negative_flows(
 
     captured = capsys.readouterr()
 
-    if expected_log_fragment is not None:
-        assert expected_log_fragment in caplog.text
+    if expected_stderr_fragment is not None:
+        assert expected_stderr_fragment in captured.err
 
     if expected_stdout_fragment is not None:
         assert expected_stdout_fragment in captured.out

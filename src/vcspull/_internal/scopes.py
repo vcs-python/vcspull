@@ -647,7 +647,8 @@ def _has_untrusted_escape_symlink(
     for idx in range(1, len(parts)):
         name = parts[idx]
         candidate = prefix / name
-        if candidate.is_symlink():
+        # Unlike ``Path.is_symlink`` before Python 3.14, this never raises.
+        if os.path.islink(candidate):  # noqa: PTH114
             parent_real = os.path.realpath(prefix)
             if (
                 (parent_real, name) not in trusted_symlinks

@@ -16,7 +16,15 @@ import pathlib
 import subprocess
 import tempfile
 import typing as t
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Hashable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 
 import yaml
 from libvcs.cmd.git_filter import Combine, parse_filter
@@ -39,6 +47,7 @@ from ._internal.config_reader import (
     ConfigReader,
     DuplicateAwareConfigReader,
     config_format_from_path,
+    kind_of,
 )
 from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
@@ -205,6 +214,23 @@ def expand_single_entry(
         return None
 
 
+def expand_config_path(path: pathlib.Path) -> pathlib.Path:
+    """Return the *path* given to ``--file`` with ``$VAR`` and ``~`` expanded.
+
+    A relative path stays relative, so messages show it as it was typed.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("DOTFILES", "/dotfiles")
+    ...     expand_config_path(pathlib.Path("$DOTFILES/vcspull.yaml"))
+    PosixPath('/dotfiles/vcspull.yaml')
+    >>> expand_config_path(pathlib.Path("vcspull.yaml"))
+    PosixPath('vcspull.yaml')
+    """
+    return expand_user(pathlib.Path(os.path.expandvars(str(path))))
+
+
 def normalize_config_file_path(
     path: pathlib.Path,
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
@@ -238,7 +264,7 @@ def normalize_config_file_path(
     ... )  # doctest: +ELLIPSIS
     PosixPath('.../configs/vcspull.yaml')
     """
-    path = expand_user(pathlib.Path(os.path.expandvars(str(path))))
+    path = expand_config_path(path)
     cwd = _resolve_cwd(cwd)
 
     if not path.is_absolute():
@@ -1057,6 +1083,89 @@ def _syntax_problem(error: yaml.YAMLError | json.JSONDecodeError) -> str:
     )
 
 
+def read_config(
+    file: pathlib.Path,
+    *,
+    text: str | None = None,
+    missing_ok: bool = False,
+) -> DuplicateAwareConfigReader:
+    r"""Return the parsed *file*, or raise with the reason it cannot be used.
+
+    *text* is what the file is about to hold, if that is not what it holds now.
+    With *missing_ok*, a file that does not exist reads as an empty one if its folder
+    does, for the commands that can create it.
+
+    Raises
+    ------
+    exc.VCSPullError
+        When *file* is not a readable YAML or JSON file with a mapping at the top.
+        The message names the file and the reason.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "repos.yaml"
+    >>> read_config(config_file, missing_ok=True).content
+    {}
+    >>> _ = config_file.write_text("- flask\n", encoding="utf-8")
+    >>> read_config(config_file)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: .../repos.yaml: expected workspace roots such as
+    '~/code/' at the top, not a list
+    >>> read_config(tmp_path / "repos.txt", missing_ok=True)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: .../repos.txt: expected a .yaml, .yml, or .json file
+    """
+    fmt = config_format_from_path(file)
+    cause: Exception | None = None
+    if fmt is None:
+        problem = "expected a .yaml, .yml, or .json file"
+    else:
+        try:
+            content = file.read_text(encoding="utf-8") if text is None else text
+            return DuplicateAwareConfigReader.from_text(content, fmt)
+        except (yaml.YAMLError, json.JSONDecodeError) as error:
+            cause, problem = error, _syntax_problem(error)
+        except UnicodeDecodeError as error:
+            cause, problem = error, "not UTF-8 text"
+        except RecursionError as error:
+            cause, problem = error, "nested too deeply"
+        except TypeError as error:
+            cause, problem = error, str(error)
+        except ValueError as error:
+            cause, problem = error, "invalid JSON: a number is too long"
+        except OSError as error:
+            cause, problem = error, error.strerror or str(error)
+            if missing_ok and isinstance(error, FileNotFoundError):
+                if file.parent.is_dir():
+                    return DuplicateAwareConfigReader({})
+                problem = f"the folder {PrivatePath(file.parent)} does not exist"
+    msg = f"{PrivatePath(file)}: {problem}"
+    raise exc.VCSPullError(msg) from cause
+
+
+@contextlib.contextmanager
+def writing_config(file: pathlib.Path) -> Generator[None, None, None]:
+    """Raise a failure to save *file* as an error that names it and the reason.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "missing" / "repos.yaml"
+    >>> with writing_config(config_file):
+    ...     save_config(config_file, {})
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: .../missing/repos.yaml: could not be saved: No such
+    file or directory
+    """
+    try:
+        yield
+    except OSError as error:
+        msg = f"{PrivatePath(file)}: could not be saved: {error.strerror or error}"
+        raise exc.VCSPullError(msg) from error
+
+
 _REPEATED_KEY_MSG = "%s: %s is repeated; only its last value is used"
 
 
@@ -1144,6 +1253,61 @@ def check_workspace_roots(
             raise exc.VCSPullError(msg) from error
 
 
+def root_entries(file: pathlib.Path, label: str, section: object) -> dict[str, object]:
+    """Return the repositories that the workspace root *label* of *file* holds.
+
+    Examples
+    --------
+    >>> root_entries(pathlib.Path("/repos.yaml"), "/code/", None)
+    {}
+    >>> root_entries(pathlib.Path("/repos.yaml"), "/code/", ["flask"])
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: '/code/': expected repositories by name,
+    not a list
+    """
+    if section is None:
+        return {}
+    if not isinstance(section, dict):
+        msg = (
+            f"{PrivatePath(file)}: {label!r}: expected repositories by name, not "
+            f"{kind_of(section)}"
+        )
+        raise exc.VCSPullError(msg)
+    entries: dict[str, object] = section
+    return entries
+
+
+def check_target_sections(
+    file: pathlib.Path,
+    sections: Iterable[tuple[str, object]],
+    workspaces: Collection[pathlib.Path],
+    *,
+    cwd: pathlib.Path,
+) -> None:
+    """Raise if *file* cannot take a repository under one of the *workspaces*.
+
+    *sections* are the pairs at the top of the file, checked with
+    :func:`check_workspace_roots` before.
+
+    Examples
+    --------
+    >>> code = pathlib.Path("/code")
+    >>> sections = [("/code/", ["flask"]), ("/study/", None)]
+    >>> check_target_sections(
+    ...     pathlib.Path("/repos.yaml"), sections, {pathlib.Path("/study")}, cwd=code
+    ... )
+    >>> check_target_sections(pathlib.Path("/repos.yaml"), sections, {code}, cwd=code)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: '/code/': expected repositories by name,
+    not a list
+    """
+    for label, section in sections:
+        if canonicalize_workspace_path(label, cwd=cwd) in workspaces:
+            root_entries(file, label, section)
+
+
 def _shape_problem(config: Mapping[str, object]) -> str:
     """Return what is wrong with a *config* that is no mapping of roots to entries.
 
@@ -1191,69 +1355,29 @@ def _load_file_repos(
     scope: ScopeLabel | None = None,
 ) -> list[ConfigDict]:
     """Read one config file (or *text* override) and expand its entries."""
-    fmt = config_format_from_path(file)
-    if fmt is None:
-        format_message = f"{file}: expected a .yaml, .yml, or .json file"
-        raise exc.VCSPullError(format_message)
-    try:
-        if text is None:
-            reader = DuplicateAwareConfigReader.from_file(file)
-            config_content = reader.content
-            duplicate_roots = reader.duplicate_sections
-            for location in reader.repeated_keys:
-                warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
-        else:
-            config_content, duplicate_roots, _top_level_items = (
-                DuplicateAwareConfigReader.load_text_with_duplicates(text, fmt)
-            )
-    except (yaml.YAMLError, json.JSONDecodeError) as error:
-        syntax_message = f"{file}: {_syntax_problem(error)}"
-        raise exc.VCSPullError(syntax_message) from error
-    except UnicodeDecodeError as error:
-        encoding_message = f"{file}: not UTF-8 text"
-        raise exc.VCSPullError(encoding_message) from error
-    except OSError as error:
-        read_message = f"{file}: {error.strerror or error}"
-        raise exc.VCSPullError(read_message) from error
+    reader = read_config(file, text=text)
+    config_content = reader.content
+    duplicate_roots = reader.duplicate_sections
+    if text is None:
+        for location in reader.repeated_keys:
+            warn(_REPEATED_KEY_MSG, PrivatePath(file), location)
     _check_roots_are_text(file, config_content, text)
 
     if duplicate_roots:
-        full_occurrences: list[tuple[object, object]] = []
-        with contextlib.suppress(
-            yaml.constructor.ConstructorError, TypeError, NotImplementedError
-        ):
-            if text is None:
-                full_occurrences = DuplicateAwareConfigReader.load_items(file)
-            else:
-                full_occurrences = DuplicateAwareConfigReader.parse_items(text, fmt)
-        sections_to_validate: list[tuple[str, dict[str, t.Any]]] = (
-            [
-                (label, section)
-                for label, section in full_occurrences
-                if isinstance(label, str)
-                and label in duplicate_roots
-                and isinstance(section, dict)
-            ]
-            if full_occurrences
-            else [
-                (root_label, occurrence)
-                for root_label, occurrences in duplicate_roots.items()
-                for occurrence in occurrences
-                if isinstance(occurrence, dict)
-            ]
-        )
-        for root_label, occurrence in sections_to_validate:
+        for root_label, occurrence in reader.top_level_items:
+            if root_label not in duplicate_roots or not isinstance(occurrence, dict):
+                continue
             section = {root_label: occurrence}
             if not is_valid_config(section):
                 problem = misplaced_conditions(section.items()) or _shape_problem(
                     section
                 )
-                invalid_message = f"{file}: {problem}"
+                invalid_message = f"{PrivatePath(file)}: {problem}"
                 raise exc.VCSPullError(invalid_message)
             try:
                 extract_repos(section, cwd=cwd)
             except exc.VCSPullError as error:
-                location_message = f"{file}: {error}"
+                location_message = f"{PrivatePath(file)}: {error}"
                 raise exc.VCSPullError(location_message) from error
 
     if merge_duplicates:
@@ -1310,15 +1434,15 @@ def _load_file_repos(
             )
 
     if problem := misplaced_conditions(config_content.items()):
-        misplaced_message = f"{file}: {problem}"
+        misplaced_message = f"{PrivatePath(file)}: {problem}"
         raise exc.VCSPullError(misplaced_message)
     if not is_valid_config(config_content):
-        invalid_message = f"{file}: {_shape_problem(config_content)}"
+        invalid_message = f"{PrivatePath(file)}: {_shape_problem(config_content)}"
         raise exc.VCSPullError(invalid_message)
     try:
         repos = extract_repos(config_content, cwd=cwd)
     except exc.VCSPullError as error:
-        location_message = f"{file}: {error}"
+        location_message = f"{PrivatePath(file)}: {error}"
         raise exc.VCSPullError(location_message) from error
     if notices is not None and merge_duplicates:
         for root_label, occurrences in duplicate_roots.items():
@@ -2299,8 +2423,8 @@ def load_scoped_configs(
     Parameters
     ----------
     config_path : pathlib.Path, optional
-        Explicit configuration file from ``-f``/``--file``. A leading ``~`` is
-        expanded.
+        Explicit configuration file from ``-f``/``--file``. ``$VAR`` and a leading
+        ``~`` are expanded.
     cwd : pathlib.Path, optional
         Working directory the project walk starts from.
     include_project : bool
@@ -2323,7 +2447,7 @@ def load_scoped_configs(
     cwd = cwd or pathlib.Path.cwd()
 
     if config_path is not None:
-        config_path = expand_user(config_path)
+        config_path = expand_config_path(config_path)
         return load_configs(
             [config_path],
             cwd=cwd,
@@ -2510,7 +2634,7 @@ def in_active_stack(
 
 
 # What stops one file from loading, where the caller goes on without it.
-_LOAD_ERRORS = (exc.VCSPullError, TypeError, ValueError, OSError)
+_LOAD_ERRORS = (exc.VCSPullError, RecursionError, TypeError, ValueError, OSError)
 
 
 def _load_silently(file: pathlib.Path, cwd: pathlib.Path) -> list[ConfigDict]:
@@ -2565,7 +2689,7 @@ def _load_known_entries(
             repos = _load_silently(source.path, cwd)
         except _LOAD_ERRORS as e:
             reason = shorten_reason(
-                " ".join(str(e).split()).removeprefix(f"{source.path}: ")
+                " ".join(str(e).split()).removeprefix(f"{PrivatePath(source.path)}: ")
             )
             record_problem(
                 f"{PrivatePath(source.path)} could not be read ({reason}); "
@@ -3041,7 +3165,7 @@ def check_entry_homes(
             try:
                 expand_user(pathlib.Path(directory))
             except exc.UnknownHomeError as error:
-                file = config_path
+                file = expand_config_path(config_path) if config_path else None
                 if file is None:
                     cwd = cwd or pathlib.Path.cwd()
                     stack = active_scope_files(cwd=cwd, include_project=include_project)
@@ -4778,6 +4902,8 @@ def merge_duplicate_workspace_root_entries(
     conflicts: list[str] = []
     change_count = max(len(occurrences) - 1, 0)
 
+    # An empty root has no entries to merge.
+    occurrences = [entry for entry in occurrences if entry is not None]
     if not occurrences:
         return {}, conflicts, change_count
 

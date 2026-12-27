@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -983,7 +984,7 @@ def test_import_repos_config_load_error(
         config_path_str=str(config_file),
     )
 
-    assert "Error loading config" in caplog.text
+    assert "~/.vcspull.yaml: invalid YAML at line 1" in caplog.text
 
 
 def test_import_repos_duplicate_workspace_roots_preserved(
@@ -1664,6 +1665,70 @@ def test_import_repos_json_config_write(
     assert total_repos == 1
 
 
+def test_import_names_the_reason_a_save_failed(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The message says what to fix, as it does for ``add`` and ``discover``."""
+
+    def disk_full(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("vcspull.config._atomic_write", disk_full)
+
+    status = _run_import_defaults(
+        MockImporter(repos=[_make_repo("repo1")]),
+        workspace=str(tmp_path / "repos"),
+        config_path_str=str(tmp_path / ".vcspull.yaml"),
+    )
+
+    assert status == 1
+    assert "~/.vcspull.yaml: could not be saved: No space left on device" in caplog.text
+
+
+def test_import_expands_variables_in_the_file_argument(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """``import`` writes to the file that the other commands read."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("DOTFILES", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    status = _run_import_defaults(
+        MockImporter(repos=[_make_repo("repo1")]),
+        workspace=str(tmp_path / "repos"),
+        config_path_str="$DOTFILES/repos.yaml",
+    )
+
+    assert status == 0
+    assert "repo1" in (tmp_path / "repos.yaml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["write", "dry-run"])
+def test_import_names_a_missing_folder(
+    dry_run: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A dry run previews the import, and warns that it could not be saved."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    status = _run_import_defaults(
+        MockImporter(repos=[_make_repo("repo1")]),
+        workspace=str(tmp_path / "repos"),
+        config_path_str=str(tmp_path / "missing" / "repos.yaml"),
+        dry_run=dry_run,
+    )
+
+    assert status == (0 if dry_run else 1)
+    reason = "~/missing/repos.yaml: the folder ~/missing does not exist"
+    assert reason in caplog.text
+
+
 def test_import_repos_rejects_non_dict_config(
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,
@@ -1687,7 +1752,7 @@ def test_import_repos_rejects_non_dict_config(
         config_path_str=str(config_file),
     )
 
-    assert "not a valid mapping" in caplog.text
+    assert "~/.vcspull.yaml: expected workspace roots such as '~/code/'" in caplog.text
 
 
 def test_import_repos_non_mapping_workspace_returns_error(

@@ -77,8 +77,10 @@ vcspull resolves configuration from four locations across three scopes
 
 Pass `--file ./path/to/file.yaml` to any CLI subcommand (such as
 {ref}`vcspull sync <cli-sync>`) to replace the entire scope stack with a single
-explicit file. See {ref}`config-scopes` for precedence rules, how overlapping
-entries merge, and how project configs are confined to their own directory.
+explicit file. vcspull expands a leading `~` and variables such as
+`$XDG_CONFIG_HOME` in that path. See {ref}`config-scopes` for precedence rules,
+how overlapping entries merge, and how project configs are confined to their own
+directory.
 
 [xdg]: https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html
 

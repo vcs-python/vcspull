@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections
 import copy
 import json
+import os
 import pathlib
 import typing as t
 
@@ -52,8 +53,9 @@ def config_format_from_path(path: pathlib.Path) -> FormatLiteral | None:
     path_format = _SUPPORTED_CONFIG_SUFFIXES.get(path.suffix.lower())
 
     target_format: FormatLiteral | None = None
-    if path.is_symlink():
-        resolved = path.resolve(strict=False)
+    # Unlike their pathlib counterparts before Python 3.14, these never raise.
+    if os.path.islink(path):  # noqa: PTH114
+        resolved = pathlib.Path(os.path.realpath(path))
         target_format = _SUPPORTED_CONFIG_SUFFIXES.get(resolved.suffix.lower())
 
     return target_format or path_format
@@ -283,6 +285,42 @@ class ConfigReader:
         )
 
 
+def kind_of(value: object) -> str:
+    """Return what a YAML or JSON *value* is called in an error message.
+
+    Examples
+    --------
+    >>> [kind_of(value) for value in ([], {}, "flask", 5)]
+    ['a list', 'a mapping', 'a single value', 'a single value']
+    """
+    if isinstance(value, list):
+        return "a list"
+    return "a mapping" if isinstance(value, dict) else "a single value"
+
+
+def _roots(data: object) -> dict[str, t.Any]:
+    """Return what a configuration file holds as its workspace roots.
+
+    Examples
+    --------
+    >>> _roots(None)
+    {}
+    >>> _roots(["~/code/"])
+    Traceback (most recent call last):
+    ...
+    TypeError: expected workspace roots such as '~/code/' at the top, not a list
+    """
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        msg = (
+            "expected workspace roots such as '~/code/' at the top, not "
+            f"{kind_of(data)}"
+        )
+        raise TypeError(msg)
+    return data
+
+
 class _NoAnchorDumper(yaml.SafeDumper):
     """SafeDumper that never writes anchors or aliases."""
 
@@ -306,7 +344,64 @@ def _root_key(loader: yaml.SafeLoader, node: yaml.nodes.Node) -> object:
     return "~" if key is None and node.value == "~" else key
 
 
-class _DuplicateTrackingSafeLoader(yaml.SafeLoader):
+class _LocatingSafeLoader(yaml.SafeLoader):
+    """SafeLoader that says where a value is that does not fit its type.
+
+    PyYAML reads ``2024-13-01`` as a date and lets the error of the date escape.
+
+    Examples
+    --------
+    >>> yaml.load("rev: 2024-13-01", Loader=_LocatingSafeLoader)
+    Traceback (most recent call last):
+    ...
+    yaml.constructor.ConstructorError: not a valid timestamp; quote it to keep it as
+    text
+      in "<unicode string>", line 1, column 6:
+        rev: 2024-13-01
+             ^
+    """
+
+    def construct_object(self, node: yaml.nodes.Node, deep: bool = False) -> object:
+        """Build the value of *node*."""
+        if node in self.recursive_objects:
+            raise yaml.constructor.ConstructorError(
+                None, None, "a value cannot contain itself", node.start_mark
+            )
+        try:
+            value: object = super().construct_object(node, deep)
+        except (AttributeError, LookupError, ValueError) as error:
+            kind = node.tag.rpartition(":")[2]
+            raise yaml.constructor.ConstructorError(
+                None,
+                None,
+                f"not a valid {kind}; quote it to keep it as text",
+                node.start_mark,
+            ) from error
+        return value
+
+
+def _construct_list(
+    loader: _LocatingSafeLoader, node: yaml.nodes.SequenceNode
+) -> list[t.Any]:
+    """Build the list of *node* at once, so that it cannot contain itself.
+
+    Examples
+    --------
+    >>> yaml.load("x: &a [*a]", Loader=_LocatingSafeLoader)
+    Traceback (most recent call last):
+    ...
+    yaml.constructor.ConstructorError: a value cannot contain itself
+      in "<unicode string>", line 1, column 4:
+        x: &a [*a]
+           ^
+    """
+    return loader.construct_sequence(node, deep=True)
+
+
+_LocatingSafeLoader.add_constructor("tag:yaml.org,2002:seq", _construct_list)
+
+
+class _DuplicateTrackingSafeLoader(_LocatingSafeLoader):
     """SafeLoader that records duplicate top-level keys.
 
     Notes
@@ -343,6 +438,13 @@ def _duplicate_tracking_construct_mapping(
         )
         at_root = node is loader._root_mapping_node
         key = _root_key(loader, key_node) if at_root else construct(key_node)
+        if not isinstance(key, collections.abc.Hashable):
+            raise yaml.constructor.ConstructorError(
+                None,
+                None,
+                "a key must be text, not a list or a mapping",
+                key_node.start_mark,
+            )
         value = construct(value_node)
 
         # Only track keys that are direct children of the root mapping
@@ -454,9 +556,11 @@ def _parse_json(content: str) -> tuple[object, list[str]]:
 class DuplicateAwareConfigReader(ConfigReader):
     """ConfigReader that tracks repeated workspace sections and keys."""
 
+    content: dict[str, t.Any]
+
     def __init__(
         self,
-        content: RawConfigData,
+        content: dict[str, t.Any],
         *,
         duplicate_sections: dict[str, list[t.Any]] | None = None,
         top_level_items: list[tuple[str, t.Any]] | None = None,
@@ -494,13 +598,7 @@ class DuplicateAwareConfigReader(ConfigReader):
         finally:
             loader.dispose()
 
-        if data is None:
-            loaded: dict[str, t.Any] = {}
-        else:
-            if not isinstance(data, dict):
-                msg = "Loaded configuration is not a mapping"
-                raise TypeError(msg)
-            loaded = t.cast("dict[str, t.Any]", data)
+        loaded = _roots(data)
 
         duplicate_sections = {
             t.cast("str", key): [copy.deepcopy(value) for value in values]
@@ -521,30 +619,29 @@ class DuplicateAwareConfigReader(ConfigReader):
         )
 
     @classmethod
-    def load_text_with_duplicates(
-        cls,
-        content: str,
-        fmt: FormatLiteral,
-    ) -> tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]:
-        r"""Parse *content* in *fmt*, returning duplicate top-level sections.
+    def from_text(cls, content: str, fmt: FormatLiteral) -> DuplicateAwareConfigReader:
+        r"""Parse *content* in *fmt*, recording what a plain load would lose.
+
+        Raises
+        ------
+        TypeError
+            When *content* does not hold a mapping at the top level.
 
         Examples
         --------
         >>> text = "~/a/:\n  x: u\n~/a/:\n  y: v\n"
-        >>> _data, duplicates, _items = (
-        ...     DuplicateAwareConfigReader.load_text_with_duplicates(text, "yaml")
-        ... )
-        >>> sorted(duplicates)
+        >>> reader = DuplicateAwareConfigReader.from_text(text, "yaml")
+        >>> sorted(reader.duplicate_sections)
         ['~/a/']
+        >>> DuplicateAwareConfigReader.from_text('["~/a/"]', "json")
+        Traceback (most recent call last):
+        ...
+        TypeError: expected workspace roots such as '~/code/' at the top, not a list
         """
         if fmt == "yaml":
-            reader = cls._from_yaml(content)
-            return reader.content, reader.duplicate_sections, reader.top_level_items
-        loaded = ConfigReader._load(fmt, content)
-        if not isinstance(loaded, dict):
-            msg = "Loaded configuration is not a mapping"
-            raise TypeError(msg)
-        return loaded, {}, []
+            return cls._from_yaml(content)
+        data, repeated_keys = _parse_json(content)
+        return cls(_roots(data), repeated_keys=repeated_keys)
 
     @classmethod
     def from_file(cls, path: pathlib.Path) -> DuplicateAwareConfigReader:
@@ -562,11 +659,7 @@ class DuplicateAwareConfigReader(ConfigReader):
         if fmt is None:
             msg = f"{path.suffix} not supported in {path}"
             raise NotImplementedError(msg)
-        content = path.read_text(encoding="utf-8")
-        if fmt == "yaml":
-            return cls._from_yaml(content)
-        data, repeated_keys = _parse_json(content)
-        return cls(t.cast("RawConfigData", data), repeated_keys=repeated_keys)
+        return cls.from_text(path.read_text(encoding="utf-8"), fmt)
 
     @classmethod
     def _from_file(cls, path: pathlib.Path) -> dict[str, t.Any]:
@@ -625,20 +718,15 @@ class DuplicateAwareConfigReader(ConfigReader):
         [('~/a/', {'x': 'u'})]
         """
         if fmt == "json":
-            data = ConfigReader._load("json", content)
-            if not isinstance(data, dict):
-                msg = "Loaded configuration is not a mapping"
-                raise TypeError(msg)
-            return [(key, copy.deepcopy(value)) for key, value in data.items()]
+            roots = _roots(ConfigReader._load("json", content))
+            return [(key, copy.deepcopy(value)) for key, value in roots.items()]
 
-        loader = yaml.SafeLoader(content)
+        loader = _LocatingSafeLoader(content)
         try:
             node = loader.get_single_node()
-            if node is None:
-                return []
             if not isinstance(node, yaml.nodes.MappingNode):
-                msg = "Loaded configuration is not a mapping"
-                raise TypeError(msg)
+                data = None if node is None else loader.construct_document(node)
+                return list(_roots(data).items())
             loader.flatten_mapping(node)
             pairs = [
                 (

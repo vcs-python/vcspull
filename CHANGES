@@ -176,6 +176,40 @@ the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
 {exc}`~vcspull.exc.VCSPullError` for such a file instead of
 {exc}`FileNotFoundError` or {exc}`NotImplementedError`.
 
+#### `add` and `discover` fail if the file cannot be used (#573)
+
+{ref}`cli-add` and {ref}`cli-discover` exited 0 when the configuration file could
+not be read or saved, or when the workspace root held a list, so a script took the
+repository as added. They now exit 1 and name the file and the reason. Unless only
+the save fails, they do so before they ask whether to import.
+
+Neither creates a file in a folder that does not exist, or one that is not `.yaml`,
+`.yml`, or `.json`, because no command could read that back.
+
+{ref}`cli-fmt`, {ref}`cli-migrate`, and {ref}`cli-import` already failed for such
+a file, and now give the reason too.
+
+#### `--file` expands variables in every command (#573)
+
+`vcspull list --file='$DOTFILES/repos.yaml'` now reads the file that
+{ref}`cli-add`, {ref}`cli-fmt`, and {ref}`cli-migrate` edit with the same option.
+{ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
+{ref}`cli-worktree` expanded only a leading `~`.
+
+#### A malformed file is an error, not a traceback (#573)
+
+{ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
+{ref}`cli-worktree` ended in a traceback if the configuration file held a list
+instead of workspace roots, a key such as `[a]`, or a date that does not exist,
+such as `rev: 2024-13-01`. They now name the file and the reason, and exit 1.
+
+#### An empty repeat of a workspace root deletes no entries (#666)
+
+If a file named a workspace root twice and the second one was empty,
+{ref}`cli-discover` and `vcspull fmt --write` deleted the entries of the first when
+they merged the two. They now keep them, and {ref}`cli-sync` and the other commands
+that read such a file no longer refuse it.
+
 #### `~/.vcspull.json` is used by every command (#664)
 
 {ref}`cli-add`, {ref}`cli-discover`, {ref}`cli-fmt`, and {ref}`cli-migrate` now

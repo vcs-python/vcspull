@@ -11,7 +11,6 @@ import logging
 import os
 import pathlib
 import subprocess
-import traceback
 import typing as t
 
 import yaml
@@ -32,6 +31,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_target_sections,
     check_workspace_roots,
     conditional_checkouts,
     effective_entries,
@@ -48,8 +48,10 @@ from vcspull.config import (
     normalize_config_file_path,
     project_config_contained,
     project_handle_warning,
+    read_config,
     render_config_items,
     resolve_clone_depth,
+    root_entries,
     save_config,
     save_config_items,
     save_config_json,
@@ -58,6 +60,7 @@ from vcspull.config import (
     shorten_reason,
     warn_repeated_keys,
     workspace_root_label,
+    writing_config,
 )
 from vcspull.exc import VCSPullError
 from vcspull.types import ConfigDict
@@ -627,9 +630,6 @@ def _declared_workspace_labels(config_file_path: pathlib.Path) -> list[str]:
     >>> _declared_workspace_labels(config_file)
     ['~/code/', '~/study/']
     """
-    if not (config_file_path.exists() and config_file_path.is_file()):
-        return []
-
     try:
         (
             raw_config,
@@ -788,58 +788,6 @@ def _save_ordered_items(
     else:
         items = [(entry["label"], entry["section"]) for entry in ordered_items]
         save_config_yaml_with_items(config_file_path, items)
-
-
-def _save_config_or_log_error(
-    save_fn: t.Callable[[], None],
-    *,
-    config_file_path: pathlib.Path,
-) -> bool:
-    """Execute a config-save callable with standardised error handling.
-
-    Wraps the save call in a try/except block, logging an exception message on
-    failure and optionally printing the traceback when DEBUG logging is active.
-    The success message is left to the caller, since each save site phrases it
-    differently (e.g. "added" vs "label adjustments saved").
-
-    Parameters
-    ----------
-    save_fn : Callable[[], None]
-        Zero-argument callable that performs the actual file write (e.g. a
-        lambda wrapping ``save_config`` or ``_save_ordered_items``).
-    config_file_path : pathlib.Path
-        Path to the config file, used only for error-log messages.
-
-    Returns
-    -------
-    bool
-        ``True`` if the save succeeded, ``False`` otherwise.
-
-    Examples
-    --------
-    >>> import pathlib
-    >>> p = pathlib.Path("/tmp/x.yaml")
-    >>> def _ok_save() -> None:
-    ...     pass
-    >>> _save_config_or_log_error(_ok_save, config_file_path=p)
-    True
-
-    >>> def _bad_save() -> None:
-    ...     raise RuntimeError("disk full")
-    >>> _save_config_or_log_error(_bad_save, config_file_path=p)
-    False
-    """
-    try:
-        save_fn()
-    except Exception:
-        log.exception(
-            "Error saving config to %s",
-            PrivatePath(config_file_path),
-        )
-        if log.isEnabledFor(logging.DEBUG):
-            traceback.print_exc()
-        return False
-    return True
 
 
 def _extract_current_url(existing_config: t.Any) -> str:
@@ -1026,11 +974,9 @@ def _read_items(config_file_path: pathlib.Path) -> list[tuple[str, object]]:
     >>> _read_items(pathlib.Path("/nonexistent.yaml"))
     []
     """
-    if not config_file_path.is_file():
-        return []
     try:
         items = DuplicateAwareConfigReader.load_items(config_file_path)
-    except (OSError, TypeError, ValueError, yaml.YAMLError, NotImplementedError):
+    except (OSError, RuntimeError, TypeError, ValueError, yaml.YAMLError):
         return []
     return [(str(k), v) for k, v in items if isinstance(k, str)]
 
@@ -1746,18 +1692,16 @@ def _attach_alias(
             located.label,
         )
         return
-    if _save_config_or_log_error(
-        lambda: save_config_items(target, edited, sort_keys=False),
-        config_file_path=target,
-    ):
-        log.info(
-            "%s Attached alias %s to %s in %s under '%s'.",
-            colors.success("✓"),
-            colors.info(f"'{alias}'"),
-            colors.info(f"'{name}'"),
-            colors.muted(display_config_path),
-            located.label,
-        )
+    with writing_config(target):
+        save_config_items(target, edited, sort_keys=False)
+    log.info(
+        "%s Attached alias %s to %s in %s under '%s'.",
+        colors.success("✓"),
+        colors.info(f"'{alias}'"),
+        colors.info(f"'{name}'"),
+        colors.muted(display_config_path),
+        located.label,
+    )
 
 
 _LoadedFile = tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.Any]]]
@@ -1765,12 +1709,11 @@ _LoadedFile = tuple[dict[str, t.Any], dict[str, list[t.Any]], list[tuple[str, t.
 
 def _peek_loaded(config_file_path: pathlib.Path) -> _LoadedFile | None:
     """Read *config_file_path* silently for preflight checks, or return ``None``."""
-    if not config_file_path.is_file():
-        return None
     try:
-        return DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
-    except (OSError, TypeError, ValueError, yaml.YAMLError):
+        reader = read_config(config_file_path)
+    except VCSPullError:
         return None
+    return reader.content, reader.duplicate_sections, reader.top_level_items
 
 
 class _Preflight(t.NamedTuple):
@@ -2064,7 +2007,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
                     PrivatePath(repo_path),
                     "\n    ".join(configured.problems),
                 )
-                return 0
+                return 1
             log.error("Repository path %s does not exist.", PrivatePath(repo_path))
             return 0
 
@@ -2276,8 +2219,13 @@ def handle_add_command(args: argparse.Namespace) -> int:
 
     attaching = attach_target is not None
     if not attaching:
+        reader = read_config(config_file_path, missing_ok=True)
+        sections = reader.top_level_items or list(reader.content.items())
+        workspace_path = _resolve_workspace_path(workspace_root_input, None, cwd=cwd)
+        check_workspace_roots(config_file_path, sections, cwd=cwd)
+        check_target_sections(config_file_path, sections, {workspace_path}, cwd=cwd)
         prospective_checkout = (
-            _resolve_workspace_path(workspace_root_input, None, cwd=cwd) / repo_name
+            workspace_path / repo_name
             if url_mode
             else pathlib.Path(os.path.normpath(repo_path))
         )
@@ -2691,40 +2639,20 @@ def add_repo(
         raw_config, duplicate_root_occurrences, top_level_items = copy.deepcopy(
             reuse_loaded
         )
-    elif config_file_path.exists() and config_file_path.is_file():
-        try:
-            (
-                raw_config,
-                duplicate_root_occurrences,
-                top_level_items,
-            ) = DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
-        except TypeError:
-            log.exception(
-                "Config file %s is not a valid YAML dictionary.",
-                display_config_path,
-            )
-            return
-        except Exception:
-            log.exception(
-                "Error loading YAML from %s. Aborting.",
-                PrivatePath(config_file_path),
-            )
-            if log.isEnabledFor(logging.DEBUG):
-                traceback.print_exc()
-            return
     else:
-        raw_config = {}
-        duplicate_root_occurrences = {}
-        top_level_items = []
-        if conditional_file is None:
+        reader = read_config(config_file_path, missing_ok=True)
+        raw_config = reader.content
+        duplicate_root_occurrences = reader.duplicate_sections
+        top_level_items = reader.top_level_items
+        if conditional_file is None and not config_file_path.exists():
             log.info(
                 "Config file %s not found. A new one will be created.",
                 display_config_path,
             )
 
-    check_workspace_roots(
-        config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
-    )
+    declared = top_level_items or list(raw_config.items())
+    check_workspace_roots(config_file_path, declared, cwd=cwd)
+    check_target_sections(config_file_path, declared, {workspace_path}, cwd=cwd)
 
     explicit_dot = workspace_root_path in {".", "./"}
 
@@ -2755,9 +2683,7 @@ def add_repo(
         config_data: dict[str, object],
     ) -> tuple[str, bool]:
         workspace_map: dict[pathlib.Path, str] = {}
-        for label, section in config_data.items():
-            if not isinstance(section, dict):
-                continue
+        for label in config_data:
             try:
                 path_key = canonicalize_workspace_path(label, cwd=cwd)
             except (OSError, ValueError):
@@ -2780,7 +2706,7 @@ def add_repo(
         else:
             workspace_label = existing_label
 
-        if workspace_label not in config_data:
+        if config_data.get(workspace_label) is None:
             config_data[workspace_label] = {}
 
         return workspace_label, relabelled
@@ -2790,14 +2716,13 @@ def add_repo(
     ) -> tuple[str, int, bool]:
         matching_indexes: list[int] = []
         for idx, entry in enumerate(items):
-            section = entry["section"]
-            if not isinstance(section, dict):
-                continue
             try:
                 path_key = canonicalize_workspace_path(entry["label"], cwd=cwd)
             except (OSError, ValueError):
                 continue
             if path_key == workspace_path:
+                if entry["section"] is None:
+                    entry["section"] = {}
                 matching_indexes.append(idx)
 
         relabelled = False
@@ -2852,14 +2777,9 @@ def add_repo(
 
         workspace_label, relabelled = _ensure_workspace_label_for_merge(raw_config)
         config_was_relabelled = relabelled
-        workspace_section = raw_config.get(workspace_label)
-        if not isinstance(workspace_section, dict):
-            log.error(
-                "Workspace root '%s' in configuration is not a dictionary. Aborting.",
-                workspace_label,
-            )
-            return
-
+        workspace_section = root_entries(
+            config_file_path, workspace_label, raw_config[workspace_label]
+        )
         existing_config = workspace_section.get(name)
         add_action = _classify_add_action(existing_config)
 
@@ -2871,15 +2791,13 @@ def add_repo(
                 f" ({reason})" if reason else "",
             )
             if (duplicate_merge_changes > 0 or config_was_relabelled) and not dry_run:
-                if _save_config_or_log_error(
-                    lambda: save_config(config_file_path, raw_config),
-                    config_file_path=config_file_path,
-                ):
-                    log.info(
-                        "%s Workspace label adjustments saved to %s.",
-                        colors.success("✓"),
-                        colors.muted(display_config_path),
-                    )
+                with writing_config(config_file_path):
+                    save_config(config_file_path, raw_config)
+                log.info(
+                    "%s Workspace label adjustments saved to %s.",
+                    colors.success("✓"),
+                    colors.muted(display_config_path),
+                )
             elif (duplicate_merge_changes > 0 or config_was_relabelled) and dry_run:
                 log.info(
                     "%s Would save workspace label adjustments to %s.",
@@ -2899,15 +2817,13 @@ def add_repo(
             )
 
             if (duplicate_merge_changes > 0 or config_was_relabelled) and not dry_run:
-                if _save_config_or_log_error(
-                    lambda: save_config(config_file_path, raw_config),
-                    config_file_path=config_file_path,
-                ):
-                    log.info(
-                        "%s Workspace label adjustments saved to %s.",
-                        colors.success("✓"),
-                        colors.muted(display_config_path),
-                    )
+                with writing_config(config_file_path):
+                    save_config(config_file_path, raw_config)
+                log.info(
+                    "%s Workspace label adjustments saved to %s.",
+                    colors.success("✓"),
+                    colors.muted(display_config_path),
+                )
             elif (duplicate_merge_changes > 0 or config_was_relabelled) and dry_run:
                 log.info(
                     "%s Would save workspace label adjustments to %s.",
@@ -2953,19 +2869,17 @@ def add_repo(
             )
             return
 
-        if _save_config_or_log_error(
-            lambda: save_config(config_file_path, raw_config),
-            config_file_path=config_file_path,
-        ):
-            log.info(
-                "%s Successfully added %s (%s) to %s under '%s'%s.",
-                colors.success("✓"),
-                colors.info(f"'{name}'"),
-                colors.warning(url),
-                colors.muted(display_config_path),
-                colors.highlight(workspace_label),
-                alias_note,
-            )
+        with writing_config(config_file_path):
+            save_config(config_file_path, raw_config)
+        log.info(
+            "%s Successfully added %s (%s) to %s under '%s'%s.",
+            colors.success("✓"),
+            colors.info(f"'{name}'"),
+            colors.warning(url),
+            colors.muted(display_config_path),
+            colors.highlight(workspace_label),
+            alias_note,
+        )
         return
 
     ordered_items = _build_ordered_items(top_level_items, raw_config)
@@ -2986,18 +2900,9 @@ def add_repo(
         )
 
     raw_config_view = _aggregate_from_ordered_items(ordered_items)
-    workspace_section_view = raw_config_view.get(workspace_label)
-    if workspace_section_view is None:
-        workspace_section_view = {}
-        raw_config_view[workspace_label] = workspace_section_view
-
-    if not isinstance(workspace_section_view, dict):
-        log.error(
-            "Workspace root '%s' in configuration is not a dictionary. Aborting.",
-            workspace_label,
-        )
-        return
-
+    workspace_section_view = root_entries(
+        config_file_path, workspace_label, raw_config_view[workspace_label]
+    )
     existing_config = workspace_section_view.get(name)
     no_merge_add_action = _classify_add_action(existing_config)
 
@@ -3016,15 +2921,13 @@ def add_repo(
                     colors.muted(display_config_path),
                 )
             else:
-                if _save_config_or_log_error(
-                    lambda: _save_ordered_items(config_file_path, ordered_items),
-                    config_file_path=config_file_path,
-                ):
-                    log.info(
-                        "%s Workspace label adjustments saved to %s.",
-                        colors.success("✓"),
-                        colors.muted(display_config_path),
-                    )
+                with writing_config(config_file_path):
+                    _save_ordered_items(config_file_path, ordered_items)
+                log.info(
+                    "%s Workspace label adjustments saved to %s.",
+                    colors.success("✓"),
+                    colors.muted(display_config_path),
+                )
         return
     elif no_merge_add_action == AddAction.SKIP_EXISTING:
         current_url = _extract_current_url(existing_config)
@@ -3045,29 +2948,22 @@ def add_repo(
                     colors.muted(display_config_path),
                 )
             else:
-                if _save_config_or_log_error(
-                    lambda: _save_ordered_items(config_file_path, ordered_items),
-                    config_file_path=config_file_path,
-                ):
-                    log.info(
-                        "%s Workspace label adjustments saved to %s.",
-                        colors.success("✓"),
-                        colors.muted(display_config_path),
-                    )
+                with writing_config(config_file_path):
+                    _save_ordered_items(config_file_path, ordered_items)
+                log.info(
+                    "%s Workspace label adjustments saved to %s.",
+                    colors.success("✓"),
+                    colors.muted(display_config_path),
+                )
         return
 
     if conditional_file is not None:
         _warn_conditional(name, conditional_file)
         return
 
-    target_section = ordered_items[target_index]["section"]
-    if not isinstance(target_section, dict):
-        log.error(
-            "Workspace root '%s' in configuration is not a dictionary. Aborting.",
-            ordered_items[target_index]["label"],
-        )
-        return
-
+    target_section = root_entries(
+        config_file_path, workspace_label, ordered_items[target_index]["section"]
+    )
     if alias is not None and (
         conflict := check_alias_conflict(
             raw_config_view,
@@ -3098,16 +2994,14 @@ def add_repo(
         )
         return
 
-    if _save_config_or_log_error(
-        lambda: _save_ordered_items(config_file_path, ordered_items),
-        config_file_path=config_file_path,
-    ):
-        log.info(
-            "%s Successfully added %s (%s) to %s under '%s'%s.",
-            colors.success("✓"),
-            colors.info(f"'{name}'"),
-            colors.warning(url),
-            colors.muted(display_config_path),
-            colors.highlight(workspace_label),
-            alias_note,
-        )
+    with writing_config(config_file_path):
+        _save_ordered_items(config_file_path, ordered_items)
+    log.info(
+        "%s Successfully added %s (%s) to %s under '%s'%s.",
+        colors.success("✓"),
+        colors.info(f"'{name}'"),
+        colors.warning(url),
+        colors.muted(display_config_path),
+        colors.highlight(workspace_label),
+        alias_note,
+    )

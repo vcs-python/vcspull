@@ -28,7 +28,6 @@ from vcspull.cli.add import (
     _extract_current_url,
     _OrderedItem,
     _parse_repo_url,
-    _save_config_or_log_error,
     add_repo,
     create_add_subparser,
     handle_add_command,
@@ -507,32 +506,6 @@ def test_add_repo_uses_target_json_format_for_home_symlink(
     assert data["~/code/"]["jsonrepo"]["repo"] == (
         "git+https://github.com/user/jsonrepo.git"
     )
-
-
-def test_add_repo_invalid_config_logs_private_path(
-    user_path: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Errors for invalid configs should report redacted paths."""
-    config_file = user_path / ".vcspull.yaml"
-    config_file.write_text("- repo: url\n", encoding="utf-8")
-
-    repo_dir = user_path / "projects" / "demo"
-    repo_dir.mkdir(parents=True, exist_ok=True)
-
-    caplog.set_level(logging.ERROR)
-
-    add_repo(
-        name="demo",
-        url="git+https://github.com/example/demo.git",
-        config_file_path_str=str(config_file),
-        path=str(repo_dir),
-        workspace_root_path=None,
-        dry_run=True,
-    )
-
-    expected_path = str(PrivatePath(config_file))
-    assert expected_path in caplog.text
 
 
 class AddDuplicateMergeFixture(t.NamedTuple):
@@ -2491,40 +2464,6 @@ def test_extract_current_url(
 ) -> None:
     """_extract_current_url derives a display URL from any entry shape."""
     assert _extract_current_url(existing_config) == expected
-
-
-def test_save_config_or_log_error_success(tmp_path: pathlib.Path) -> None:
-    """A successful save callable returns True and logs no error."""
-    calls: list[int] = []
-
-    assert (
-        _save_config_or_log_error(
-            lambda: calls.append(1),
-            config_file_path=tmp_path / "cfg.yaml",
-        )
-        is True
-    )
-    assert calls == [1]
-
-
-def test_save_config_or_log_error_failure(
-    tmp_path: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A raising save callable returns False and logs the failure."""
-
-    def _boom() -> None:
-        error_message = "disk full"
-        raise RuntimeError(error_message)
-
-    with caplog.at_level(logging.ERROR, logger="vcspull.cli.add"):
-        result = _save_config_or_log_error(
-            _boom,
-            config_file_path=tmp_path / "cfg.yaml",
-        )
-
-    assert result is False
-    assert any(record.levelno == logging.ERROR for record in caplog.records)
 
 
 def _strip_ansi(text: str) -> str:

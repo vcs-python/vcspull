@@ -6,14 +6,12 @@ import argparse
 import copy
 import logging
 import pathlib
-import traceback
 import typing as t
 
 from colorama import Fore, Style
 
 from vcspull._internal import preview, scopes
 from vcspull._internal.config_reader import (
-    DuplicateAwareConfigReader,
     config_format_from_path,
 )
 from vcspull._internal.private_path import PrivatePath
@@ -22,10 +20,13 @@ from vcspull.config import (
     migrate_repo_entry,
     normalize_config_file_path,
     project_config_contained,
+    read_config,
     save_config,
     save_config_yaml_with_items,
     warn_repeated_keys,
+    writing_config,
 )
+from vcspull.exc import VCSPullError
 from vcspull.validator import misplaced_conditions
 
 log = logging.getLogger(__name__)
@@ -147,17 +148,6 @@ def migrate_single_config(
     """
     display_config_path = str(PrivatePath(config_file_path))
 
-    if not config_file_path.exists():
-        log.error(
-            "%s✗%s Config file %s%s%s not found.",
-            Fore.RED,
-            Style.RESET_ALL,
-            Fore.BLUE,
-            display_config_path,
-            Style.RESET_ALL,
-        )
-        return False
-
     if not project_config_contained(
         config_file_path,
         explicit=explicit,
@@ -165,23 +155,12 @@ def migrate_single_config(
         return False
 
     try:
-        raw_config, _duplicate_root_occurrences, top_level_items = (
-            DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
-        )
-    except TypeError:
-        log.exception(
-            "Config file %s is not a mapping",
-            PrivatePath(config_file_path),
-        )
+        reader = read_config(config_file_path)
+    except VCSPullError as error:
+        log.error("%s", error)  # noqa: TRY400
         return False
-    except Exception:
-        log.exception(
-            "Error loading config from %s",
-            PrivatePath(config_file_path),
-        )
-        if log.isEnabledFor(logging.DEBUG):
-            traceback.print_exc()
-        return False
+    raw_config = reader.content
+    top_level_items = reader.top_level_items
     if problem := misplaced_conditions(top_level_items or raw_config.items()):
         log.error("%s: %s", PrivatePath(config_file_path), problem)
         return False
@@ -290,10 +269,11 @@ def migrate_single_config(
 
     if write:
         try:
-            if config_format_from_path(config_file_path) == "json":
-                save_config(config_file_path, dict(migrated_items))
-            else:
-                save_config_yaml_with_items(config_file_path, migrated_items)
+            with writing_config(config_file_path):
+                if config_format_from_path(config_file_path) == "json":
+                    save_config(config_file_path, dict(migrated_items))
+                else:
+                    save_config_yaml_with_items(config_file_path, migrated_items)
             log.info(
                 "%s✓%s Successfully migrated %s%s%s",
                 Fore.GREEN,
@@ -302,13 +282,8 @@ def migrate_single_config(
                 display_config_path,
                 Style.RESET_ALL,
             )
-        except Exception:
-            log.exception(
-                "Error saving migrated config to %s",
-                PrivatePath(config_file_path),
-            )
-            if log.isEnabledFor(logging.DEBUG):
-                traceback.print_exc()
+        except VCSPullError as error:
+            log.error("%s", error)  # noqa: TRY400
             return False
     else:
         log.info(
