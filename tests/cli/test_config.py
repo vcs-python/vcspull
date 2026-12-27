@@ -12,6 +12,7 @@ import typing as t
 import pytest
 
 from tests.helpers import write_config
+from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull.cli import cli
 
 
@@ -305,6 +306,50 @@ def test_project_file_for_the_home_directory_is_not_edited(
     capsys.readouterr()
     cli(["config", "ls"])
     assert "(outside directory, skipped)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("folder", "name", "content", "command", "expected"),
+    [
+        ("code", ".vcspull.yaml", "~/code/: {a: URL}", "fmt --write", "~/code/"),
+        (
+            "code",
+            ".vcspull.json",
+            '{"~/code/": {"a": "URL"}}',
+            "fmt --write",
+            "~/code/",
+        ),
+        (".", ".vcspull.yaml", "~: {a: URL}", "fmt --write", "~/"),
+        ("code", ".vcspull.yaml", "./: {a: URL}", "fmt --write", "./"),
+        (".", ".vcspull.json", "{}", "add git+https://e.com/n --yes", "~/"),
+        (".", ".vcspull.yaml", "{}", "add git+https://e.com/n --yes", "~/"),
+        ("code", "code/.vcspull.yaml", "~/code/: {a: URL}", "fmt --write", "./"),
+        ("code", "code/.vcspull.yaml", "{}", "add git+https://e.com/n --yes", "./"),
+    ],
+)
+def test_only_a_project_file_gets_a_root_relative_to_the_working_directory(
+    folder: str,
+    name: str,
+    content: str,
+    command: str,
+    expected: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``./`` in a home file would mean another folder in every folder."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "code").mkdir()
+    monkeypatch.chdir(tmp_path / folder)
+    config_file = write_config(
+        tmp_path / name, content.replace("URL", "git+https://e.com/a")
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(command.split())
+
+    written = DuplicateAwareConfigReader.from_file(config_file).content
+    assert list(written) == [expected]
+    assert written[expected].popitem()[1]["repo"].startswith("git+https://e.com/")
 
 
 def test_discover_and_add_guard_project_targets(

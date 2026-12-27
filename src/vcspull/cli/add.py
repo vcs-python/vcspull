@@ -2168,13 +2168,10 @@ def handle_add_command(args: argparse.Namespace) -> int:
         # No parent directory to infer from, so offer the roots this config
         # already declares before falling back to the current directory.
         workspace_candidates = _declared_workspace_labels(config_file_path)
-        if (
-            not explicit_arg
-            and scopes.classify_scope(
-                config_file_path, cwd=cwd, home=pathlib.Path.home()
-            )
-            == "project"
-        ):
+        file_scope = scopes.classify_scope(
+            config_file_path, cwd=cwd, home=pathlib.Path.home()
+        )
+        if not explicit_arg and file_scope == "project":
             workspace_candidates = [
                 label
                 for label in workspace_candidates
@@ -2191,7 +2188,9 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 cwd,
                 cwd=cwd,
                 home=pathlib.Path.home(),
-                preserve_cwd_label=config_file_path.parent == cwd,
+                # In a user file, ``./`` would move with the working directory.
+                preserve_cwd_label=config_file_path.parent == cwd
+                and file_scope != "user",
             )
     else:
         workspace_root_input = repo_path.parent.as_posix()

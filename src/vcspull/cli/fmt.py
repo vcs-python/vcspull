@@ -566,10 +566,15 @@ def format_single_config(
             )
 
     if merge_roots:
+        # In any other file, ``./`` would move with the working directory.
+        relative = scopes.classify_scope(
+            config_file_path, cwd=cwd, home=home
+        ) == "project" or not {".", "./"}.isdisjoint(working_config)
         normalization_result = normalize_workspace_roots(
             working_config,
             cwd=cwd,
             home=home,
+            preserve_cwd_label=relative,
         )
         (
             normalized_config,
