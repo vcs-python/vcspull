@@ -115,6 +115,8 @@ class WorktreePlanEntry:
         Retained recovery records discovered after worker termination.
     checks : list[WorktreeCheck]
         Ordered audit trail of checks recorded for the entry.
+    left_commits : list[tuple[str, str]]
+        Hash and subject of commits that an update leaves without a branch or tag.
     """
 
     worktree_path: pathlib.Path
@@ -133,6 +135,7 @@ class WorktreePlanEntry:
     status: t.Literal["timed_out", "interrupted"] | None = None
     retained_recoveries: tuple[SyncResult, ...] = ()
     checks: list[WorktreeCheck] = dataclasses.field(default_factory=list)
+    left_commits: list[tuple[str, str]] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(slots=True)
@@ -305,7 +308,7 @@ def _sync_worktree_process(
     except SyncInterrupted as error:
         interrupted = True
         outcome = error.outcome
-    ref_type, ref_value = _get_ref_type_and_value(wt_config) or ("unknown", "unknown")
+    ref_type, ref_value = worktree_ref(wt_config) or ("unknown", "unknown")
     entry = WorktreePlanEntry(
         path, ref_type, ref_value, WorktreeAction.ERROR, exists=None, is_dirty=None
     )
@@ -332,7 +335,7 @@ def _sync_worktree_process(
     return entry
 
 
-def _get_ref_type_and_value(
+def worktree_ref(
     wt_config: WorktreeConfigDict,
 ) -> tuple[str, str] | None:
     """Extract the reference type and value from worktree config.
@@ -344,18 +347,18 @@ def _get_ref_type_and_value(
 
     Examples
     --------
-    >>> _get_ref_type_and_value({"dir": "../v1", "tag": "v1.0.0"})
+    >>> worktree_ref({"dir": "../v1", "tag": "v1.0.0"})
     ('tag', 'v1.0.0')
-    >>> _get_ref_type_and_value({"dir": "../dev", "branch": "develop"})
+    >>> worktree_ref({"dir": "../dev", "branch": "develop"})
     ('branch', 'develop')
-    >>> _get_ref_type_and_value({"dir": "../abc", "commit": "abc123"})
+    >>> worktree_ref({"dir": "../abc", "commit": "abc123"})
     ('commit', 'abc123')
-    >>> _get_ref_type_and_value({"dir": "../empty"}) is None
+    >>> worktree_ref({"dir": "../empty"}) is None
     True
     >>> multi = {"dir": "../multi", "tag": "v1", "branch": "main"}
-    >>> _get_ref_type_and_value(multi) is None
+    >>> worktree_ref(multi) is None
     True
-    >>> _get_ref_type_and_value({"dir": "../wt", "tag": ""}) is None
+    >>> worktree_ref({"dir": "../wt", "tag": ""}) is None
     True
     """
     refs = [
@@ -688,7 +691,7 @@ def plan_worktree_sync(
     """
     entries = []
     for config in worktrees_config:
-        ref_type, ref_value = _get_ref_type_and_value(config) or ("unknown", "unknown")
+        ref_type, ref_value = worktree_ref(config) or ("unknown", "unknown")
         entry = WorktreePlanEntry(
             worktree_path=pathlib.Path(config.get("dir", "unknown")),
             ref_type=ref_type,
@@ -701,6 +704,8 @@ def plan_worktree_sync(
             target, policy = checkout_settings(config, worktree=True)
             entry.checks.append(WorktreeCheck("validate_config", True, "config valid"))
             entry.worktree_path = _resolve_worktree_path(config, workspace_root)
+            if not (repo_path / ".git").exists():
+                raise exc.WorktreeNotClonedError(repo_path)
             entry.exists = _worktree_exists(repo_path, entry.worktree_path)
             if entry.worktree_path.exists() and not entry.exists:
                 message = "destination is not a registered worktree"
@@ -733,7 +738,7 @@ def plan_worktree_sync(
             )
             if not entry.exists:
                 entry.action = WorktreeAction.CREATE
-                entry.detail = "will create configured worktree"
+                entry.detail = "missing"
                 continue
             entry.position = project.get_position()
             entry.current_ref = entry.position.revision
@@ -757,7 +762,7 @@ def plan_worktree_sync(
             )
             if policy.drift != "follow":
                 entry.action = WorktreeAction.UNCHANGED
-                entry.detail = "checkout kept by drift policy"
+                entry.detail = f"kept (drift: {policy.drift})"
             elif blocked:
                 entry.action = WorktreeAction.BLOCKED
                 entry.detail = str(dirty_error)
@@ -772,16 +777,13 @@ def plan_worktree_sync(
                         or entry.position.ref_name != entry.target_position.ref_name
                     )
                 ) or (not attach and entry.position.follows)
-                entry.action = (
-                    WorktreeAction.UPDATE
-                    if entry.drifted or attachment_changed
-                    else WorktreeAction.UNCHANGED
-                )
-                entry.detail = (
-                    "configured target differs"
-                    if entry.action == WorktreeAction.UPDATE
-                    else "already at configured target"
-                )
+                if attachment_changed:
+                    entry.action = WorktreeAction.UPDATE
+                    old = _position_label(entry.position)
+                    new = _position_label(entry.target_position)
+                    entry.detail = f"{old} → {new}" if old != new else "detaches HEAD"
+                else:
+                    entry.action, entry.detail = _compare_worktree(entry)
         except (
             exc.VCSPullError,
             vcs_exc.LibVCSException,
@@ -800,6 +802,47 @@ def plan_worktree_sync(
                     )
                 )
     return entries
+
+
+def _position_label(position: WorkingCopyPosition) -> str:
+    """Return the short name of what a worktree is on.
+
+    >>> _position_label(WorkingCopyPosition("1f0c9d2ab4", "main", "branch", True))
+    'main'
+    >>> _position_label(
+    ...     WorkingCopyPosition("1f0c9d2ab4", "1f0c9d2ab4", "commit", False)
+    ... )
+    '1f0c9d2a'
+    """
+    if position.ref_kind == "commit":
+        return position.revision[:8]
+    return position.ref_name
+
+
+def _compare_worktree(entry: WorktreePlanEntry) -> tuple[WorktreeAction, str]:
+    """Return what a sync does with a worktree on the right branch, and why."""
+    position, target = entry.position, entry.target_position
+    assert position is not None
+    assert target is not None
+    if position.revision == target.revision:
+        return WorktreeAction.UNCHANGED, "up to date"
+    if not position.follows:
+        old, new = _position_label(position), _position_label(target)
+        return WorktreeAction.UPDATE, f"{old} → {new}"
+    counts = subprocess.run(
+        ["git", "rev-list", "--left-right", "--count", f"{target.revision}...HEAD"],
+        cwd=entry.worktree_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    behind, ahead = map(int, counts)
+    if ahead and behind:
+        detail = f"diverged (ahead {ahead}, behind {behind})"
+        return WorktreeAction.BLOCKED, detail
+    if ahead:
+        return WorktreeAction.UNCHANGED, f"ahead by {ahead} (not pushed)"
+    return WorktreeAction.UPDATE, f"behind by {behind}"
 
 
 def sync_worktree(
@@ -838,7 +881,7 @@ def sync_worktree(
             error="internal: planning produced no entries",
         )
     entry = entries[0]
-    if dry_run:
+    if dry_run or not (repo_path / ".git").exists():
         return entry
     try:
         validate_worktree_config(wt_config)
@@ -872,7 +915,10 @@ def sync_worktree(
         if not result.ok:
             entry.action = (
                 WorktreeAction.BLOCKED
-                if any(error.step == "dirty" for error in result.errors)
+                if any(
+                    error.step == "dirty" or "fast-forward required" in error.message
+                    for error in result.errors
+                )
                 else WorktreeAction.ERROR
             )
             entry.error = "; ".join(
@@ -896,18 +942,14 @@ def sync_worktree(
                     entry.position.revision != entry.target_position.revision
                 )
             entry.error = None
-            entry.action = (
-                WorktreeAction.CREATE
-                if not exists
-                else WorktreeAction.UPDATE
-                if result.update_state == "completed"
-                else WorktreeAction.UNCHANGED
-            )
-            entry.detail = {
-                WorktreeAction.CREATE: "created configured worktree",
-                WorktreeAction.UPDATE: "worktree updated",
-                WorktreeAction.UNCHANGED: "checkout kept or target already matched",
-            }[entry.action]
+            if not exists:
+                entry.action, entry.detail = WorktreeAction.CREATE, "created"
+            elif project.get_position() != entry.position:
+                entry.action, entry.detail = WorktreeAction.UPDATE, "updated"
+            else:
+                entry.action = WorktreeAction.UNCHANGED
+                if policy.drift == "follow":
+                    _, entry.detail = _compare_worktree(entry)
     except (
         exc.VCSPullError,
         vcs_exc.LibVCSException,
@@ -1044,6 +1086,9 @@ def sync_all_worktrees(
                 repo_config=repo_config,
             )
         result.entries.append(entry)
+        before = entry.position
+        if entry.action == WorktreeAction.UPDATE and before and not before.follows:
+            entry.left_commits = unreferenced_commits(repo_path, before.revision)
 
         if entry.action == WorktreeAction.CREATE:
             result.created += 1
@@ -1063,8 +1108,72 @@ def sync_all_worktrees(
     return result
 
 
+def unreferenced_commits(
+    repo_path: pathlib.Path, revision: str = "HEAD"
+) -> list[tuple[str, str]]:
+    """Return the hash and subject of commits that only *revision* leads to.
+
+    Git deletes such commits after a while, once the checkout has moved on. The
+    newest comes first.
+    """
+    kept = ["--branches", "--tags", "--remotes"]
+    if revision != "HEAD":
+        kept.append("HEAD")
+    try:
+        result = subprocess.run(
+            ["git", "log", "--format=%H%x00%s", revision, "--not", *kept],
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=True,
+        )
+    except (subprocess.CalledProcessError, OSError):
+        return []
+    pairs = (line.split("\0", 1) for line in result.stdout.splitlines())
+    return [(commit, subject) for commit, subject in pairs]
+
+
+def left_commits_text(commits: list[tuple[str, str]], *, verb: str = "leaves") -> str:
+    """Describe commits that no branch or tag holds.
+
+    Examples
+    --------
+    >>> left_commits_text([("1f0c9d2ab4", "Try a cache"), ("77aa01c3de", "Tidy")])
+    'leaves 2 commits that no branch or tag holds, newest 1f0c9d2a "Try a cache"'
+    """
+    commit, subject = commits[0]
+    count = "1 commit" if len(commits) == 1 else f"{len(commits)} commits"
+    newest = "" if len(commits) == 1 else "newest "
+    return (
+        f'{verb} {count} that no branch or tag holds, {newest}{commit[:8]} "{subject}"'
+    )
+
+
+def _read_worktrees(repo_path: pathlib.Path) -> dict[pathlib.Path, str | None]:
+    """Return the linked worktrees of a repository, and why each is locked."""
+    try:
+        result = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, OSError):
+        return {}
+
+    worktrees: dict[pathlib.Path, str | None] = {}
+    # The first is the main worktree, also when repo_path is a linked one.
+    for block in result.stdout.strip().split("\n\n")[1:]:
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        worktrees[pathlib.Path(fields["worktree"]).resolve()] = fields.get("locked")
+    worktrees.pop(repo_path.resolve(), None)
+    return worktrees
+
+
 def list_existing_worktrees(repo_path: pathlib.Path) -> list[pathlib.Path]:
-    """List all existing worktrees for a repository.
+    """List the linked worktrees of a repository.
 
     Parameters
     ----------
@@ -1082,88 +1191,126 @@ def list_existing_worktrees(repo_path: pathlib.Path) -> list[pathlib.Path]:
     >>> list_existing_worktrees(pathlib.Path("/nonexistent/repo"))
     []
     """
-    try:
-        result = subprocess.run(
-            ["git", "worktree", "list", "--porcelain"],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
-        return []
-
-    paths: list[pathlib.Path] = []
-    for line in result.stdout.strip().split("\n"):
-        if line.startswith("worktree "):
-            path_str = line[9:]  # Remove "worktree " prefix
-            path = pathlib.Path(path_str)
-            # Skip the main worktree (the repo itself)
-            if path.resolve() != repo_path.resolve():
-                paths.append(path.resolve())
-
-    return paths
+    return list(_read_worktrees(repo_path))
 
 
-def prune_worktrees(
-    repo_path: pathlib.Path,
-    config_worktrees: list[WorktreeConfigDict],
-    workspace_root: pathlib.Path,
-    *,
-    dry_run: bool = False,
-) -> list[pathlib.Path]:
-    """Remove worktrees that are not in the configuration.
+def is_git_worktree(path: pathlib.Path) -> bool:
+    """Check if a directory is a git worktree (not a main repository).
+
+    Git worktrees have a `.git` file (not directory) that points to
+    the main repository's git directory.
 
     Parameters
     ----------
-    repo_path : pathlib.Path
-        Path to the main repository.
-    config_worktrees : list[WorktreeConfigDict]
-        List of configured worktrees.
-    workspace_root : pathlib.Path
-        The workspace root directory.
-    dry_run : bool
-        If True, only report what would be pruned.
+    path : pathlib.Path
+        Path to check
 
     Returns
     -------
-    list[pathlib.Path]
-        List of worktree paths that were (or would be) pruned.
+    bool
+        True if the path is a git worktree, False otherwise
+
+    Examples
+    --------
+    >>> import tempfile
+    >>> import pathlib
+    >>> with tempfile.TemporaryDirectory() as tmp:
+    ...     tmp_path = pathlib.Path(tmp)
+    ...     # A directory with no .git is not a worktree
+    ...     is_git_worktree(tmp_path)
+    False
+    """
+    git_path = path / ".git"
+
+    # Worktrees have a .git file, not a directory
+    if git_path.is_file():
+        try:
+            content = git_path.read_text().strip()
+            # Worktrees point to .git/worktrees/, submodules point to .git/modules/
+            # Both have "gitdir:" prefix, but only worktrees have "/worktrees/" in path
+            return content.startswith("gitdir:") and "/worktrees/" in content
+        except (OSError, PermissionError):
+            return False
+
+    return False
+
+
+def find_orphaned_worktrees(
+    repo_path: pathlib.Path,
+    config_worktrees: list[WorktreeConfigDict],
+    workspace_root: pathlib.Path,
+) -> list[pathlib.Path]:
+    """Return the linked worktrees that *config_worktrees* does not name.
+
+    A checkout that is itself a linked worktree has none: they belong to the
+    main worktree, whose entry names them.
 
     Examples
     --------
     >>> import pathlib
-    >>> prune_worktrees(
-    ...     pathlib.Path("/nonexistent/repo"),
-    ...     [],
-    ...     pathlib.Path("/nonexistent"),
-    ...     dry_run=True,
+    >>> find_orphaned_worktrees(
+    ...     pathlib.Path("/nonexistent/repo"), [], pathlib.Path("/nonexistent")
     ... )
     []
     """
-    existing = set(list_existing_worktrees(repo_path))
+    if is_git_worktree(repo_path):
+        return []
     configured = {_resolve_worktree_path(wt, workspace_root) for wt in config_worktrees}
+    return sorted(set(list_existing_worktrees(repo_path)) - configured)
 
-    orphaned = existing - configured
-    pruned: list[pathlib.Path] = []
 
-    for wt_path in orphaned:
-        if dry_run:
-            log.info("Would prune worktree: %s", wt_path)
-        else:
-            try:
-                subprocess.run(
-                    ["git", "worktree", "remove", str(wt_path)],
-                    cwd=repo_path,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-                log.info("Pruned worktree: %s", wt_path)
-            except subprocess.CalledProcessError as e:
-                log.warning("Failed to prune worktree %s: %s", wt_path, e.stderr)
-                continue
+def reason_to_keep_worktree(
+    repo_path: pathlib.Path, worktree_path: pathlib.Path
+) -> str | None:
+    """Return what speaks against removing a worktree, or ``None``.
 
-        pruned.append(wt_path)
+    Examples
+    --------
+    >>> import pathlib
+    >>> reason_to_keep_worktree(
+    ...     pathlib.Path("/nonexistent/repo"), pathlib.Path("/nonexistent/worktree")
+    ... ) is None
+    True
+    """
+    lock = _read_worktrees(repo_path).get(worktree_path)
+    if lock is not None:
+        return f"is locked: {lock}" if lock else "is locked"
+    if not worktree_path.is_dir():
+        return None
+    if _is_worktree_dirty(worktree_path):
+        return "has uncommitted changes"
+    if commits := unreferenced_commits(worktree_path):
+        return left_commits_text(commits, verb="has")
+    return None
 
-    return pruned
+
+def remove_worktree(repo_path: pathlib.Path, worktree_path: pathlib.Path) -> None:
+    """Remove a linked worktree, unless git refuses.
+
+    Raises
+    ------
+    vcspull.exc.WorktreeError
+        With the reason that git gives, for example for a locked worktree.
+
+    Examples
+    --------
+    >>> import pathlib
+    >>> remove_worktree(
+    ...     pathlib.Path("/nonexistent/repo"), pathlib.Path("/nonexistent/worktree")
+    ... )
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.WorktreeError: ...No such file or directory: ...
+    """
+    try:
+        subprocess.run(
+            ["git", "worktree", "remove", str(worktree_path)],
+            cwd=repo_path,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        raise exc.WorktreeError(error.stderr.strip()) from error
+    except OSError as error:
+        raise exc.WorktreeError(str(error)) from error

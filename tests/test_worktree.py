@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import pathlib
 import subprocess
 import typing as t
@@ -15,14 +16,15 @@ from vcspull._internal.worktree_sync import (
     WorktreeAction,
     WorktreePlanEntry,
     WorktreeSyncResult,
-    _get_ref_type_and_value,
     _resolve_worktree_path,
+    find_orphaned_worktrees,
     list_existing_worktrees,
     plan_worktree_sync,
-    prune_worktrees,
+    remove_worktree,
     sync_all_worktrees,
     sync_worktree,
     validate_worktree_config,
+    worktree_ref,
 )
 from vcspull.cli import cli
 from vcspull.cli.discover import is_git_worktree
@@ -147,7 +149,7 @@ def test_worktree_config_parsing(
         assert len(worktrees_raw) == expected_worktrees
 
         for idx, wt in enumerate(worktrees_raw):
-            ref_info = _get_ref_type_and_value(wt)
+            ref_info = worktree_ref(wt)
             assert ref_info is not None
             ref_type, _ = ref_info
             assert ref_type == expected_ref_types[idx]
@@ -924,44 +926,14 @@ def test_prune_worktrees_removes_orphaned(
         {"dir": str(wt1_path), "commit": commit_sha},
     ]
 
-    pruned = prune_worktrees(
-        git_repo.path,
-        config_worktrees,
-        workspace_root,
-    )
+    orphans = find_orphaned_worktrees(git_repo.path, config_worktrees, workspace_root)
+    assert orphans == [wt2_path]
+    # A linked worktree lists the same ones, without the main one.
+    assert list_existing_worktrees(wt1_path) == [wt2_path]
 
-    assert len(pruned) == 1
-    assert wt2_path in pruned
+    remove_worktree(git_repo.path, wt2_path)
     assert not wt2_path.exists()
     assert wt1_path.exists()
-
-
-def test_prune_worktrees_dry_run_no_remove(
-    git_repo: GitSync,
-    tmp_path: pathlib.Path,
-) -> None:
-    """Test dry run doesn't remove worktrees."""
-    workspace_root = git_repo.path.parent
-
-    wt_path = workspace_root / "wt-orphaned-dry"
-
-    subprocess.run(
-        ["git", "worktree", "add", str(wt_path), "HEAD", "--detach"],
-        cwd=git_repo.path,
-        check=True,
-        capture_output=True,
-    )
-
-    pruned = prune_worktrees(
-        git_repo.path,
-        [],  # No configured worktrees
-        workspace_root,
-        dry_run=True,
-    )
-
-    assert len(pruned) == 1
-    assert wt_path in pruned
-    assert wt_path.exists()  # Still exists because dry_run
 
 
 def test_list_existing_worktrees(
@@ -1133,7 +1105,6 @@ def test_sync_dry_run_includes_worktrees(
 
     captured = capsys.readouterr()
     # Worktree plan should appear in the output
-    assert "worktree" in captured.out.lower()
     assert "v-dryrun-wt" in captured.out
     # Worktree should NOT be created
     assert not worktree_path.exists()
@@ -1742,7 +1713,7 @@ def test_cli_worktree_prune_no_repos(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
 
-    cli(["worktree", "prune", "-f", str(config_path)])
+    cli(["worktree", "prune", "--yes", "-f", str(config_path)])
 
     captured = capsys.readouterr()
     # Prune now processes all repos; for non-existent repos it finds no orphans
@@ -1796,7 +1767,7 @@ def test_cli_worktree_prune_no_orphans(
 
     monkeypatch.chdir(tmp_path)
 
-    cli(["worktree", "prune", "-f", str(config_path)])
+    cli(["worktree", "prune", "--yes", "-f", str(config_path)])
 
     captured = capsys.readouterr()
     assert "No orphaned worktrees to prune" in captured.out
@@ -2048,10 +2019,10 @@ def test_validate_empty_string_refs() -> None:
     Regression test: empty strings passed the `ref is not None` check
     but failed the truthiness check, producing a misleading error message.
     """
-    # _get_ref_type_and_value should return None for empty strings
-    assert _get_ref_type_and_value({"dir": "../wt", "tag": ""}) is None
-    assert _get_ref_type_and_value({"dir": "../wt", "branch": ""}) is None
-    assert _get_ref_type_and_value({"dir": "../wt", "commit": ""}) is None
+    # worktree_ref should return None for empty strings
+    assert worktree_ref({"dir": "../wt", "tag": ""}) is None
+    assert worktree_ref({"dir": "../wt", "branch": ""}) is None
+    assert worktree_ref({"dir": "../wt", "commit": ""}) is None
 
     # validate_worktree_config should raise with "empty ref value" message
     with pytest.raises(exc.WorktreeConfigError, match="empty ref value"):
@@ -2400,51 +2371,280 @@ def test_worktree_exists_path_no_git(tmp_path: pathlib.Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_prune_worktree_failure(
+def _write_worktree_config(git_repo: GitSync, path: pathlib.Path, extra: str) -> None:
+    path.write_text(
+        f"{git_repo.path.parent}/:\n"
+        f"  {git_repo.path.name}: git+file://{git_repo.path}\n{extra}",
+        encoding="utf-8",
+    )
+
+
+def _add_worktrees(git_repo: GitSync, tmp_path: pathlib.Path, *names: str) -> None:
+    for name in names:
+        command = ["git", "worktree", "add", "--quiet", "--detach", tmp_path / name]
+        subprocess.run(command, cwd=git_repo.path, check=True, capture_output=True)
+
+
+@pytest.mark.parametrize("mode", [[], ["--dry-run"], ["--json"]])
+def test_prune_keeps_local_work(
+    mode: list[str],
     git_repo: GitSync,
     tmp_path: pathlib.Path,
-    mocker: MockerFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Test prune handles git worktree remove failure gracefully.
+    """Prune keeps changes, commits that exist nowhere else, and what git protects."""
+    _add_worktrees(git_repo, tmp_path, "dirty", "commits", "locked", "clean", "entry")
+    (tmp_path / "dirty" / "new").write_text("mine", encoding="utf-8")
+    identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+    commit = [*identity, "commit", "--quiet", "--allow-empty", "--message", "mine"]
+    lock = ["worktree", "lock", "--reason", "on a stick", str(tmp_path / "locked")]
+    subprocess.run(["git", *commit], cwd=tmp_path / "commits", check=True)
+    subprocess.run(["git", *lock], cwd=git_repo.path, check=True)
+    config_path = tmp_path / "repos.yaml"
+    entry = f"{tmp_path}/:\n  entry: git+file://{git_repo.path}\n"
+    _write_worktree_config(git_repo, config_path, entry)
+    command = ["worktree", "prune", "-f", str(config_path), *mode]
 
-    Coverage: Lines 824-826 in worktree_sync.py.
-    """
-    workspace_root = git_repo.path.parent
+    if mode == ["--dry-run"]:
+        cli(command)
+    else:
+        with pytest.raises(SystemExit) as error:
+            cli([*command, "--yes"])
+        assert error.value.code == 1
 
-    # Create an orphaned worktree
-    orphan_path = workspace_root / "orphan-fail-wt"
-    subprocess.run(
-        ["git", "worktree", "add", str(orphan_path), "HEAD", "--detach"],
-        cwd=git_repo.path,
-        check=True,
-        capture_output=True,
+    left = {path.name for path in tmp_path.iterdir() if (path / ".git").exists()}
+    pruned = set() if mode == ["--dry-run"] else {"clean"}
+    assert left == {"dirty", "commits", "locked", "clean", "entry"} - pruned
+    output = capsys.readouterr().out
+    if mode == ["--json"]:
+        events = {
+            pathlib.Path(event["worktree_path"]).name: event
+            for event in json.loads(output)
+        }
+        assert {name: event["action"] for name, event in events.items()} == {
+            "dirty": "blocked",
+            "commits": "blocked",
+            "locked": "blocked",
+            "clean": "prune",
+        }
+        assert events["locked"]["detail"] == "is locked: on a stick"
+        return
+    assert "dirty (has uncommitted changes)" in output
+    assert "commits (has 1 commit that no branch or tag holds" in output
+    assert "locked (is locked: on a stick)" in output
+    assert f"{'Would prune' if mode else 'Pruned'} 1 worktree, 3 kept" in output
+
+
+def test_prune_reports_what_git_refuses(
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A worktree that stays is not called pruned, and the command fails."""
+    _add_worktrees(git_repo, tmp_path, "spare")
+    config_path = tmp_path / "repos.yaml"
+    _write_worktree_config(git_repo, config_path, "")
+    # As when another process locks it after the check.
+    lock = ["git", "worktree", "lock", str(tmp_path / "spare")]
+    subprocess.run(lock, cwd=git_repo.path, check=True)
+    monkeypatch.setattr(
+        "vcspull.cli.worktree.reason_to_keep_worktree", lambda *args: None
     )
+    with pytest.raises(SystemExit) as error:
+        cli(["worktree", "prune", "--yes", "-f", str(config_path)])
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert "Not pruned:" in output
+    assert "cannot remove a locked working tree" in output
+    assert "Pruned 0 worktrees, 1 failed" in output
 
-    # Mock subprocess.run to fail on "git worktree remove" command
-    original_run = subprocess.run
 
-    def mock_run(*args: t.Any, **kwargs: t.Any) -> t.Any:
-        cmd = args[0] if args else kwargs.get("cmd", [])
-        if isinstance(cmd, list) and "worktree" in cmd and "remove" in cmd:
-            raise subprocess.CalledProcessError(
-                1,
-                cmd,
-                output=b"",
-                stderr="error: failed to remove worktree",
-            )
-        return original_run(*args, **kwargs)
-
-    mocker.patch("subprocess.run", side_effect=mock_run)
-
-    pruned = prune_worktrees(
-        git_repo.path,
-        [],  # No configured worktrees, so orphan should be pruned
-        workspace_root,
-        dry_run=False,
+def test_prune_leaves_the_worktrees_of_another_entry(
+    git_repo: GitSync, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A linked worktree with an entry of its own does not claim its siblings."""
+    _add_worktrees(git_repo, tmp_path, "named", "entry")
+    config_path = tmp_path / "repos.yaml"
+    config_path.write_text(
+        f"{git_repo.path.parent}/:\n  {git_repo.path.name}:\n"
+        f"    repo: {git_repo.url}\n"
+        f"    worktrees: [{{dir: {tmp_path}/named, rev: HEAD}}]\n"
+        f"{tmp_path}/:\n  entry: {git_repo.url}\n",
+        encoding="utf-8",
     )
+    cli(["worktree", "prune", "--yes", "-f", str(config_path)])
+    assert "No orphaned worktrees to prune" in capsys.readouterr().out
+    assert (tmp_path / "named").is_dir()
+    assert (tmp_path / "entry").is_dir()
 
-    # The prune should fail, so the worktree is NOT in the pruned list
-    assert orphan_path not in pruned
+
+@pytest.mark.parametrize(
+    ("answer", "left"), [("y", False), ("yes", False), ("", True), ("n", True)]
+)
+def test_prune_asks_first(
+    answer: str,
+    left: bool,
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Prune lists the worktrees before the question, and removes them after a yes."""
+    _add_worktrees(git_repo, tmp_path, "spare")
+    config_path = tmp_path / "repos.yaml"
+    _write_worktree_config(git_repo, config_path, "")
+    questions = []
+
+    def ask(question: str) -> str:
+        questions.append(question)
+        assert str(tmp_path / "spare") in capsys.readouterr().out
+        assert (tmp_path / "spare").is_dir()
+        return answer
+
+    monkeypatch.setattr("vcspull.cli.worktree.ask", ask)
+    cli(["worktree", "prune", "-f", str(config_path)])
+    assert len(questions) == 1
+    assert (tmp_path / "spare").is_dir() is left
+
+
+@pytest.mark.parametrize("mode", [[], ["--json"], ["--ndjson"]])
+def test_prune_without_a_terminal_needs_yes(
+    mode: list[str],
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A script must say that it wants worktrees removed."""
+    _add_worktrees(git_repo, tmp_path, "spare")
+    config_path = tmp_path / "repos.yaml"
+    _write_worktree_config(git_repo, config_path, "")
+    with pytest.raises(SystemExit) as error:
+        cli(["worktree", "prune", "-f", str(config_path), *mode])
+    assert error.value.code == 1
+    assert "use --yes" in capsys.readouterr().err
+    assert (tmp_path / "spare").is_dir()
+
+
+@pytest.mark.parametrize("action", ["list", "sync"])
+def test_worktree_of_a_repository_that_is_not_cloned(
+    action: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The message names the command that comes first."""
+    config_path = tmp_path / "repos.yaml"
+    config_path.write_text(
+        f"{tmp_path}/:\n  flask:\n    repo: git+https://e.com/flask\n"
+        "    worktrees: [{dir: ../wt, tag: v1}]\n",
+        encoding="utf-8",
+    )
+    with contextlib.suppress(SystemExit):
+        cli(["worktree", action, "-f", str(config_path)])
+    output = capsys.readouterr().out
+    assert f"(no checkout at {tmp_path / 'flask'}; run 'vcspull sync' first)" in output
+
+
+def test_worktree_sync_names_the_commits_it_leaves(
+    git_repo: GitSync, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A commit made on a pinned worktree is not lost without a word."""
+    subprocess.run(["git", "tag", "v1"], cwd=git_repo.path, check=True)
+    config_path = tmp_path / "repos.yaml"
+    config_path.write_text(
+        f"{git_repo.path.parent}/:\n  {git_repo.path.name}:\n"
+        f"    repo: {git_repo.url}\n    worktrees: [{{dir: {tmp_path}/wt, tag: v1}}]\n",
+        encoding="utf-8",
+    )
+    command = ["worktree", "sync", "-f", str(config_path)]
+    cli(command)
+    identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+    commit = ["git", *identity, "commit", "--quiet", "--allow-empty", "-m", "mine"]
+    subprocess.run(commit, cwd=tmp_path / "wt", check=True)
+    capsys.readouterr()
+
+    for options in (["--dry-run"], []):
+        cli([*command, *options])
+        assert (
+            "leaves 1 commit that no branch or tag holds, " in capsys.readouterr().out
+        )
+
+
+@pytest.mark.parametrize(
+    ("state", "action", "detail"),
+    [
+        ("same", "unchanged", "up to date"),
+        ("behind", "update", "behind by 1"),
+        ("ahead", "unchanged", "ahead by 1 (not pushed)"),
+        ("diverged", "blocked", "diverged (ahead 1, behind 1)"),
+        ("elsewhere", "update", "topic → dev"),
+    ],
+)
+def test_worktree_preview_agrees_with_the_sync(
+    state: str,
+    action: str,
+    detail: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview says what the sync then does, and names both ends of a move."""
+    server, other = tmp_path / "server.git", tmp_path / "other"
+    checkout, worktree = tmp_path / "code" / "flask", tmp_path / "wt"
+
+    def git(path: pathlib.Path, *args: str) -> str:
+        identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+        command = ["git", "-C", str(path), *identity, *args]
+        return subprocess.run(
+            command, check=True, capture_output=True, text=True
+        ).stdout
+
+    commit = ["commit", "--quiet", "--allow-empty", "--message", "one"]
+    git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=main", str(server))
+    git(tmp_path, "clone", "--quiet", server.as_uri(), str(other))
+    git(other, "checkout", "--quiet", "-B", "main")
+    git(other, *commit)
+    git(other, "push", "--quiet", "origin", "main", "main:dev")
+    config_path = tmp_path / "repos.yaml"
+    config_path.write_text(
+        f"{checkout.parent}/:\n  flask:\n    repo: git+{server.as_uri()}\n"
+        f"    worktrees: [{{dir: {worktree}, branch: dev}}]\n",
+        encoding="utf-8",
+    )
+    cli(["sync", "--all", "-f", str(config_path)])
+    command = ["worktree", "sync", "-f", str(config_path), "--json"]
+    cli(command)
+    if state in {"behind", "diverged"}:
+        git(other, *commit)
+        git(other, "push", "--quiet", "origin", "main:dev")
+        git(checkout, "fetch", "--quiet", "origin")
+    if state in {"ahead", "diverged"}:
+        git(worktree, *commit, "--message", "two")
+    if state == "elsewhere":
+        git(worktree, "checkout", "--quiet", "-b", "topic")
+    capsys.readouterr()
+
+    cli([*command, "--dry-run"])
+    [plan] = json.loads(capsys.readouterr().out)
+    assert (plan["action"], plan["detail"]) == (action, detail)
+    with contextlib.suppress(SystemExit):
+        cli(command)
+    [result] = json.loads(capsys.readouterr().out)
+    assert result["action"] == action
+
+
+def test_list_names_every_kind_of_worktree_target(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``list --include-worktrees`` shows ``rev`` as well."""
+    config_path = tmp_path / "repos.yaml"
+    config_path.write_text(
+        "~/code/:\n  flask:\n    repo: git+https://e.com/flask\n    worktrees:\n"
+        "    - {dir: ../a, rev: main~2}\n    - {dir: ../b, branch: main}\n",
+        encoding="utf-8",
+    )
+    for options in ([], ["--tree"]):
+        cli(["list", "--include-worktrees", "-f", str(config_path), *options])
+        output = capsys.readouterr().out
+        assert "rev:main~2 → ../a" in output
+        assert "branch:main → ../b" in output
 
 
 # ---------------------------------------------------------------------------
@@ -3157,7 +3357,7 @@ def test_cli_prune_no_existing_worktrees(
     monkeypatch.chdir(tmp_path)
 
     # Run prune - should hit line 356 (continue when no existing worktrees)
-    cli(["worktree", "prune", "-f", str(config_path)])
+    cli(["worktree", "prune", "--yes", "-f", str(config_path)])
 
     captured = capsys.readouterr()
     # Should show "No orphaned worktrees to prune" since there are no existing worktrees

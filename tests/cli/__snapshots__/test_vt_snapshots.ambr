@@ -572,7 +572,7 @@
   │  ~ beta   ~/code/beta  behind by 1                                               │
   │  ✓ alpha  ~/code/alpha  up to date                                               │
   │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
-  │  + tag:v1.0.0           ~/wt-alpha-v1 (will create configured worktree)          │
+  │  + tag:v1.0.0           ~/wt-alpha-v1 (missing)                                  │
   │                                                                                  │
   │                                                                                  │
   │                                                                                  │
@@ -603,11 +603,11 @@
   style 6,25:35 fg=ansi:blue bg=default
   row 7 used=76 written=76
   style 7,0:76 fg=ansi:blue bg=default
-  row 8 used=72 written=72
+  row 8 used=48 written=48
   style 8,2:3 fg=ansi:green bg=default
   style 8,4:24 fg=ansi:cyan bg=default
   style 8,25:38 fg=ansi:blue bg=default
-  style 8,40:71 fg=ansi:green bg=default
+  style 8,40:47 fg=ansi:green bg=default
   cursor 9,0 block visible
 # ---
 # name: test_cli_sync_dry_run_flags_vt_snapshots[long_view]
@@ -903,7 +903,7 @@
   libvt-frame 2 8x92
   ┌────────────────────────────────────────────────────────────────────────────────────────────┐
   │✓ Synced api-gateway → ~/code/api-gateway                                                   │
-  │  + tag:v1.0.0           ~/code/wt-v1 (created configured worktree)                         │
+  │  + tag:v1.0.0           ~/code/wt-v1 (created)                                             │
   │  ⚠ branch:feat/dirty    ~/code/wt-dirty (dirty: working copy has local changes)            │
   │                                                                                            │
   │Summary: 1 repos, 1 synced, 1 failed; worktrees: 1 created, 1 failed                        │
@@ -915,11 +915,11 @@
   style 0,0:1 fg=ansi:green bg=default
   style 0,9:20 fg=ansi:cyan bg=default
   style 0,21:22 fg=ansi:blue bg=default
-  row 1 used=67 written=67
+  row 1 used=47 written=47
   style 1,2:3 fg=ansi:green bg=default
   style 1,4:24 fg=ansi:cyan bg=default
   style 1,25:37 fg=ansi:blue bg=default
-  style 1,39:66 fg=ansi:green bg=default
+  style 1,39:46 fg=ansi:green bg=default
   row 2 used=80 written=80
   style 2,2:3 fg=ansi:yellow bg=default
   style 2,4:24 fg=ansi:cyan bg=default

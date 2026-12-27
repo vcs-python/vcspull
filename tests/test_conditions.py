@@ -836,7 +836,7 @@ def test_worktree_prune_keeps_what_a_skipped_definition_names(
     worktrees: pathlib.Path,
 ) -> None:
     """The definition that applies names no worktree, and none is deleted for it."""
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert {path.name for path in worktrees.glob("flask-*")} == {
         "flask-3.0",
         "flask-3.1",
@@ -846,14 +846,14 @@ def test_worktree_prune_keeps_what_a_skipped_definition_names(
     config_path = worktrees / ".vcspull.yaml"
     content = config_path.read_text(encoding="utf-8")
     config_path.write_text(content.replace("{dir: ../flask-3.0, tag: 3.0.0}, ", ""))
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert {path.name for path in worktrees.glob("flask-*")} == {"flask-3.1"}
 
     # So is one named only by a definition that applies and is overridden.
     base = worktrees / ".config" / "vcspull" / "base.yaml"
     config_path.write_text(base.read_text(encoding="utf-8"))
     base.write_text(content.replace("    if: {env: {VCSPULL_ROLE: web}}\n", ""))
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert not list(worktrees.glob("flask-*"))
 
 
@@ -870,7 +870,7 @@ def test_worktree_prune_keeps_what_every_skipped_definition_names(
         content.replace(f", {second}", ""),
     )
 
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
 
     assert len(list(worktrees.glob("flask-*"))) == 2
 
@@ -884,17 +884,17 @@ def test_worktree_prune_keeps_what_a_skipped_entry_of_another_name_names(
     content = content.replace("  flask:\n", "  flask-dev:\n    path: ~/code/flask\n")
     config_path.write_text(content)
 
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert len(list(worktrees.glob("flask-*"))) == 2
 
     # A `dir:` starts at the workspace root, wherever `path:` puts the checkout.
     deeper = content.replace("~/code/:", "~/work/python/:").replace("../f", "../../f")
     config_path.write_text(deeper)
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert len(list(worktrees.glob("flask-*"))) == 2
 
     config_path.write_text(content.replace("~/code/flask\n", "~/code/other\n"))
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert not list(worktrees.glob("flask-*"))
 
 
@@ -921,12 +921,12 @@ def test_worktree_prune_keeps_what_a_skipped_project_file_names(
 
     tool = f"  tool: {{repo: {DJANGO}, if: {{env: {{VCSPULL_ROLE: web}}}}}}\n"
     write_config(project, f"{entry}{tool}")
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert worktree.is_dir()
 
     # Nothing names it any more, so it is an orphan.
     project.unlink()
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
     assert not worktree.exists()
 
 
@@ -947,7 +947,7 @@ def test_worktree_prune_works_beside_a_root_in_an_unknown_home(
     )
     assert (home / "old").is_dir()
 
-    cli(["worktree", "prune"])
+    cli(["worktree", "prune", "--yes"])
 
     assert not (home / "old").exists()
 

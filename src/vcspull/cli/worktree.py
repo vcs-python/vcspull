@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import dataclasses
 import pathlib
 import typing as t
 
 from vcspull import exc
-from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.private_path import PrivatePath, hide_home
 from vcspull._internal.sync import format_recovery_lines, sync_result_data
 from vcspull._internal.sync_process import CancelFlag, defer_sigint
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
     WorktreeInterrupted,
     WorktreePlanEntry,
-    list_existing_worktrees,
+    find_orphaned_worktrees,
+    left_commits_text,
     plan_worktree_sync,
-    prune_worktrees,
+    reason_to_keep_worktree,
+    remove_worktree,
     sync_all_worktrees,
 )
 from vcspull.config import (
@@ -32,7 +35,7 @@ from vcspull.types import WorktreeConfigDict
 from vcspull.util import write_stderr
 
 from ._colors import Colors, get_color_mode
-from ._output import OutputFormatter, get_output_mode, repo_label
+from ._output import OutputFormatter, OutputMode, ask, get_output_mode, repo_label
 from ._workspaces import add_group_argument, drop_skipped, filter_by_workspace
 
 if t.TYPE_CHECKING:
@@ -107,6 +110,12 @@ def create_worktree_subparser(parser: argparse.ArgumentParser) -> None:
         "-n",
         action="store_true",
         help="preview what would be pruned without making changes",
+    )
+    prune_parser.add_argument(
+        "--yes",
+        "-y",
+        action="store_true",
+        help="remove without asking (needed without a terminal, and with --json)",
     )
 
 
@@ -186,6 +195,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         terms=args.repo_patterns or (),
         groups=args.groups,
     )
+    repo_paths = {pathlib.Path(repo["path"]).resolve() for repo in configs}
     configs = filter_by_group(configs, args.groups)
 
     # Filter by patterns
@@ -252,11 +262,13 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
             write_stderr("Interrupted by user.\n")
             _exit_on_sigint()
     elif prune:
-        _handle_prune(
+        succeeded = _handle_prune(
             found_repos,
             formatter,
             colors,
             dry_run=args.dry_run,
+            yes=args.yes,
+            repo_paths=repo_paths,
         )
 
     formatter.finalize()
@@ -383,6 +395,11 @@ def _emit_worktree_entry(
             "drifted": entry.drifted,
             **({"status": entry.status} if entry.status is not None else {}),
             **(
+                {"left_commits": [commit for commit, _ in entry.left_commits]}
+                if entry.left_commits
+                else {}
+            ),
+            **(
                 {
                     "retained_recoveries": [
                         sync_result_data(result) for result in entry.retained_recoveries
@@ -396,7 +413,9 @@ def _emit_worktree_entry(
     )
 
     # Human output
-    detail_text = entry.detail or entry.error or status
+    detail_text = hide_home(entry.detail or entry.error or status)
+    if entry.left_commits:
+        detail_text += f"; {left_commits_text(entry.left_commits)}"
     formatter.emit_text(
         f"  {color_fn(symbol)} {colors.info(ref_display.ljust(20))} "
         f"{colors.muted(str(PrivatePath(entry.worktree_path)))} "
@@ -529,7 +548,9 @@ def _handle_prune(
     colors: Colors,
     *,
     dry_run: bool = False,
-) -> None:
+    yes: bool = False,
+    repo_paths: collections.abc.Set[pathlib.Path] = frozenset(),
+) -> bool:
     """Handle the worktree prune subcommand.
 
     Parameters
@@ -542,6 +563,16 @@ def _handle_prune(
         Color manager for terminal output.
     dry_run : bool
         If True, only preview what would be pruned.
+    yes : bool
+        If True, remove without asking.
+    repo_paths : collections.abc.Set[pathlib.Path]
+        Where the config has repositories of their own. A linked worktree there
+        is not an orphan.
+
+    Returns
+    -------
+    bool
+        False if a worktree was kept or could not be removed.
 
     Notes
     -----
@@ -551,65 +582,133 @@ def _handle_prune(
         formatter.emit_text(
             colors.warning("No repositories with worktrees configured.")
         )
-        return
+        return True
 
-    total_pruned = 0
+    def emit(path: pathlib.Path, problem: str | None, *, error: bool) -> None:
+        shown = colors.muted(str(PrivatePath(path)))
+        event = {"worktree_path": str(PrivatePath(path)), "dry_run": dry_run}
+        if problem is None:
+            formatter.emit({"action": "prune", **event})
+            formatter.emit_text(
+                f"  {colors.warning('-')} {'Would prune' if dry_run else 'Pruned'}: "
+                f"{shown}"
+            )
+            return
+        problem = hide_home(problem)
+        formatter.emit(
+            {"action": "error", **event, "error": problem}
+            if error
+            else {"action": "blocked", **event, "detail": problem}
+        )
+        symbol = colors.error("✗ Not pruned:") if error else colors.warning("⚠ Kept:")
+        formatter.emit_text(f"  {symbol} {shown} ({problem})")
 
+    orphans: list[tuple[pathlib.Path, pathlib.Path]] = []
+    kept = 0
     for repo in repos:
-        repo_name = repo.get("name", "unknown")
         repo_path = pathlib.Path(str(repo.get("path", ".")))
-        workspace_root = str(repo.get("workspace_root", "."))
-        worktrees_config = [
+        named = [
             *(repo.get("worktrees") or []),
             *(
                 WorktreeConfigDict(dir=str(path))
                 for path in repo.get("skipped_worktrees", [])
             ),
         ]
-
-        workspace_path = expand_dir(pathlib.Path(workspace_root))
-
-        # Get existing worktrees
-        existing = list_existing_worktrees(repo_path)
-        if not existing:
+        root = expand_dir(pathlib.Path(str(repo.get("workspace_root", "."))))
+        found = [
+            path
+            for path in find_orphaned_worktrees(repo_path, named, root)
+            if path not in repo_paths
+        ]
+        if not found:
             continue
-
-        pruned = prune_worktrees(
-            repo_path,
-            worktrees_config,
-            workspace_path,
-            dry_run=dry_run,
-        )
-
-        if pruned:
-            formatter.emit_text(
-                f"\n{colors.highlight(repo_label(repo_name, repo.get('alias')))} "
-                f"({PrivatePath(repo_path)})"
-            )
-            for wt_path in pruned:
-                action_word = "Would prune" if dry_run else "Pruned"
+        label = repo_label(repo.get("name", "unknown"), repo.get("alias"))
+        formatter.emit_text(f"\n{colors.highlight(label)} ({PrivatePath(repo_path)})")
+        for path in found:
+            if problem := reason_to_keep_worktree(repo_path, path):
+                kept += 1
+                emit(path, problem, error=False)
+                continue
+            orphans.append((repo_path, path))
+            if dry_run:
+                emit(path, None, error=False)
+            elif not yes:
                 formatter.emit_text(
-                    f"  {colors.warning('-')} {action_word}: "
-                    f"{colors.muted(str(PrivatePath(wt_path)))}"
+                    f"  {colors.warning('-')} {colors.muted(str(PrivatePath(path)))}"
                 )
-                formatter.emit(
-                    {
-                        "action": "prune",
-                        "worktree_path": str(PrivatePath(wt_path)),
-                        "dry_run": dry_run,
-                    }
-                )
-                total_pruned += 1
 
-    if total_pruned == 0:
+    if not orphans and not kept:
         formatter.emit_text(colors.muted("No orphaned worktrees to prune."))
-    else:
-        action_word = "Would prune" if dry_run else "Pruned"
-        formatter.emit_text(
-            f"\n{colors.info('Summary:')} {action_word} {total_pruned} worktree(s)"
-        )
+        return True
+    if dry_run:
+        _emit_prune_summary(formatter, colors, "Would prune", len(orphans), kept, 0)
+        if orphans:
+            formatter.emit_text(
+                colors.muted("Tip: run without --dry-run to apply changes.")
+            )
+        return True
 
-    if dry_run and total_pruned > 0:
-        formatter.emit_text(
-            colors.muted("Tip: run without --dry-run to apply changes.")
+    if orphans and not yes:
+        count = _count_worktrees(len(orphans))
+        if formatter.mode != OutputMode.HUMAN:
+            msg = f"{count} to prune; use --yes to remove them, or --dry-run to list"
+            raise exc.VCSPullError(msg)
+        try:
+            answer = ask(f"\n{colors.info(f'Remove {count}? [y/N]: ')}")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in {"y", "yes"}:
+            formatter.emit_text(f"{colors.error('✗')} Nothing removed.")
+            return True
+
+    failed = 0
+    for repo_path, path in orphans:
+        try:
+            remove_worktree(repo_path, path)
+        except exc.WorktreeError as error:
+            failed += 1
+            emit(path, str(error), error=True)
+        else:
+            emit(path, None, error=False)
+    pruned = len(orphans) - failed
+    _emit_prune_summary(formatter, colors, "Pruned", pruned, kept, failed)
+    return not (kept or failed)
+
+
+def _count_worktrees(count: int) -> str:
+    """Return a number of worktrees in words.
+
+    >>> _count_worktrees(1), _count_worktrees(2)
+    ('1 worktree', '2 worktrees')
+    """
+    return "1 worktree" if count == 1 else f"{count} worktrees"
+
+
+def _emit_prune_summary(
+    formatter: OutputFormatter,
+    colors: Colors,
+    action: str,
+    pruned: int,
+    kept: int,
+    failed: int,
+) -> None:
+    """Print the counts, leaving out what did not happen.
+
+    >>> from vcspull.cli._colors import ColorMode
+    >>> formatter = OutputFormatter(OutputMode.HUMAN)
+    >>> _emit_prune_summary(formatter, Colors(ColorMode.NEVER), "Pruned", 2, 0, 1)
+    <BLANKLINE>
+    Summary: Pruned 2 worktrees, 1 failed
+    """
+    parts = [f"{action} {_count_worktrees(pruned)}"]
+    if kept:
+        parts.append(colors.warning(f"{kept} kept"))
+    if failed:
+        parts.append(colors.error(f"{failed} failed"))
+    formatter.emit_text(f"\n{colors.info('Summary:')} {', '.join(parts)}")
+    if kept:
+        tip = (
+            "Tip: 'git worktree remove --force --force PATH', run in the repository, "
+            "removes a kept worktree with its local work."
         )
+        formatter.emit_text(colors.muted(tip))

@@ -394,9 +394,10 @@ def test_group_limits_what_sync_clones_and_prune_deletes(
         _git(home / "code" / name, "worktree", "add", "--quiet", "--detach", orphan)
 
     add_orphan("flask")
+    prune = ["worktree", "prune", "--yes", "--file", str(path)]
     for selector in ([], ["--workspace", "~/code/"], ["django", "flask"]):
         add_orphan("django")
-        cli(["worktree", "prune", "--file", str(path), "--group", "web", *selector])
+        cli([*prune, "--group", "web", *selector])
         assert [p.name for p in home.glob("*-orphan")] == ["flask-orphan"], selector
 
 

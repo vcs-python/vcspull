@@ -7,6 +7,7 @@ import logging
 import pathlib
 
 from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.worktree_sync import worktree_ref
 from vcspull.config import (
     GroupNames,
     filter_by_group,
@@ -218,14 +219,7 @@ def _output_flat(
         if include_worktrees and worktrees:
             for wt in worktrees:
                 wt_dir = wt.get("dir", "unknown")
-                ref_type = (
-                    "tag"
-                    if wt.get("tag")
-                    else "branch"
-                    if wt.get("branch")
-                    else "commit"
-                )
-                ref_value = wt.get("tag") or wt.get("branch") or wt.get("commit")
+                ref_type, ref_value = worktree_ref(wt) or ("unknown", None)
 
                 formatter.emit(
                     {
@@ -308,14 +302,7 @@ def _output_tree(
             if include_worktrees and worktrees_tree:
                 for wt in worktrees_tree:
                     wt_dir = wt.get("dir", "unknown")
-                    ref_type = (
-                        "tag"
-                        if wt.get("tag")
-                        else "branch"
-                        if wt.get("branch")
-                        else "commit"
-                    )
-                    ref_value = wt.get("tag") or wt.get("branch") or wt.get("commit")
+                    ref_type, ref_value = worktree_ref(wt) or ("unknown", None)
 
                     formatter.emit(
                         {

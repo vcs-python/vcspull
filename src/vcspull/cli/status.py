@@ -310,42 +310,6 @@ def _exists(path: pathlib.Path) -> bool:
         return False
 
 
-def unreferenced_commits(
-    repo_path: pathlib.Path, revision: str = "HEAD"
-) -> list[tuple[str, str]]:
-    """Return the hash and subject of commits that only *revision* leads to.
-
-    Git deletes such commits after a while, once the checkout has moved on. The
-    newest comes first.
-    """
-    kept = ["--branches", "--tags", "--remotes"]
-    if revision != "HEAD":
-        kept.append("HEAD")
-    result = _run_git_command(
-        repo_path, "log", "--format=%H%x00%s", revision, "--not", *kept
-    )
-    if result is None:
-        return []
-    pairs = (line.split("\0", 1) for line in result.stdout.splitlines())
-    return [(commit, subject) for commit, subject in pairs]
-
-
-def left_commits_text(commits: list[tuple[str, str]]) -> str:
-    """Describe commits that a sync leaves without a branch or tag.
-
-    Examples
-    --------
-    >>> left_commits_text([("1f0c9d2ab4", "Try a cache"), ("77aa01c3de", "Tidy")])
-    'leaves 2 commits that no branch or tag holds, newest 1f0c9d2a "Try a cache"'
-    """
-    commit, subject = commits[0]
-    count = "1 commit" if len(commits) == 1 else f"{len(commits)} commits"
-    newest = "" if len(commits) == 1 else "newest "
-    return (
-        f'leaves {count} that no branch or tag holds, {newest}{commit[:8]} "{subject}"'
-    )
-
-
 def ref_label(position: PositionDict) -> str:
     """Return the short name of what a checkout is on.
 

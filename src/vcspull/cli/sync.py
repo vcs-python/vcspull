@@ -50,9 +50,11 @@ from vcspull._internal.worktree_sync import (
     WorktreeAction,
     WorktreeInterrupted,
     WorktreeSyncResult,
+    left_commits_text,
     plan_worktree_sync,
     require_worktree_authorization,
     sync_all_worktrees,
+    unreferenced_commits,
 )
 from vcspull.config import (
     GroupNames,
@@ -92,10 +94,8 @@ from .status import (
     count_commits,
     describe_position,
     is_elsewhere,
-    left_commits_text,
     map_in_threads,
     ref_label,
-    unreferenced_commits,
 )
 from .worktree import _emit_worktree_entry
 
