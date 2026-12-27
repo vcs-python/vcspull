@@ -10,8 +10,7 @@ stability guarantee.
 
 ## Release checklist
 
-1. Update `CHANGES` with the new version and date.
-2. Bump the version in `src/vcspull/__about__.py`.
-3. Create a signed tag: `git tag -s v<version>`.
-4. Push the tag: `git push --tags`.
-5. Publish to [PyPI](https://pypi.org/): `uv build && uv publish`.
+The steps are in
+[CONTRIBUTING.md](https://github.com/vcs-python/vcspull/blob/master/.github/CONTRIBUTING.md#releasing).
+Pushing the tag publishes to [PyPI](https://pypi.org/), so there is nothing to
+upload by hand.

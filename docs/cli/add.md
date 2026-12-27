@@ -10,7 +10,7 @@ the entry without cloning anything, leaving the working tree to
 by default and prompts before writing unless you pass `--yes`.
 
 ```{note}
-This command replaces the old `vcspull import <name> <url>` from v1.36--v1.39.
+This command replaces the old `vcspull import <name> <url>` of v1.36 to v1.39.
 For bulk scanning of local repositories, see {ref}`cli-discover`.
 For bulk import from remote services ([GitHub](https://github.com),
 [GitLab](https://gitlab.com), etc.), see {ref}`cli-import`.
@@ -37,7 +37,7 @@ Found new repository to import:
   • workspace: ~/study/python/
   ↳ path: ~/study/python/pytest-docker
 ? Import this repository? [y/N]: y
-Successfully added 'pytest-docker' (git+https://github.com/avast/pytest-docker) to ~/.vcspull.yaml under '~/study/python/'.
+✓ Successfully added 'pytest-docker' (git+https://github.com/avast/pytest-docker) to ~/.vcspull.yaml under '~/study/python/'.
 ```
 
 The parent directory (`~/study/python/` in this example) becomes the workspace
@@ -317,7 +317,7 @@ See {ref}`config-pin` for full pin configuration.
 
 ## Migration from the old vcspull import
 
-The `vcspull import <name> <url>` command from v1.36--v1.39 has been replaced
+The `vcspull import <name> <url>` command from v1.36 to v1.39 has been replaced
 by `vcspull add`:
 
 ```diff

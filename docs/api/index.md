@@ -7,7 +7,7 @@ vcspull's Python modules for the rarer cases where you script against your
 configuration from Python.
 
 :::{seealso}
-For granular control see the [libvcs documentation](https://libvcs.git-pull.com/en/latest/)---especially the sections on [commands](https://libvcs.git-pull.com/en/latest/usage/commands.html) and [projects](https://libvcs.git-pull.com/en/latest/usage/projects.html).
+For granular control see the [libvcs documentation](https://libvcs.git-pull.com/)—especially the sections on [commands](https://libvcs.git-pull.com/cmd/) and [projects](https://libvcs.git-pull.com/sync/).
 :::
 
 ::::{grid} 1 2 3 3

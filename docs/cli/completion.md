@@ -8,34 +8,30 @@
 
 Shell completions let your shell suggest vcspull's subcommands and flags as
 you type — press tab and the rest is filled in. vcspull 1.15+ generates the
-completion scripts with [shtab](https://docs.iterative.ai/shtab/); support
+completion scripts with [shtab](https://tqdm.github.io/shtab/); support
 is provisional, and shtab is **installed separately**.
 
 ## vcspull 1.15+ (experimental)
 
 ```{note}
-See the [shtab library's documentation on shell completion](https://docs.iterative.ai/shtab/use/#cli-usage) for the most up to date way of connecting completion for vcspull.
+See the [shtab library's documentation on shell completion](https://tqdm.github.io/shtab/use/#cli-usage) for the most up to date way of connecting completion for vcspull.
 ```
 
-Install shtab first — it is **not bundled with vcspull**:
+Install shtab first — it is **not bundled with vcspull**. shtab reads vcspull's
+commands from the package, so both must be in one environment:
 
 ```console
-$ pip install shtab --user
+$ pip install --user vcspull shtab
 ```
 
 Or using [uv](https://docs.astral.sh/uv/):
 
 ```console
-$ uv tool install shtab
+$ uv tool install shtab --with vcspull
 ```
 
-For one-time use without installation:
-
-```console
-$ uvx shtab
-```
-
-Then generate and install the completion script for your shell:
+Then generate and install the completion script for your shell. To run shtab once
+without installing it, write `uvx --with vcspull shtab` in place of `shtab`:
 
 :::{tab} bash
 

@@ -25,12 +25,12 @@ Scan a directory for Git repositories:
 $ vcspull discover ~/code
 
 Found 2 new repositories to import:
-  + vcspull (git+https://github.com/vcs-python/vcspull.git)
-  + libvcs (git+https://github.com/vcs-python/libvcs.git)
+  + libvcs (https://github.com/vcs-python/libvcs.git)
+  + vcspull (https://github.com/vcs-python/vcspull.git)
 
 Import these repositories? [y/N]: y
-+ Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
-+ Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
++ Importing 'libvcs' (https://github.com/vcs-python/libvcs.git) under '~/code/'.
++ Importing 'vcspull' (https://github.com/vcs-python/vcspull.git) under '~/code/'.
 ✓ Successfully updated ~/.vcspull.yaml.
 ```
 
@@ -64,10 +64,10 @@ Skip the confirmation prompt and import every discovered repository with `--yes`
 $ vcspull discover ~/code --recursive --yes
 
 Found 2 new repositories to import:
-  + vcspull (git+https://github.com/vcs-python/vcspull.git)
-  + libvcs (git+https://github.com/vcs-python/libvcs.git)
-+ Importing 'vcspull' (git+https://github.com/vcs-python/vcspull.git) under '~/code/'.
-+ Importing 'libvcs' (git+https://github.com/vcs-python/libvcs.git) under '~/code/'.
+  + libvcs (https://github.com/vcs-python/libvcs.git)
+  + vcspull (https://github.com/vcs-python/vcspull.git)
++ Importing 'libvcs' (https://github.com/vcs-python/libvcs.git) under '~/code/'.
++ Importing 'vcspull' (https://github.com/vcs-python/vcspull.git) under '~/code/'.
 ✓ Successfully updated ~/.vcspull.yaml.
 ```
 
@@ -85,8 +85,8 @@ Output shows:
 ```vcspull-output
 
 Found 2 new repositories to preview:
-  + vcspull (git+https://github.com/vcs-python/vcspull.git)
-  + libvcs (git+https://github.com/vcs-python/libvcs.git)
+  + libvcs (https://github.com/vcs-python/libvcs.git)
+  + vcspull (https://github.com/vcs-python/vcspull.git)
 
 → Dry run complete. No changes made to ~/.vcspull.yaml.
 ```
@@ -244,7 +244,7 @@ skipped automatically rather than overwritten:
 
 ```vcspull-output
 ! Found 1 existing repositories in configuration:
-  • flask (git+https://github.com/pallets/flask.git) at ~/code/flask in ~/.vcspull.yaml
+  • flask (https://github.com/pallets/flask.git) at ~/code/flask in ~/.vcspull.yaml
 ✓ All found repositories already exist in the configuration. Nothing to do.
 ```
 
@@ -287,7 +287,7 @@ Both `pin: true` (global) and `pin.discover: true`
 (per-operation) block discovery. See {ref}`config-pin` for full pin
 configuration.
 
-## Migration from vcspull import --scan
+## Migration from `vcspull import --scan`
 
 If you previously used {ref}`vcspull import <cli-import>` with `--scan`:
 

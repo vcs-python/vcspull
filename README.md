@@ -51,7 +51,7 @@ You can test the unpublished version of vcspull before it's released.
   $ pip install --user --upgrade --pre vcspull
   ```
 
-- [pipx](https://pypa.github.io/pipx/docs/):
+- [pipx](https://pipx.pypa.io/stable/):
 
   ```console
   $ pipx install --suffix=@next 'vcspull' --pip-args '\--pre' --force
@@ -83,9 +83,7 @@ Add your repos to `~/.vcspull.yaml`. You can edit the file by hand or let
       tony: "git+ssh://git@github.com/tony/AlgoXY.git"
 ```
 
-(see the author's
-[.vcspull.yaml](https://github.com/tony/.dot-config/blob/master/.vcspull.yaml),
-more [configuration](https://vcspull.git-pull.com/configuration.html))
+(see more [configuration](https://vcspull.git-pull.com/configuration/))
 
 `$HOME/.vcspull.yaml` and `$XDG_CONFIG_HOME/vcspull/` (`~/.config/vcspull`) can
 be used as a declarative manifest to clone your repos consistently across

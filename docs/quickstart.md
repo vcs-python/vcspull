@@ -228,7 +228,7 @@ $ vcspull sync ~/*python*
 [pip vcs url]: https://pip.pypa.io/en/stable/topics/vcs-support/
 [flask]: https://flask.palletsprojects.com/
 [pip]: https://pip.pypa.io/en/stable/
-[pipx]: https://pypa.github.io/pipx/docs/
+[pipx]: https://pipx.pypa.io/stable/
 [uv]: https://docs.astral.sh/uv/
 [uv-tools]: https://docs.astral.sh/uv/concepts/tools/
 [uvx]: https://docs.astral.sh/uv/guides/tools/
