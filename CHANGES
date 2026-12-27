@@ -8,7 +8,7 @@ To install the unreleased vcspull version, see [developmental releases](https://
 $ pip install --user --upgrade --pre vcspull
 ```
 
-[pipx](https://pypa.github.io/pipx/docs/):
+[pipx](https://pipx.pypa.io/stable/):
 
 ```console
 $ pipx install \
@@ -58,6 +58,52 @@ entry, or give it a URL that vcspull can clone.
 ~/code/:
   jq: git+https://github.com/jqlang/jq.git
   env: git+file:///srv/git/env.git
+```
+
+#### `add` and `discover` ask only at a terminal (#603)
+
+Without `--yes`, {ref}`cli-add` and {ref}`cli-discover` now ask only at a
+terminal, as {ref}`cli-import` does. Anywhere else they add nothing, name `--yes`
+on standard error, and exit 1. They used to take the next line of standard input as
+the answer. In a shell loop over a list of URLs, that was the next URL, so nothing
+was added and the loop still succeeded.
+
+```console
+# Before
+$ yes | vcspull discover ~/code
+
+# After
+$ vcspull discover ~/code --yes
+```
+
+#### `add` and `discover` exit 1 if the file cannot be used (#573)
+
+{ref}`cli-add` and {ref}`cli-discover` exited 0 when the configuration file could
+not be read or saved, or when the workspace root held a list, so a script took the
+repository as added. They now exit 1 and name the file and the reason. Unless only
+the save fails, they do so before they ask whether to import.
+
+Neither creates a file in a folder that does not exist, or one that is not `.yaml`,
+`.yml`, or `.json`, because no command could read that back.
+
+#### `load_configs()` raises `VCSPullError` for an unusable file (#573)
+
+{func}`~vcspull.config.load_configs` raised a different exception for each problem.
+A file that is missing, cannot be parsed, or is not YAML or JSON now raises
+{exc}`~vcspull.exc.VCSPullError`, with the file and the reason in the message.
+
+```python
+# Before
+try:
+    repos = load_configs([path])
+except (FileNotFoundError, NotImplementedError, yaml.YAMLError):
+    repos = []
+
+# After
+try:
+    repos = load_configs([path])
+except VCSPullError:
+    repos = []
 ```
 
 ### What's new
@@ -172,22 +218,12 @@ because `sync` leaves the remotes alone there.
 {ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
 {ref}`cli-worktree` ended in a traceback when the file given with `--file` was
 missing, could not be read, or was not YAML or JSON. They now print the file and
-the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
-{exc}`~vcspull.exc.VCSPullError` for such a file instead of
-{exc}`FileNotFoundError` or {exc}`NotImplementedError`.
+the reason in one line, and exit 1.
 
-#### `add` and `discover` fail if the file cannot be used (#573)
+#### `fmt`, `migrate`, and `import` say why a file failed (#573)
 
-{ref}`cli-add` and {ref}`cli-discover` exited 0 when the configuration file could
-not be read or saved, or when the workspace root held a list, so a script took the
-repository as added. They now exit 1 and name the file and the reason. Unless only
-the save fails, they do so before they ask whether to import.
-
-Neither creates a file in a folder that does not exist, or one that is not `.yaml`,
-`.yml`, or `.json`, because no command could read that back.
-
-{ref}`cli-fmt`, {ref}`cli-migrate`, and {ref}`cli-import` already failed for such
-a file, and now give the reason too.
+{ref}`cli-fmt`, {ref}`cli-migrate`, and {ref}`cli-import` already failed for a file
+that they could not read or save, but did not say why. They now give the reason.
 
 #### `--file` expands variables in every command (#573)
 
@@ -274,24 +310,18 @@ and {ref}`cli-migrate` warnings, and {ref}`cli-sync` timeout rerun recipes.
 {ref}`cli-fmt` and {ref}`cli-migrate` `--all` report multiple home
 configuration files as an error instead of a traceback.
 
-#### Sequential progress panel cleanup, ANSI column alignment, and non-TTY prompt guards (#602, #603)
+#### `sync` leaves no progress rows behind (#602)
 
-Sequential TTY runs of {ref}`cli-sync` now delete rendered progress panel and
-spinner rows before printing mid-repository log lines and leave the cursor row
-intact when closing an idle indicator (#602).
+In a terminal, sequential runs of {ref}`cli-sync` now clear the progress panel and
+the spinner before they print a log line in the middle of a repository, and leave
+the cursor's row alone when they close an idle spinner.
 
-Colored {ref}`cli-worktree` plan listings and `vcspull sync` timeout rerun
-recipes now pad visible column widths before applying ANSI colors so columns
-stay aligned across `--color always` and `--color never` (#603). {ref}`cli-add`
-and {ref}`cli-discover` now honor `NO_COLOR` and `--color {auto,always,never}`
-(#603).
+#### Colored columns line up, and `add` and `discover` honor `NO_COLOR` (#603)
 
-Without `--yes`, {ref}`cli-add` and {ref}`cli-discover` now ask only at a
-terminal, as {ref}`cli-import` does. Anywhere else they add nothing, name
-`--yes` on standard error, and exit 1. Change `yes | vcspull discover ~/code` to
-`vcspull discover ~/code --yes`. Both commands used to take the next line of
-standard input as the answer. In a shell loop over a list of URLs, that was the
-next URL, so nothing was added and the loop still succeeded (#603).
+{ref}`cli-worktree` plans and the rerun commands that {ref}`cli-sync` prints after a
+timeout have the same columns with and without color. {ref}`cli-add` and
+{ref}`cli-discover` now honor `NO_COLOR` and accept
+`--color {auto,always,never}`.
 
 ## vcspull v1.74.0 (2026-12-06)
 
