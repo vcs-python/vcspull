@@ -919,7 +919,8 @@ def test_worktree_prune_keeps_what_a_skipped_project_file_names(
     worktree = home / "proj" / "flask-3.0"
     assert worktree.is_dir()
 
-    write_config(project, f"{entry}    if: {{env: {{VCSPULL_ROLE: web}}}}\n")
+    tool = f"  tool: {{repo: {DJANGO}, if: {{env: {{VCSPULL_ROLE: web}}}}}}\n"
+    write_config(project, f"{entry}{tool}")
     cli(["worktree", "prune"])
     assert worktree.is_dir()
 
@@ -1381,6 +1382,7 @@ def test_one_group_works_on_every_machine(
     output = capsys.readouterr().out
     assert ("1 to clone" if in_web else "0 to clone") in output
     assert ("~/code/flask: " in output) != in_web
+    assert "the definition in \n" not in output
 
 
 @pytest.mark.parametrize("user", ["ana", "root"])
@@ -2097,9 +2099,10 @@ def test_add_finds_a_conditional_entry_by_its_checkout(home: pathlib.Path) -> No
         "{0}-dev: {{repo: {1}, name: {0}, if: {{username: root}}}}",
         "{0}: {{url: {1}, if: {{username: root}}}}",
         "{0}: {{rep: {1}, if: {{username: root}}}}",
+        "{0}: {{repo: 5, if: {{username: root}}}}",
         "{2}: {{repo: {1}, name: {0}, if: {{username: root}}}}",
     ],
-    ids=["path", "name", "url", "no-url", "number"],
+    ids=["path", "name", "url", "no-url", "bad-url", "number"],
 )
 @pytest.mark.parametrize("mistaken", ["flask", "django"], ids=["same", "other"])
 @pytest.mark.parametrize("command", ["add", "discover", "import"])
@@ -2145,6 +2148,11 @@ def test_add_does_not_depend_on_other_files_that_do_not_load(
     write_config(
         others / "home.yaml",
         f"~/code/: {{app: {{repo: {DJANGO}, path: ~nosuchuser/app}}}}\n",
+    )
+    write_config(
+        others / "mistake.yaml",
+        f"~/code/: {{app: {{repo: {DJANGO}, if: {{user: ana}}}}, "
+        f"flask: {{repo: {FLASK}{WEB}}}}}\n",
     )
     path = write_config(home / ".vcspull.yaml", f"~/code/: {{django: {DJANGO}}}\n")
 

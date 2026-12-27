@@ -1026,11 +1026,21 @@ def test_rogue_project_symlinks_to_user_config_stay_project(
     )
 
 
-@pytest.mark.parametrize("include_project", [True, False])
+@pytest.mark.parametrize(
+    ("include_project", "variables"),
+    [
+        (True, {}),
+        (False, {}),
+        (True, {"VCSPULL_NO_PROJECT": "1"}),
+        (True, {"VCSPULL_CEILING_PATHS": "{home}/code"}),
+    ],
+    ids=["project", "flag", "no-project", "ceiling"],
+)
 @pytest.mark.parametrize("config_dir", [".config/vcspull", ".vcspull", None])
 def test_new_file_is_read_if_it_would_be_found(
     config_dir: str | None,
     include_project: bool,
+    variables: dict[str, str],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1042,6 +1052,7 @@ def test_new_file_is_read_if_it_would_be_found(
         "home/.vcspull/new.yaml",
         "home/.config/vcspull/new.yaml",
         "home/.config/vcspull/notes.txt",
+        "home/dotfiles/new.yaml",
         "home/server.yaml",
         "home/link.yaml",
         "home/code/.vcspull.yaml",
@@ -1054,10 +1065,13 @@ def test_new_file_is_read_if_it_would_be_found(
         home = tmp_path / str(number) / "home"
         monkeypatch.setattr(scopes, "SYSTEM_CONFIG_DIR", home.parent / "etc")
         environ = {"HOME": str(home)}
+        environ |= {key: value.format(home=home) for key, value in variables.items()}
         cwd = home / "code" / "app"
         cwd.mkdir(parents=True)
         if config_dir is not None:
-            (home / config_dir).mkdir(parents=True)
+            (home / "dotfiles").mkdir()
+            (home / config_dir).parent.mkdir(exist_ok=True)
+            (home / config_dir).symlink_to(home / "dotfiles")
         path = home.parent / name
         if name == "home/link.yaml":
             target = home / ".config" / "vcspull" / "linked.yaml"
