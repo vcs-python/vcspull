@@ -265,7 +265,7 @@ in `web`, and `groups: []` did nothing.
 - One name selects a set that spans workspace roots and files.
 - Configurations without `groups:` select what they selected before. JSON rows
   from `list` and `search` gain a field.
-- vcspull 1.69.0 through 1.74.0 refuse a file that uses the key, with
+- vcspull 1.69.0 through 1.74.1 refuse a file that uses the key, with
   `'~/code/python/' -> 'flask'.groups: unknown key` and exit status 1. Older
   releases ignore the key. Upgrade every machine that shares a configuration
   before adding it.

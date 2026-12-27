@@ -48,7 +48,7 @@ $ export VCSPULL_ROLE=work
 in the unit.
 
 :::{warning}
-vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `if:`. Older
+vcspull 1.69.0 through 1.74.1 refuse to load a file that uses `if:`. Older
 releases ignore the key and sync the entry everywhere. Upgrade every machine
 that shares the file first.
 :::

@@ -43,7 +43,7 @@ An entry written as a bare URL, such as `requests`, needs the `repo:` form
 before it can be in one.
 
 :::{warning}
-vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `groups:`, and
+vcspull 1.69.0 through 1.74.1 refuse to load a file that uses `groups:`, and
 older releases ignore the key. Upgrade every machine that shares the file first.
 :::
 

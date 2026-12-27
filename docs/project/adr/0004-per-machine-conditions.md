@@ -370,7 +370,7 @@ because none of them is meant to be secret and a variable may be.
   exception is a workspace root or an entry named like a condition that holds no
   URL, as rule 4 describes. It could never be synced, but the other entries in
   its file could, and that file is now refused.
-- vcspull 1.69.0 through 1.74.0 refuse a file that uses the key, with
+- vcspull 1.69.0 through 1.74.1 refuse a file that uses the key, with
   `'~/code/python/' -> 'django'.if: unknown key` and exit status 1. Older
   releases ignore the key and sync the entry everywhere. Upgrade every machine
   that shares a configuration before adding it.

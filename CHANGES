@@ -188,7 +188,7 @@ groups with `groups:`. {ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`,
 includes more groups. `list` and `search` JSON rows gain a `groups` field. See
 {ref}`config-groups`.
 
-vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses
+vcspull 1.69.0 through 1.74.1 refuse to load a configuration that uses
 `groups:`, and older releases ignore the key. Upgrade every machine that shares
 the file before adding it.
 
@@ -202,7 +202,7 @@ entry that does not apply, and {ref}`cli-list`, {ref}`cli-status`,
 `status`, and `search` JSON rows gain `skip_reason`, and the `sync` and `status`
 summaries gain `skipped`. See {ref}`config-conditions`.
 
-vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `if:`.
+vcspull 1.69.0 through 1.74.1 refuse to load a configuration that uses `if:`.
 Older releases ignore the key and sync the entry everywhere. Upgrade every
 machine that shares the file before adding it.
 
