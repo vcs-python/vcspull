@@ -101,35 +101,20 @@ ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
 GroupNames: t.TypeAlias = list[str] | tuple[str, ...]
 
 
-def _checkout_as_written(repo: ConfigDict, cwd: pathlib.Path) -> pathlib.Path:
-    """Return the checkout of *repo*, as the file has it if its home is unknown.
+def _dir_as_written(path: str | pathlib.Path, cwd: pathlib.Path) -> pathlib.Path:
+    """Return *path* expanded, or as the file has it if its home is unknown.
 
     For commands that only show an entry, which an unknown user must not stop.
 
     Examples
     --------
-    >>> _checkout_as_written({"path": pathlib.Path("~nosuchuser/x")}, tmp_path)
-    PosixPath('~nosuchuser/x')
-    """
-    try:
-        return entry_directory(repo, cwd)
-    except exc.UnknownHomeError:
-        return pathlib.Path(repo["path"])
-
-
-def _root_as_written(repo: ConfigDict, cwd: pathlib.Path) -> pathlib.Path:
-    """Return the workspace root of *repo*, as the file has it if it is unknown.
-
-    Examples
-    --------
-    >>> _root_as_written({"workspace_root": "~nosuchuser/code/"}, tmp_path)
+    >>> _dir_as_written("~nosuchuser/code/", tmp_path)
     PosixPath('~nosuchuser/code')
     """
-    root = pathlib.Path(repo["workspace_root"])
-    try:
-        return expand_dir(root, cwd=cwd)
-    except exc.UnknownHomeError:
-        return root
+    path = pathlib.Path(path)
+    with contextlib.suppress(exc.UnknownHomeError):
+        path = expand_dir(path, cwd)
+    return pathlib.Path(os.path.normpath(path))
 
 
 def _unknown_home_in_entry(
@@ -1382,8 +1367,11 @@ def _merge_files(
 
     def keep_worktrees(repo: ConfigDict) -> None:
         # By checkout, because entries of different names can share one.
-        skipped_worktrees.setdefault(_checkout_as_written(repo, cwd), []).extend(
-            _worktree_destinations(repo.get("worktrees"), _root_as_written(repo, cwd))
+        root = _dir_as_written(repo["workspace_root"], cwd)
+        kept = _worktree_destinations(repo.get("worktrees"), root)
+        # None of them can be here if the root is in an unknown home.
+        skipped_worktrees.setdefault(_dir_as_written(repo["path"], cwd), []).extend(
+            path for path in kept if path.is_absolute()
         )
 
     for file in files:
@@ -1522,7 +1510,7 @@ def _merge_files(
             )
     if any(skipped_worktrees.values()):
         for key, repo in merged.items():
-            if paths := skipped_worktrees.get(_checkout_as_written(repo, cwd)):
+            if paths := skipped_worktrees.get(_dir_as_written(repo["path"], cwd)):
                 merged[key] = copy.copy(repo)
                 merged[key]["skipped_worktrees"] = paths
     for key, named in other_groups.items():
@@ -1654,7 +1642,7 @@ def _lost_group_notices(
     for origin, definition in definitions:
         if origin != file and lost.isdisjoint(definition["groups"]):
             continue
-        checkout = _checkout_as_written(definition, cwd)
+        checkout = _dir_as_written(definition["path"], cwd)
         scope = scope_labels.get(origin)
         holders.append(
             _holder_of(definition, "name", origin, scope, cwd, checkout=checkout)

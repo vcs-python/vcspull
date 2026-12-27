@@ -171,8 +171,8 @@ skipped entry names.
 
 The `path:` of an entry with `if:` can be in the home of a user who exists only
 where the entry applies, such as `~deploy/app`. Do not put a workspace root
-there. On a machine without a user `deploy`, `~deploy/code/` is an error as soon
-as one of its entries has no `path:`.
+there. On a machine without a user `deploy`, commands such as `add` and `search`
+stop at `~deploy/code/`, even if every entry in it has a `path:`.
 
 The reason for an `env` condition names the variable and never prints its value,
 because output ends up in logs.

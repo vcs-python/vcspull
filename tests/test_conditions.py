@@ -929,6 +929,28 @@ def test_worktree_prune_keeps_what_a_skipped_project_file_names(
     assert not worktree.exists()
 
 
+def test_worktree_prune_works_beside_a_root_in_an_unknown_home(
+    home: pathlib.Path,
+    remote: pathlib.Path,
+) -> None:
+    """The skipped definition names a worktree that can only be elsewhere."""
+    entry = f"repo: git+file://{remote}, worktrees: [{{dir: ../old, tag: 3.0.0}}]"
+    base = home / ".config" / "vcspull" / "base.yaml"
+    write_config(base, f"~/code/: {{flask: {{{entry}}}}}\n")
+    cli(["sync", "--all", "--include-worktrees"])
+    write_config(base, f"~/code/: {{flask: git+file://{remote}}}\n")
+    write_config(
+        home / ".vcspull.yaml",
+        f"~nosuchuser/code/: {{flask: {{{entry}, path: ~/code/flask, "
+        "if: {username: nosuchuser}}}\n",
+    )
+    assert (home / "old").is_dir()
+
+    cli(["worktree", "prune"])
+
+    assert not (home / "old").exists()
+
+
 @pytest.mark.parametrize("action", ["list", "sync", "prune"])
 def test_worktree_commands_skip_an_entry_that_does_not_apply(
     action: str,
