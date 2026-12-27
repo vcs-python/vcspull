@@ -35,7 +35,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
 )
-from vcspull.exc import MultipleConfigError, VCSPullError
+from vcspull.exc import VCSPullError
 from vcspull.types import ConfigStyle
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,10 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
         "--file",
         dest="config",
         metavar="FILE",
-        help="path to config file (default: ~/.vcspull.yaml, else ./.vcspull.yaml)",
+        help=(
+            "path to config file "
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+        ),
     )
     parser.add_argument(
         "--write",
@@ -566,10 +569,15 @@ def format_single_config(
             )
 
     if merge_roots:
+        # In any other file, ``./`` would move with the working directory.
+        relative = scopes.classify_scope(
+            config_file_path, cwd=cwd, home=home
+        ) == "project" or not {".", "./"}.isdisjoint(working_config)
         normalization_result = normalize_workspace_roots(
             working_config,
             cwd=cwd,
             home=home,
+            preserve_cwd_label=relative,
         )
         (
             normalized_config,
@@ -825,23 +833,15 @@ def format_config_file(
     int
         Zero when every target file succeeds, one on discovery or validation
         errors.
+
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When both home files exist and *config_file_path_str* does not say which.
     """
     if format_all:
         cwd = pathlib.Path.cwd()
-        ambiguous_all = False
-        sources: tuple[scopes.ConfigSource, ...] = ()
-        try:
-            sources = scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
-            )
-        except MultipleConfigError:
-            ambiguous_all = True
-        if ambiguous_all:
-            log.error(
-                "Multiple home config files found, please specify one with -f/--file",
-            )
-            return 1
+        sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
 
         if not sources:
             log.error(
@@ -919,7 +919,7 @@ def format_config_file(
                 pathlib.Path(config_file_path_str)
             )
         else:
-            home_configs = find_home_config_files(filetype=["yaml"])
+            home_configs = find_home_config_files()
             if not home_configs:
                 # Try local .vcspull.yaml
                 local_config = pathlib.Path.cwd() / ".vcspull.yaml"
@@ -933,12 +933,6 @@ def format_config_file(
                         Style.RESET_ALL,
                     )
                     return 1
-            elif len(home_configs) > 1:
-                log.error(
-                    "Multiple home config files found, "
-                    "please specify one with -f/--file",
-                )
-                return 1
             else:
                 config_file_path = home_configs[0]
 

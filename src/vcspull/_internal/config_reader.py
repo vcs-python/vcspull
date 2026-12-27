@@ -291,6 +291,21 @@ class _NoAnchorDumper(yaml.SafeDumper):
         return True
 
 
+def _root_key(loader: yaml.SafeLoader, node: yaml.nodes.Node) -> object:
+    """Return the top-level key that *node* stands for.
+
+    YAML reads a bare ``~`` as null. At the top of a configuration file it is the
+    home directory.
+
+    Examples
+    --------
+    >>> [_root_key(yaml.SafeLoader(""), yaml.compose(key)) for key in ("~", "null")]
+    ['~', None]
+    """
+    key: object = loader.construct_object(node)
+    return "~" if key is None and node.value == "~" else key
+
+
 class _DuplicateTrackingSafeLoader(yaml.SafeLoader):
     """SafeLoader that records duplicate top-level keys.
 
@@ -326,11 +341,12 @@ def _duplicate_tracking_construct_mapping(
             "t.Callable[[yaml.nodes.Node], t.Any]",
             loader.construct_object,
         )
-        key = construct(key_node)
+        at_root = node is loader._root_mapping_node
+        key = _root_key(loader, key_node) if at_root else construct(key_node)
         value = construct(value_node)
 
         # Only track keys that are direct children of the root mapping
-        if node is loader._root_mapping_node:
+        if at_root:
             # Copied once loading ends: PyYAML fills nested lists last, and a
             # copy made here would keep them empty.
             loader.top_level_key_values.setdefault(key, []).append(value)
@@ -626,7 +642,7 @@ class DuplicateAwareConfigReader(ConfigReader):
             loader.flatten_mapping(node)
             pairs = [
                 (
-                    loader.construct_object(key_node, deep=True),
+                    _root_key(loader, key_node),
                     loader.construct_object(value_node, deep=True),
                 )
                 for key_node, value_node in node.value
@@ -634,3 +650,24 @@ class DuplicateAwareConfigReader(ConfigReader):
         finally:
             loader.dispose()
         return [(key, copy.deepcopy(value)) for key, value in pairs]
+
+    @staticmethod
+    def misread_root(content: str) -> tuple[int, str] | None:
+        r"""Return the line and text of the first YAML root that is not a string.
+
+        Examples
+        --------
+        >>> DuplicateAwareConfigReader.misread_root("~:\n  x: u\non:\n  y: u\n")
+        (3, 'on')
+        >>> DuplicateAwareConfigReader.misread_root("~/a/:\n  x: u\n")
+        """
+        loader = yaml.SafeLoader(content)
+        try:
+            root = loader.get_single_node()
+            for node, _section in root.value if root is not None else ():
+                if not isinstance(_root_key(loader, node), str):
+                    line: int = node.start_mark.line + 1
+                    return line, str(node.value)
+        finally:
+            loader.dispose()
+        return None

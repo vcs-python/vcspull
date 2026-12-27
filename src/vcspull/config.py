@@ -559,7 +559,12 @@ def find_home_config_files(
         )
     else:
         if sum(filter(None, [has_json_config, has_yaml_config])) > 1:
-            raise exc.MultipleConfigError
+            msg = (
+                f"found both {PrivatePath(yaml_config)} and "
+                f"{PrivatePath(json_config)}; merge them into one, or pass one "
+                "with --file"
+            )
+            raise exc.MultipleConfigError(msg)
         if has_yaml_config:
             configs.append(yaml_config)
         if has_json_config:
@@ -1075,6 +1080,37 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
         log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
 
 
+def _check_roots_are_text(
+    file: pathlib.Path,
+    roots: Iterable[object],
+    text: str | None = None,
+) -> None:
+    r"""Raise if YAML reads one of the *roots* of *file* as something else.
+
+    *text* is what the file is about to hold, if that is not what it holds now.
+
+    Examples
+    --------
+    >>> _check_roots_are_text(
+    ...     pathlib.Path("/repos.yaml"), [True], "on:\n  flask: u\n"
+    ... )
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: the workspace root on line 1 is not read
+    as text; write it as 'on'
+    """
+    if all(isinstance(root, str) for root in roots):
+        return
+    content = file.read_text(encoding="utf-8") if text is None else text
+    if misread := DuplicateAwareConfigReader.misread_root(content):
+        line, written = misread
+        msg = (
+            f"{PrivatePath(file)}: the workspace root on line {line} is not read as "
+            f"text; write it as {written!r}"
+        )
+        raise exc.VCSPullError(msg)
+
+
 def check_workspace_roots(
     file: pathlib.Path,
     sections: Sequence[tuple[str, object]],
@@ -1083,9 +1119,9 @@ def check_workspace_roots(
 ) -> None:
     """Raise if a command must not write to *file* because of a workspace root.
 
-    That is a condition in the place of one, or a root in the home of an unknown
-    user. *sections* are the pairs at the top of the file, with any repeated root
-    in it as often as the file has it.
+    That is a condition in the place of one, a root that is not text, or one in the
+    home of an unknown user. *sections* are the pairs at the top of the file, with
+    any repeated root in it as often as the file has it.
 
     Examples
     --------
@@ -1099,6 +1135,7 @@ def check_workspace_roots(
     if problem := misplaced_conditions(sections):
         misplaced_message = f"{PrivatePath(file)}: {problem}"
         raise exc.VCSPullError(misplaced_message)
+    _check_roots_are_text(file, [label for label, _section in sections])
     for label, _section in sections:
         try:
             canonicalize_workspace_path(label, cwd=cwd)
@@ -1178,6 +1215,7 @@ def _load_file_repos(
     except OSError as error:
         read_message = f"{file}: {error.strerror or error}"
         raise exc.VCSPullError(read_message) from error
+    _check_roots_are_text(file, config_content, text)
 
     if duplicate_roots:
         full_occurrences: list[tuple[object, object]] = []

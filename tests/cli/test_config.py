@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import subprocess
@@ -11,6 +12,7 @@ import typing as t
 import pytest
 
 from tests.helpers import write_config
+from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull.cli import cli
 
 
@@ -269,6 +271,87 @@ def test_fmt_write_skips_discovered_escaping_project_config(
     assert escaping.read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize("root", ["~", "'~'", "~/"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "add git+https://e.com/n --workspace ./ --yes",
+        "discover . --yes",
+        "fmt --write",
+        "fmt --all --write",
+        "migrate --write",
+        "migrate --all --write",
+    ],
+)
+def test_project_file_for_the_home_directory_is_not_edited(
+    command: str,
+    root: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """However a project file spells the home directory, it is outside the project."""
+    (pathlib.Path.home() / ".vcspull.yaml").unlink()
+    content = f"{root}:\n  .ssh: {{url: git+https://e.com/x, rev: main}}\n"
+    project_file = write_config(scoped_cli / ".vcspull.yaml", content)
+    subprocess.run(["git", "init", "--quiet", "new"], check=True)
+    subprocess.run(
+        ["git", "-C", "new", "remote", "add", "origin", "https://e.com/new"],
+        check=True,
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(command.split())
+
+    assert project_file.read_text(encoding="utf-8") == content
+    capsys.readouterr()
+    cli(["config", "ls"])
+    assert "(outside directory, skipped)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("folder", "name", "content", "command", "expected"),
+    [
+        ("code", ".vcspull.yaml", "~/code/: {a: URL}", "fmt --write", "~/code/"),
+        (
+            "code",
+            ".vcspull.json",
+            '{"~/code/": {"a": "URL"}}',
+            "fmt --write",
+            "~/code/",
+        ),
+        (".", ".vcspull.yaml", "~: {a: URL}", "fmt --write", "~/"),
+        ("code", ".vcspull.yaml", "./: {a: URL}", "fmt --write", "./"),
+        (".", ".vcspull.json", "{}", "add git+https://e.com/n --yes", "~/"),
+        (".", ".vcspull.yaml", "{}", "add git+https://e.com/n --yes", "~/"),
+        ("code", "code/.vcspull.yaml", "~/code/: {a: URL}", "fmt --write", "./"),
+        ("code", "code/.vcspull.yaml", "{}", "add git+https://e.com/n --yes", "./"),
+    ],
+)
+def test_only_a_project_file_gets_a_root_relative_to_the_working_directory(
+    folder: str,
+    name: str,
+    content: str,
+    command: str,
+    expected: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``./`` in a home file would mean another folder in every folder."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "code").mkdir()
+    monkeypatch.chdir(tmp_path / folder)
+    config_file = write_config(
+        tmp_path / name, content.replace("URL", "git+https://e.com/a")
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(command.split())
+
+    written = DuplicateAwareConfigReader.from_file(config_file).content
+    assert list(written) == [expected]
+    assert written[expected].popitem()[1]["repo"].startswith("git+https://e.com/")
+
+
 def test_discover_and_add_guard_project_targets(
     scoped_cli: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -277,8 +360,10 @@ def test_discover_and_add_guard_project_targets(
     """``discover``, ``add``, ``fmt --all``, and ``import --json`` guard scopes."""
     home = pathlib.Path.home()
     (home / ".vcspull.yaml").unlink()
+    user_dir = home / ".config" / "vcspull"
+    user_dir.mkdir(parents=True)
     write_config(
-        home / ".vcspull.json", '{"~/existing/": {"a": "git+https://e.com/a"}}'
+        user_dir / "existing.json", '{"~/existing/": {"a": "git+https://e.com/a"}}'
     )
     escaping = _escaping(scoped_cli)
     before = escaping.read_text(encoding="utf-8")
@@ -365,7 +450,7 @@ def test_discover_and_add_guard_project_targets(
     (scoped_cli.parent / ".vcspull.yaml").unlink()
     (scoped_cli / ".vcspull.yaml").unlink()
 
-    (home / ".vcspull.json").unlink()
+    (user_dir / "existing.json").unlink()
     write_config(
         home / ".vcspull.yaml",
         "~/w/:\n  a: {repo: git+https://e.com/a, alias: x}\n  x: git+https://e.com/x\n",
@@ -882,3 +967,128 @@ def test_file_argument_that_cannot_be_read_is_one_line(
     captured = capsys.readouterr()
     assert (status, captured.out) == (1, "")
     assert captured.err == f"vcspull: {name}: {reason}\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["add", "git+https://github.com/pallets/click.git", "-w", "~/code/", "--yes"],
+        ["discover", "~/code", "--yes"],
+        ["fmt", "--write"],
+        ["migrate", "--write"],
+    ],
+    ids=lambda command: command[0],
+)
+def test_commands_that_write_use_a_json_dotfile(
+    command: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``~/.vcspull.json`` is edited, and no YAML file appears beside it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    dotfile = write_config(
+        tmp_path / ".vcspull.json",
+        '{"~/code/": {"flask": {"url": "git+https://github.com/pallets/flask.git",'
+        ' "rev": "main"}}}',
+    )
+    before = dotfile.read_text(encoding="utf-8")
+    click = tmp_path / "code" / "click"
+    subprocess.run(["git", "init", "--quiet", str(click)], check=True)
+    subprocess.run(
+        ["git", "-C", str(click), "remote", "add", "origin", "https://e.com/click"],
+        check=True,
+    )
+
+    with contextlib.suppress(SystemExit):
+        cli(command)
+
+    assert dotfile.read_text(encoding="utf-8") != before
+    assert not (tmp_path / ".vcspull.yaml").exists()
+    capsys.readouterr()
+    cli(["list", "--json"])
+    assert "flask" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["list"],
+        ["sync", "--all", "--dry-run"],
+        ["fmt"],
+        ["fmt", "--all"],
+        ["migrate"],
+        ["migrate", "--all"],
+        ["add", "git+https://e.com/x.git", "-w", "~/code/", "--yes"],
+        ["discover", "~/code", "--yes"],
+        ["import", "github", "someone", "-w", "~/code/", "--yes"],
+        ["search", "flask"],
+        ["status"],
+        ["worktree", "list"],
+        ["config", "ls"],
+    ],
+    ids=" ".join,
+)
+def test_two_home_dotfiles_are_both_named(
+    command: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every command names the two files and says what to do about them."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "code").mkdir()
+    write_config(tmp_path / ".vcspull.yaml", "{}\n")
+    write_config(tmp_path / ".vcspull.json", "{}\n")
+
+    with pytest.raises(SystemExit) as error:
+        cli(command)
+
+    assert error.value.code == 1
+    printed = capsys.readouterr()
+    message = (
+        "found both ~/.vcspull.yaml and ~/.vcspull.json; "
+        "merge them into one, or pass one with --file\n"
+    )
+    if command[0] == "import":
+        assert printed.out == f"✗ {message}"
+    else:
+        assert printed.err == f"vcspull: {message}"
+
+
+@pytest.mark.parametrize("command", ["add", "discover", "fmt", "migrate", "import"])
+def test_help_names_both_home_files(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default for ``--file`` is whichever home file exists."""
+    arguments = [command, "github"] if command == "import" else [command]
+    with contextlib.suppress(SystemExit):
+        cli([*arguments, "--help"])
+    printed = " ".join(capsys.readouterr().out.split())
+    assert "(default: ~/.vcspull.yaml or .json" in printed
+
+
+@pytest.mark.parametrize("command", ["list", "fmt"])
+@pytest.mark.parametrize("root", ["2026", "2026-01-01", "on", "null"])
+def test_workspace_root_that_is_not_text_is_named(
+    root: str,
+    command: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A root YAML reads as a number, say, is named the way the file spells it."""
+    config_file = write_config(
+        tmp_path / "repos.yaml",
+        f"~/code/:\n  flask: git+https://e.com/flask\n{root}:\n  a: git+https://e.com/a\n",
+    )
+
+    with pytest.raises(SystemExit) as error:
+        cli([command, "--file", str(config_file)])
+
+    assert error.value.code == 1
+    printed = capsys.readouterr()
+    assert (
+        "repos.yaml: the workspace root on line 3 is not read as text; "
+        f"write it as '{root}'\n"
+    ) in printed.out + printed.err

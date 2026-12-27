@@ -204,3 +204,14 @@ def test_duplicate_aware_reader_ignores_nested_list_mappings(
 
     # No duplicates at all in this config
     assert reader.duplicate_sections == {}
+
+
+def test_bare_tilde_is_the_home_directory(tmp_path: pathlib.Path) -> None:
+    """A root YAML reads as null merges with one spelled ``'~'``."""
+    config_path = _write(tmp_path, "config.yaml", "~:\n  a: u\n'~':\n  b: v\n")
+
+    reader = DuplicateAwareConfigReader.from_file(config_path)
+
+    assert reader.content == {"~": {"b": "v"}}
+    assert reader.duplicate_sections == {"~": [{"a": "u"}, {"b": "v"}]}
+    assert reader.top_level_items == [("~", {"a": "u"}), ("~", {"b": "v"})]

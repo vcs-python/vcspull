@@ -1838,7 +1838,7 @@ URL_ADD_FIXTURES: list[UrlAddFixture] = [
         prompt_response=None,
         assume_yes=True,
         expected_name="flask",
-        expected_workspace="./",
+        expected_workspace="~/",
         expected_url="git+https://github.com/pallets/flask.git",
         expected_written=True,
     ),

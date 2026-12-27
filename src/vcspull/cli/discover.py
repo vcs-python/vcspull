@@ -205,7 +205,7 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help=(
             "path to config file to write "
-            "(default: ~/.vcspull.yaml, else ./.vcspull.yaml)"
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
         ),
     )
     parser.add_argument(
@@ -428,7 +428,7 @@ def discover_repos(
             pathlib.Path(config_file_path_str)
         )
     else:
-        home_configs = find_home_config_files(filetype=["yaml"])
+        home_configs = find_home_config_files()
         if not home_configs:
             config_file_path = cwd / ".vcspull.yaml"
             log.info(
@@ -436,11 +436,6 @@ def discover_repos(
                 colors.info("i"),
                 colors.muted(str(PrivatePath(config_file_path))),
             )
-        elif len(home_configs) > 1:
-            log.error(
-                "Multiple home_config files found, please specify one with -f/--file",
-            )
-            return 0
         else:
             config_file_path = home_configs[0]
 

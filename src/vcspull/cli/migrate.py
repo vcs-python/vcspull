@@ -26,7 +26,6 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
 )
-from vcspull.exc import MultipleConfigError
 from vcspull.validator import misplaced_conditions
 
 log = logging.getLogger(__name__)
@@ -39,7 +38,10 @@ def create_migrate_subparser(parser: argparse.ArgumentParser) -> None:
         "--file",
         dest="config",
         metavar="FILE",
-        help="path to config file (default: ~/.vcspull.yaml, else ./.vcspull.yaml)",
+        help=(
+            "path to config file "
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+        ),
     )
     parser.add_argument(
         "--write",
@@ -344,23 +346,15 @@ def migrate_config_file(
     -------
     int
         Zero on success, one when discovery or any migration fails.
+
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When both home files exist and *config_file_path_str* does not say which.
     """
     if migrate_all:
         cwd = pathlib.Path.cwd()
-        ambiguous_all = False
-        sources: tuple[scopes.ConfigSource, ...] = ()
-        try:
-            sources = scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
-            )
-        except MultipleConfigError:
-            ambiguous_all = True
-        if ambiguous_all:
-            log.error(
-                "Multiple home config files found, please specify one with -f/--file",
-            )
-            return 1
+        sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
 
         if not sources:
             log.error(
@@ -426,7 +420,7 @@ def migrate_config_file(
             pathlib.Path(config_file_path_str)
         )
     else:
-        home_configs = find_home_config_files(filetype=["yaml"])
+        home_configs = find_home_config_files()
         if not home_configs:
             local_config = pathlib.Path.cwd() / ".vcspull.yaml"
             if local_config.exists():
@@ -438,11 +432,6 @@ def migrate_config_file(
                     Style.RESET_ALL,
                 )
                 return 1
-        elif len(home_configs) > 1:
-            log.error(
-                "Multiple home config files found, please specify one with -f/--file",
-            )
-            return 1
         else:
             config_file_path = home_configs[0]
 

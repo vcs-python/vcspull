@@ -566,7 +566,7 @@ def _create_shared_parent() -> argparse.ArgumentParser:
         "--file",
         dest="config",
         metavar="FILE",
-        help="Config file to write to (default: ~/.vcspull.yaml)",
+        help="Config file to write to (default: ~/.vcspull.yaml or .json)",
     )
     output_group.add_argument(
         "--dry-run",
