@@ -113,6 +113,10 @@ Each worktree entry emits:
 ```json
 {
   "reason": "worktree",
+  "name": "myproject",
+  "alias": null,
+  "path": "~/code/myproject",
+  "workspace_root": "~/code/",
   "worktree_path": "~/code/myproject-v2.0",
   "ref_type": "tag",
   "ref_value": "v2.0.0",

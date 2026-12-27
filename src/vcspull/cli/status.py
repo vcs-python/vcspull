@@ -30,7 +30,6 @@ from vcspull._internal.sync import (
 from vcspull._internal.sync_process import stop_descendants
 from vcspull.config import (
     GroupNames,
-    filter_by_group,
     load_scoped_configs,
 )
 from vcspull.types import ConfigDict
@@ -42,8 +41,7 @@ from ._workspaces import (
     TERMS_HELP,
     add_group_argument,
     explain_selection,
-    filter_by_workspace,
-    select_by_terms,
+    select_repos,
 )
 
 log = logging.getLogger(__name__)
@@ -665,27 +663,18 @@ def status_repos(
         terms=repo_patterns or (),
         groups=groups,
     )
-    configs = filter_by_group(configs, groups)
-
-    # Filter by patterns if provided
-    unmatched: list[str] = []
-    if repo_patterns:
-        found_repos, unmatched = select_by_terms(configs, repo_patterns)
-    else:
-        # No patterns = all repos
-        found_repos = configs
+    found_repos, unmatched = select_repos(
+        configs, repo_patterns or (), groups=groups, workspace_root=workspace_root
+    )
     explain_selection(
         configs,
         unmatched,
         Colors(get_color_mode(color), sys.stderr),
         groups=groups,
+        workspace_root=workspace_root,
         config_path=config_path,
         include_project=include_project,
     )
-
-    # Further filter by workspace root if specified
-    if workspace_root:
-        found_repos = filter_by_workspace(found_repos, workspace_root)
 
     # Initialize output formatter and colors
     output_mode = get_output_mode(output_json, output_ndjson)

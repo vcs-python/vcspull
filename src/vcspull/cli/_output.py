@@ -84,6 +84,7 @@ class _PlanSummaryPayloadRequired(t.TypedDict):
     blocked: int
     errors: int
     skipped: int
+    unmatched: int
     total: int
 
 
@@ -257,6 +258,8 @@ class PlanSummary:
     skipped : int
         Repositories whose ``if:`` does not match this machine. They are not
         planned, so :meth:`total` leaves them out.
+    unmatched : int
+        Terms of the command that match no repository.
     duration_ms : int | None
         Wall-clock time spent building the plan, in milliseconds; ``None``
         when no timing was recorded, and then omitted from the payload.
@@ -268,6 +271,7 @@ class PlanSummary:
     blocked: int = 0
     errors: int = 0
     skipped: int = 0
+    unmatched: int = 0
     duration_ms: int | None = None
 
     def total(self) -> int:
@@ -302,6 +306,7 @@ class PlanSummary:
             "blocked": self.blocked,
             "errors": self.errors,
             "skipped": self.skipped,
+            "unmatched": self.unmatched,
             "total": self.total(),
         }
         if isinstance(self.duration_ms, int):

@@ -700,13 +700,9 @@ def test_sync_selects_entries_that_apply(
     [
         (["--all"], "Summary: 0 repos, 0 synced, 0 failed, 1 skipped"),
         (["flask"], "Summary: 0 repos, 0 synced, 0 failed, 1 skipped"),
-        (
-            ["--all", "--summary-only"],
-            "Summary: 0 repos, 0 synced, 0 failed, 1 skipped",
-        ),
         (["--all", "--dry-run", "--summary-only"], "0 errors (✗), 1 skipped (-)"),
     ],
-    ids=["sync", "named", "summary-only", "plan"],
+    ids=["sync", "named", "plan"],
 )
 def test_summary_counts_skipped_entries(
     arguments: list[str],
@@ -1384,7 +1380,7 @@ def test_one_group_works_on_every_machine(
 
     cli(["sync", "--dry-run", "--group", "web"])
 
-    output = capsys.readouterr().out
+    output = "".join(capsys.readouterr())
     assert ("1 to clone" if in_web else "0 to clone") in output
     assert ("~/code/flask: " in output) != in_web
     assert "the definition in \n" not in output

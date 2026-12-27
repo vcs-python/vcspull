@@ -134,6 +134,10 @@ recovery metadata, and ordered errors:
 [
   {
     "reason": "worktree",
+    "name": "myproject",
+    "alias": null,
+    "path": "~/code/myproject",
+    "workspace_root": "~/code/",
     "worktree_path": "~/code/myproject-dev",
     "ref_type": "branch",
     "ref_value": "develop",

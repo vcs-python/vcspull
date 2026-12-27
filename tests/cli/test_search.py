@@ -921,6 +921,21 @@ def test_filter_alone_says_what_to_add(
 
 
 @pytest.mark.parametrize("command", ["sync", "search"])
+@pytest.mark.parametrize("output", ["--json", "--ndjson"])
+def test_no_selection_is_an_error_where_json_is_read(
+    command: str,
+    output: str,
+    user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The help text went to the program that reads the JSON."""
+    with pytest.raises(SystemExit) as error:
+        cli([command, output])
+    assert error.value.code == 2
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("command", ["sync", "search"])
 def test_no_selection_prints_help(
     command: str,
     user_path: pathlib.Path,

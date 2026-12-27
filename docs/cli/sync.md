@@ -63,7 +63,8 @@ When stdout is piped or redirected (for example in CI logs), `vcspull sync`
 prints whole lines and no cursor escapes: `Syncing <name>` when a repository
 starts, each line of Git's progress once, as it ended up, and
 `... still syncing <name>` every 30 seconds until it finishes. With `--json` or
-`--ndjson`, only JSON goes to stdout, and log lines go to stderr.
+`--ndjson`, only JSON goes to stdout, and log lines go to stderr. Warnings and
+errors always go to stderr.
 
 ## Timeouts, interruption, and debug logs
 
@@ -176,10 +177,11 @@ is skipped with the reason, whichever way you select it. The summary counts it.
 
 ### Name, path, and URL patterns
 
-Patterns starting with `./`, `/`, `~`, or `$HOME` match checkout directory
-paths (both parent workspace directories and full repository paths); patterns
-starting with `http`, `git`, `svn`, or `hg` match configured VCS URLs; all
-other patterns match repository names and {ref}`aliases <config-aliases>`:
+Patterns starting with `./`, `../`, `/`, `~`, or `$HOME` match checkout directory
+paths (both parent workspace directories and full repository paths), and `.` is the
+current directory. Patterns starting with `http`, `git`, `svn`, or `hg` match
+configured VCS URLs. All other patterns match repository names and
+{ref}`aliases <config-aliases>`:
 
 ```console
 $ vcspull sync 'django-*'
@@ -232,7 +234,8 @@ $ vcspull sync --workspace-root ~/code/ --all
 ```
 
 The filter narrows a selection, so it needs `--all`, `--group`, or a pattern.
-Without one of them, `sync` names what is missing and exits 2.
+Without one of them, `sync` names what is missing and exits 2. If no workspace root
+matches, `sync` lists the ones you have and exits 1.
 
 ## Including worktrees
 
@@ -437,8 +440,8 @@ Live runs emit one `"reason": "sync"` object per repository (`"status"` is
 `"retained_recoveries"`, `"duration_ms"`, or `"details"`). A synced repository also
 has the `"revision"` that is now checked out and the `"previous_revision"`, which is
 `null` after a clone. Then come optional
-`"reason": "worktree-sync"` objects when `--include-worktrees` is active, and a
-closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
+`"reason": "worktree"` objects (see {ref}`cli-worktree`) when `--include-worktrees` is
+active, and a closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
 `"failed"`, `"timed_out"`, `"unmatched"`, `"skipped"`, plus `"interrupted"` and
 `"worktree_*"` counts when non-zero; `"timed_out"` is left out when there was
 nothing to sync).
@@ -513,6 +516,7 @@ $ vcspull sync --dry-run --json --all
     "blocked": 0,
     "errors": 0,
     "skipped": 0,
+    "unmatched": 0,
     "total": 2,
     "duration_ms": 8
   }
@@ -525,7 +529,7 @@ $ vcspull sync --dry-run --ndjson --all
 
 ```vcspull-output
 {"format_version": "1", "type": "operation", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "action": "clone", "detail": "missing", "url": "git+https://github.com/openai/tiktoken.git"}
-{"format_version": "1", "type": "summary", "clone": 1, "update": 0, "unchanged": 1, "blocked": 0, "errors": 0, "skipped": 0, "total": 2, "duration_ms": 7}
+{"format_version": "1", "type": "summary", "clone": 1, "update": 0, "unchanged": 1, "blocked": 0, "errors": 0, "skipped": 0, "unmatched": 0, "total": 2, "duration_ms": 7}
 ```
 
 ## Color output

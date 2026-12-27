@@ -8,6 +8,7 @@ import copy
 import dataclasses
 import enum
 import fnmatch
+import glob
 import itertools
 import json
 import logging
@@ -3593,7 +3594,8 @@ def filter_repos(
     config : dict
         the expanded repo config in :py:class:`dict` format.
     path : str, Optional
-        directory of checkout location, fnmatch pattern supported
+        directory of checkout location, fnmatch pattern supported. One that starts
+        with ``.`` counts from the current directory
     vcs_url : str, Optional
         url of vcs remote, fn match pattern supported
     name : str, Optional
@@ -3608,18 +3610,25 @@ def filter_repos(
 
     if path:
         path_str = str(path)
-        if "~" in path_str or "$" in path_str:
+        # A path from the shell names the folder that `cwd` resolves links to.
+        relative = path_str.startswith(".")
+        if relative:
+            path_str = os.path.normpath(
+                f"{glob.escape(str(pathlib.Path.cwd()))}/{path_str}"
+            )
+        elif "~" in path_str or "$" in path_str:
             path_str = str(expand_dir(pathlib.Path(path_str)))
         else:
             path_str = str(pathlib.Path(path_str))
-        repo_list.extend(
-            [
-                r
-                for r in config
-                if fnmatch.fnmatch(str(pathlib.Path(r["path"]).parent), path_str)
-                or fnmatch.fnmatch(str(r["path"]), path_str)
-            ],
-        )
+        for r in config:
+            checkout = pathlib.Path(r["path"])
+            spellings = [checkout, checkout.resolve()] if relative else [checkout]
+            if any(
+                fnmatch.fnmatch(str(spelling), path_str)
+                or fnmatch.fnmatch(str(spelling.parent), path_str)
+                for spelling in spellings
+            ):
+                repo_list.append(r)
 
     if vcs_url:
         repo_list.extend(

@@ -30,7 +30,7 @@ from vcspull._internal.worktree_sync import (
 )
 from vcspull.cli import cli
 from vcspull.cli.discover import is_git_worktree
-from vcspull.types import WorktreeConfigDict
+from vcspull.types import ConfigDict, WorktreeConfigDict
 from vcspull.validator import is_valid_config
 
 from .helpers import write_config
@@ -2531,6 +2531,32 @@ def test_prune_without_a_terminal_needs_yes(
     assert (tmp_path / "spare").is_dir()
 
 
+@pytest.mark.parametrize("action", ["list", "sync", "prune"])
+def test_worktree_json_names_the_repository(
+    action: str,
+    git_repo: GitSync,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A row that only has the path of the worktree can't be matched to an entry."""
+    git_repo.run(["tag", "v1"])
+    _add_worktrees(git_repo, tmp_path, "spare")
+    config_path = tmp_path / "repos.yaml"
+    config_path.write_text(
+        f"{git_repo.path.parent}/:\n  {git_repo.path.name}:\n"
+        f"    repo: git+file://{git_repo.path}\n"
+        "    worktrees: [{dir: named, tag: v1}]\n",
+        encoding="utf-8",
+    )
+    options = [] if action == "list" else ["--dry-run"]
+    cli(["worktree", action, "-f", str(config_path), "--json", *options])
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["reason"] == "worktree"
+    assert row["path"].endswith(f"/{git_repo.path.name}")
+    assert row["name"] == git_repo.path.name
+    assert row["workspace_root"]
+
+
 @pytest.mark.parametrize("action", ["list", "sync"])
 def test_worktree_of_a_repository_that_is_not_cloned(
     action: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -4225,6 +4251,13 @@ def test_emit_plan_entry_aligns_visible_columns_with_ansi_colors(
     formatter = OutputFormatter(OutputMode.HUMAN)
     colors = Colors(ColorMode.ALWAYS)
     refs = ("v1.0.0", "feat/long-topic")
+    repo: ConfigDict = {
+        "vcs": "git",
+        "name": "flask",
+        "path": tmp_path / "flask",
+        "url": "git+https://e.com/flask",
+        "workspace_root": str(tmp_path),
+    }
 
     for ref in refs:
         _emit_worktree_entry(
@@ -4234,6 +4267,7 @@ def test_emit_plan_entry_aligns_visible_columns_with_ansi_colors(
                 ref_value=ref,
                 action=WorktreeAction.CREATE,
             ),
+            repo,
             formatter,
             colors,
         )

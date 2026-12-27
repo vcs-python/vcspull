@@ -737,6 +737,8 @@ def _run(_args: builtins.list[str] | None) -> None:
                 search_parser.error("--workspace needs a query to search for")
             if args.groups:
                 search_parser.error("--group needs a query to search for")
+            if args.output_json or args.output_ndjson:
+                search_parser.error("--json and --ndjson need a query to search for")
             search_parser.print_help()
             return
         search_repos(

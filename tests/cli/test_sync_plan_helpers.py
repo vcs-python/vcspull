@@ -604,10 +604,12 @@ def test_sync_that_leaves_commits_behind_names_them(
 @pytest.mark.parametrize(
     ("arguments", "code", "message"),
     [
-        (["--all", "--offline"], 2, "--offline needs --dry-run"),
+        (["--all", "--offline"], 2, "only a plan can use --offline: add --dry-run"),
+        (["--all", "--long", "--fetch"], 2, "only a plan can use --fetch, --long"),
+        (["--json"], 2, "nothing selected"),
         (["nope", "--dry-run", "--exit-on-error"], 1, "No repo found in config(s) for"),
     ],
-    ids=["offline-sync", "unmatched-preview"],
+    ids=["offline-sync", "plan-options", "json-without-terms", "unmatched-preview"],
 )
 def test_sync_options_that_end_in_an_error(
     arguments: list[str],

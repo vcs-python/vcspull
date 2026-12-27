@@ -27,7 +27,6 @@ from vcspull._internal.worktree_sync import (
 from vcspull.config import (
     check_entry_homes,
     expand_dir,
-    filter_by_group,
     load_scoped_configs,
 )
 from vcspull.types import WorktreeConfigDict
@@ -40,12 +39,13 @@ from ._workspaces import (
     add_group_argument,
     drop_skipped,
     explain_selection,
-    filter_by_workspace,
-    select_by_terms,
+    select_repos,
 )
 
 if t.TYPE_CHECKING:
     from vcspull.types import ConfigDict
+
+    from ._output import JsonValue
 
 
 WORKTREE_SYMBOLS: dict[WorktreeAction, str] = {
@@ -199,26 +199,21 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         groups=args.groups,
     )
     repo_paths = {pathlib.Path(repo["path"]).resolve() for repo in configs}
-    in_groups = filter_by_group(configs, args.groups)
-
-    # Filter by patterns
-    unmatched: list[str] = []
-    if args.repo_patterns:
-        found_repos, unmatched = select_by_terms(in_groups, args.repo_patterns)
-    else:
-        found_repos = in_groups
+    found_repos, unmatched = select_repos(
+        configs,
+        args.repo_patterns or (),
+        groups=args.groups,
+        workspace_root=args.workspace_root,
+    )
     explain_selection(
         configs,
         unmatched,
         Colors(get_color_mode(args.color), sys.stderr),
         groups=args.groups,
+        workspace_root=args.workspace_root,
         config_path=config_path,
         include_project=not getattr(args, "no_project", False),
     )
-
-    # Filter by workspace root
-    if args.workspace_root:
-        found_repos = filter_by_workspace(found_repos, args.workspace_root)
 
     check_entry_homes(
         [repo for repo in found_repos if repo.get("worktrees")],
@@ -239,7 +234,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         if repo.get("worktrees") or (prune and "skip_reason" not in repo)
     ]
     found_repos = drop_skipped(considered, formatter, colors)
-    if considered and not found_repos:
+    if (considered or unmatched) and not found_repos:
         formatter.finalize()
         return
 
@@ -330,11 +325,26 @@ def _handle_list(
         )
 
         for entry in entries:
-            _emit_worktree_entry(entry, formatter, colors)
+            _emit_worktree_entry(entry, repo, formatter, colors)
+
+
+def repo_fields(repo: ConfigDict) -> dict[str, JsonValue]:
+    """Return what every JSON object about a repository says of its entry.
+
+    >>> repo_fields({"name": "x", "path": "/c/x", "workspace_root": "/c/"})
+    {'name': 'x', 'alias': None, 'path': '/c/x', 'workspace_root': '/c/'}
+    """
+    return {
+        "name": str(repo.get("name", "unknown")),
+        "alias": repo.get("alias"),
+        "path": str(PrivatePath(str(repo.get("path", "unknown")))),
+        "workspace_root": str(repo.get("workspace_root", "")),
+    }
 
 
 def _emit_worktree_entry(
     entry: WorktreePlanEntry,
+    repo: ConfigDict,
     formatter: OutputFormatter,
     colors: Colors,
 ) -> None:
@@ -344,6 +354,8 @@ def _emit_worktree_entry(
     ----------
     entry : WorktreePlanEntry
         The worktree plan entry to emit.
+    repo : ConfigDict
+        The entry of the repository that the worktree belongs to.
     formatter : OutputFormatter
         Output formatter for JSON/NDJSON/human output.
     colors : Colors
@@ -361,7 +373,8 @@ def _emit_worktree_entry(
     ...     action=WorktreeAction.CREATE,
     ... )
     >>> fmt = OutputFormatter(OutputMode.HUMAN)
-    >>> _emit_worktree_entry(entry, fmt, Colors(ColorMode.NEVER))
+    >>> repo = {"name": "flask", "path": tmp_path / "flask"}
+    >>> _emit_worktree_entry(entry, repo, fmt, Colors(ColorMode.NEVER))
       + tag:v1.0.0           ... (missing)
     """
     symbol = WORKTREE_SYMBOLS.get(entry.action, "?")
@@ -387,6 +400,7 @@ def _emit_worktree_entry(
     formatter.emit(
         {
             "reason": "worktree",
+            **repo_fields(repo),
             "worktree_path": str(PrivatePath(entry.worktree_path)),
             "ref_type": entry.ref_type,
             "ref_value": entry.ref_value,
@@ -510,9 +524,8 @@ def _handle_sync(
             formatter.emit(
                 {
                     "reason": "worktree",
+                    **repo_fields(repo),
                     "status": "error",
-                    "name": repo_name,
-                    "alias": repo.get("alias"),
                     "error": str(error),
                 }
             )
@@ -520,7 +533,7 @@ def _handle_sync(
             continue
 
         for entry in result.entries:
-            _emit_worktree_entry(entry, formatter, colors)
+            _emit_worktree_entry(entry, repo, formatter, colors)
 
         total_created += result.created
         total_updated += result.updated
@@ -591,9 +604,16 @@ def _handle_prune(
         )
         return True
 
-    def emit(path: pathlib.Path, problem: str | None, *, error: bool) -> None:
+    def emit(
+        repo: ConfigDict, path: pathlib.Path, problem: str | None, *, error: bool
+    ) -> None:
         shown = colors.muted(str(PrivatePath(path)))
-        event = {"worktree_path": str(PrivatePath(path)), "dry_run": dry_run}
+        event = {
+            "reason": "worktree",
+            **repo_fields(repo),
+            "worktree_path": str(PrivatePath(path)),
+            "dry_run": dry_run,
+        }
         if problem is None:
             formatter.emit({"action": "prune", **event})
             formatter.emit_text(
@@ -610,7 +630,7 @@ def _handle_prune(
         symbol = colors.error("✗ Not pruned:") if error else colors.warning("⚠ Kept:")
         formatter.emit_text(f"  {symbol} {shown} ({problem})")
 
-    orphans: list[tuple[pathlib.Path, pathlib.Path]] = []
+    orphans: list[tuple[ConfigDict, pathlib.Path]] = []
     kept = 0
     for repo in repos:
         repo_path = pathlib.Path(str(repo.get("path", ".")))
@@ -634,11 +654,11 @@ def _handle_prune(
         for path in found:
             if problem := reason_to_keep_worktree(repo_path, path):
                 kept += 1
-                emit(path, problem, error=False)
+                emit(repo, path, problem, error=False)
                 continue
-            orphans.append((repo_path, path))
+            orphans.append((repo, path))
             if dry_run:
-                emit(path, None, error=False)
+                emit(repo, path, None, error=False)
             elif not yes:
                 formatter.emit_text(
                     f"  {colors.warning('-')} {colors.muted(str(PrivatePath(path)))}"
@@ -669,14 +689,14 @@ def _handle_prune(
             return True
 
     failed = 0
-    for repo_path, path in orphans:
+    for repo, path in orphans:
         try:
-            remove_worktree(repo_path, path)
+            remove_worktree(pathlib.Path(repo["path"]), path)
         except exc.WorktreeError as error:
             failed += 1
-            emit(path, str(error), error=True)
+            emit(repo, path, str(error), error=True)
         else:
-            emit(path, None, error=False)
+            emit(repo, path, None, error=False)
     pruned = len(orphans) - failed
     _emit_prune_summary(formatter, colors, "Pruned", pruned, kept, failed)
     return not (kept or failed)

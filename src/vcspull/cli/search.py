@@ -16,7 +16,6 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     GroupNames,
     HandleNotice,
-    filter_by_group,
     load_scoped_configs,
 )
 from vcspull.types import ConfigDict
@@ -24,7 +23,7 @@ from vcspull.util import expand_user
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, skip_note
-from ._workspaces import add_group_argument, explain_selection, filter_by_workspace
+from ._workspaces import add_group_argument, explain_selection, select_repos
 
 log = logging.getLogger(__name__)
 
@@ -765,10 +764,7 @@ def search_repos(
         groups=groups,
         notices_out=notices,
     )
-    configs = filter_by_group(configs, groups)
-
-    if workspace_root:
-        configs = filter_by_workspace(configs, workspace_root)
+    configs, _ = select_repos(configs, groups=groups, workspace_root=workspace_root)
 
     try:
         normalized_fields = normalize_fields(fields)

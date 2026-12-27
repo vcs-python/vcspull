@@ -1256,6 +1256,75 @@ def test_commands_select_by_the_same_terms(
         assert "two" not in captured.out
 
 
+@pytest.mark.parametrize(
+    "command", ["list", "status", "sync", "sync --dry-run", "worktree list"]
+)
+def test_a_term_outside_the_workspace_is_unmatched(
+    command: str, cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With ``--workspace``, a mistyped name passed for one that selects nothing."""
+    write_config(
+        pathlib.Path.home() / ".vcspull.yaml",
+        f"~/code/: {{one: {cloned}}}\n~/study/: {{two: {cloned}}}\n",
+    )
+    cli([*command.split(), "one", "two", "nope", "--workspace", "~/code/"])
+    printed = "".join(capsys.readouterr())
+    for term in ("two", "nope"):
+        missing = f'No repo found in config(s) for "{term}" in the workspace ~/code/'
+        assert printed.count(missing) == 1
+    if command.startswith("sync"):
+        options = ["--workspace", "~/code/", "--exit-on-error"]
+        assert _exit_status([*command.split(), "one", "two", *options]) == 1
+
+
+@pytest.mark.parametrize(
+    "command", ["list", "status", "sync --all", "search one", "worktree list"]
+)
+def test_unknown_workspace_is_an_error(
+    command: str, cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mistyped workspace root selected nothing, and the command succeeded."""
+    assert _exit_status([*command.split(), "--workspace", "~/cod/"]) == 1
+    output, error = capsys.readouterr()
+    assert output == ""
+    assert error == (
+        "vcspull: No workspace root matches '~/cod/'. "
+        "The roots are: ~/code/, ~/work/proj/vendor/\n"
+    )
+
+
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize(
+    ("folder", "term", "names"),
+    [
+        ("code", "./one", ["one"]),
+        ("code", "./*", ["one", "two"]),
+        ("code", ".", ["one", "two"]),
+        ("code/one", ".", ["one"]),
+        ("code/one", "../two", ["two"]),
+        ("study", "./*", []),
+    ],
+)
+def test_path_term_counts_from_the_current_folder(
+    folder: str,
+    term: str,
+    names: list[str],
+    linked: bool,
+    cloned: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``./*`` selected every repository, and ``./one`` none."""
+    home = pathlib.Path.home()
+    if linked:
+        (home / "disk [1]").mkdir()
+        (home / "code").symlink_to(home / "disk [1]")
+    (home / folder).mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(home / folder)
+    cli(["list", term, "--json"])
+    assert [entry["name"] for entry in json.loads(capsys.readouterr().out)] == names
+
+
 @pytest.mark.parametrize("output", ["", " --json"])
 @pytest.mark.parametrize(
     "command",

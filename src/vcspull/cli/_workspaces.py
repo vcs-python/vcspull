@@ -6,10 +6,12 @@ import fnmatch
 import pathlib
 import typing as t
 
+from vcspull import exc
 from vcspull._internal import scopes
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     canonicalize_workspace_path,
+    filter_by_group,
     filter_repos,
     unique_repos,
     workspace_root_label,
@@ -35,12 +37,46 @@ TERMS_HELP = (
     "fnmatch(3). A term that names an alias selects every repo that answers to it"
 )
 
+#: How many workspace roots the error about an unknown one lists.
+_ROOTS_SHOWN = 10
+
 NO_REPOS_FOR_TERM_MSG = 'No repo found in config(s) for "{name}"'
 
 
 def is_path_term(term: str) -> bool:
     """Return whether *term* selects by path, not by name or URL."""
-    return term.startswith(("./", "/", "~", "$HOME"))
+    return term in {".", ".."} or term.startswith(("./", "../", "/", "~", "$HOME"))
+
+
+def select_repos(
+    repos: list[ConfigDict],
+    terms: Sequence[str] = (),
+    *,
+    groups: GroupNames = (),
+    workspace_root: str | None = None,
+) -> tuple[list[ConfigDict], list[str]]:
+    """Return the *repos* that a command is asked for, and terms that match none.
+
+    An unknown group or workspace root is an error, and *terms* count as unmatched
+    if they match only outside of them.
+
+    Examples
+    --------
+    >>> repos = [
+    ...     {"name": "flask", "path": "/c/flask", "workspace_root": "/c/"},
+    ...     {"name": "click", "path": "/d/click", "workspace_root": "/d/"},
+    ... ]
+    >>> found, unmatched = select_repos(repos, ["*k", "click"], workspace_root="/c/")
+    >>> [repo["name"] for repo in found], unmatched
+    (['flask'], ['click'])
+    >>> select_repos(repos, workspace_root="/e/")
+    Traceback (most recent call last):
+        ...
+    vcspull.exc.VCSPullError: No workspace root matches '/e/'. The roots are: /c/, /d/
+    """
+    kept = {id(repo) for repo in filter_by_workspace(repos, workspace_root)}
+    found = [repo for repo in filter_by_group(repos, groups) if id(repo) in kept]
+    return select_by_terms(found, terms) if terms else (found, [])
 
 
 def select_by_terms(
@@ -81,6 +117,7 @@ def explain_selection(
     colors: Colors,
     *,
     groups: GroupNames = (),
+    workspace_root: str | None = None,
     config_path: pathlib.Path | None = None,
     include_project: bool = True,
 ) -> None:
@@ -101,12 +138,19 @@ def explain_selection(
         )
         return
     for term in unmatched:
-        write_stderr(f"{unmatched_term_text(term, colors, groups)}\n")
+        write_stderr(f"{unmatched_term_text(term, colors, groups, workspace_root)}\n")
 
 
-def unmatched_term_text(term: str, colors: Colors, groups: GroupNames = ()) -> str:
+def unmatched_term_text(
+    term: str,
+    colors: Colors,
+    groups: GroupNames = (),
+    workspace_root: str | None = None,
+) -> str:
     """Return the line for a term that selects no repository."""
     within = f" in the group {' or '.join(dict.fromkeys(groups))}" if groups else ""
+    if workspace_root:
+        within += f" in the workspace {workspace_root}"
     return f"{colors.error('✗')} {NO_REPOS_FOR_TERM_MSG.format(name=term)}{within}"
 
 
@@ -165,7 +209,13 @@ def filter_by_workspace(
     cwd: pathlib.Path | None = None,
     home: pathlib.Path | None = None,
 ) -> list[ConfigDict]:
-    """Filter repositories by workspace root pattern."""
+    """Return the *repos* under a workspace root, or under the roots of a glob.
+
+    Raises
+    ------
+    vcspull.exc.VCSPullError
+        When *repos* has entries, and none is under *workspace_root*.
+    """
     if not workspace_root:
         return repos
 
@@ -190,6 +240,17 @@ def filter_by_workspace(
                 filtered.append(repo)
         elif root_label == normalized_filter:
             filtered.append(repo)
+    if repos and not filtered:
+        roots = dict.fromkeys(
+            _repo_workspace_label(repo, cwd=cwd, home=home) for repo in repos
+        )
+        shown = ", ".join(list(roots)[:_ROOTS_SHOWN])
+        more = f", … and {len(roots) - _ROOTS_SHOWN} more"
+        msg = (
+            f"No workspace root matches {workspace_root!r}. The roots are: {shown}"
+            f"{more if len(roots) > _ROOTS_SHOWN else ''}"
+        )
+        raise exc.VCSPullError(msg)
     return filtered
 
 

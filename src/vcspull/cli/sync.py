@@ -72,7 +72,6 @@ from vcspull.config import (
     GroupNames,
     check_entry_homes,
     expand_dir,
-    filter_by_group,
     load_scoped_configs,
     migrate_repo_entry,
 )
@@ -101,9 +100,8 @@ from ._workspaces import (
     add_group_argument,
     drop_skipped,
     explain_selection,
-    filter_by_workspace,
     is_path_term,
-    select_by_terms,
+    select_repos,
     unmatched_term_text,
 )
 from .status import (
@@ -117,7 +115,7 @@ from .status import (
     map_in_threads,
     ref_label,
 )
-from .worktree import _emit_worktree_entry
+from .worktree import _emit_worktree_entry, repo_fields
 
 log = logging.getLogger(__name__)
 
@@ -1921,8 +1919,17 @@ def _sync_impl(
     Kept separate so log-file teardown runs through ``finally`` regardless of
     where the caller exits the sync.
     """
-    if offline and not dry_run:
-        msg = "--offline needs --dry-run: a sync asks the remotes"
+    for_the_plan = {
+        "--offline": offline,
+        "--fetch": fetch,
+        "--summary-only": summary_only,
+        "--long": long_view,
+        "--show-unchanged": show_unchanged,
+        "--relative-paths": relative_paths,
+    }
+    if not dry_run and any(for_the_plan.values()):
+        given = ", ".join(option for option, used in for_the_plan.items() if used)
+        msg = f"only a plan can use {given}: add --dry-run"
         if parser is not None:
             parser.error(msg)
         raise SystemExit(msg)
@@ -1934,6 +1941,8 @@ def _sync_impl(
                 parser.error(
                     "--workspace needs --all, --group, or a repository pattern"
                 )
+            if output_json or output_ndjson:
+                parser.error("nothing selected: name repositories, or add --all")
             parser.print_help()
         else:
             log.warning(
@@ -1973,36 +1982,31 @@ def _sync_impl(
         terms=name_terms,
         groups=groups,
     )
-    in_groups = filter_by_group(configs, groups)
-    unmatched: list[str] = []
-
     if sync_all and repo_patterns:
         msg = "--all cannot be combined with positional patterns"
         if parser is not None:
             parser.error(msg)
         else:
             raise SystemExit(msg)
-    if not repo_patterns:
-        # --all, or a group on its own
-        found_repos = in_groups
-    else:
-        found_repos, unmatched = select_by_terms(in_groups, repo_patterns)
+    found_repos, unmatched = select_repos(
+        configs, repo_patterns, groups=groups, workspace_root=workspace_root
+    )
     unmatched_count = len(unmatched)
     if output_mode == OutputMode.HUMAN and not summary_only:
         for term in unmatched:
-            formatter.emit_text(unmatched_term_text(term, colors, groups))
+            formatter.emit_text(
+                unmatched_term_text(term, colors, groups, workspace_root)
+            )
         unmatched = []
     explain_selection(
         configs,
         unmatched,
         Colors(get_color_mode(color), sys.stderr),
         groups=groups,
+        workspace_root=workspace_root,
         config_path=config,
         include_project=include_project,
     )
-
-    if workspace_root:
-        found_repos = filter_by_workspace(found_repos, workspace_root)
 
     check_entry_homes(
         found_repos,
@@ -2043,6 +2047,7 @@ def _sync_impl(
             found_repos, config=plan_config, progress=progress_printer
         )
         plan_result.summary.skipped = skipped
+        plan_result.summary.unmatched = unmatched_count
         plan_result.summary.duration_ms = int((time.perf_counter() - start_time) * 1000)
         progress_printer.finish()
         _emit_plan_output(
@@ -2071,7 +2076,7 @@ def _sync_impl(
                 )
 
                 for entry in wt_entries:
-                    _emit_worktree_entry(entry, formatter, colors)
+                    _emit_worktree_entry(entry, repo, formatter, colors)
                     problems += entry.action in {
                         WorktreeAction.BLOCKED,
                         WorktreeAction.ERROR,
@@ -2299,13 +2304,7 @@ def _make_sync_event(
     repo_path = str(repo.get("path", "unknown"))
     workspace_label = str(repo.get("workspace_root", ""))
     display_repo_path = str(PrivatePath(repo_path))
-    event: dict[str, JsonValue] = {
-        "reason": "sync",
-        "name": repo_name,
-        "alias": repo.get("alias"),
-        "path": display_repo_path,
-        "workspace_root": workspace_label,
-    }
+    event = {"reason": "sync", **repo_fields(repo)}
     return repo_name, repo_path, workspace_label, display_repo_path, event
 
 
@@ -2522,6 +2521,7 @@ def _sync_repo_worktrees(
 
 
 def _record_worktrees(
+    repo: ConfigDict,
     result: WorktreeSyncResult | None,
     *,
     formatter: OutputFormatter,
@@ -2532,7 +2532,7 @@ def _record_worktrees(
     if result is None:
         return False
     for entry in result.entries:
-        _emit_worktree_entry(entry, formatter, colors)
+        _emit_worktree_entry(entry, repo, formatter, colors)
     failed = result.errors + result.blocked
     if interrupted := sum(entry.status == "interrupted" for entry in result.entries):
         summary["interrupted"] = summary.get("interrupted", 0) + interrupted
@@ -2630,7 +2630,7 @@ def _run_sync_loop(
                 cancel_event=cancel_event,
             )
             wt_failed = _record_worktrees(
-                worktrees, formatter=formatter, colors=colors, summary=summary
+                repo, worktrees, formatter=formatter, colors=colors, summary=summary
             )
             if wt_interrupted or cancel_event.is_set():
                 raise KeyboardInterrupt
@@ -2859,7 +2859,11 @@ def _run_sync_parallel(
                 finish_indicator=functools.partial(indicator.finish_slot, done.slot_id),
             )
             wt_failed = _record_worktrees(
-                done.worktrees, formatter=formatter, colors=colors, summary=summary
+                done.repo,
+                done.worktrees,
+                formatter=formatter,
+                colors=colors,
+                summary=summary,
             )
             if exit_on_error and (repo_failed or wt_failed):
                 stopping = True
@@ -2927,6 +2931,7 @@ def _run_sync_parallel(
                         finish_indicator=lambda _line: False,
                     )
                     _record_worktrees(
+                        done.repo,
                         done.worktrees,
                         formatter=formatter,
                         colors=colors,
