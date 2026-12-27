@@ -323,16 +323,11 @@ class DiscoverLoadEdgeFixture(t.NamedTuple):
     """Fixture describing discover configuration loading edge cases."""
 
     test_id: str
-    mode: t.Literal["multi_home", "non_dict", "exception"]
+    mode: t.Literal["non_dict", "exception"]
     expected_log_fragment: str
 
 
 DISCOVER_LOAD_EDGE_FIXTURES: list[DiscoverLoadEdgeFixture] = [
-    DiscoverLoadEdgeFixture(
-        test_id="multiple-home-configs",
-        mode="multi_home",
-        expected_log_fragment="Multiple home_config files found",
-    ),
     DiscoverLoadEdgeFixture(
         test_id="non-dict-config",
         mode="non_dict",
@@ -851,7 +846,7 @@ def test_classify_scope(
 )
 def test_discover_config_load_edges(
     test_id: str,
-    mode: t.Literal["multi_home", "non_dict", "exception"],
+    mode: t.Literal["non_dict", "exception"],
     expected_log_fragment: str,
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,
@@ -868,48 +863,33 @@ def test_discover_config_load_edges(
     scan_dir = tmp_path / "scan"
     scan_dir.mkdir(parents=True, exist_ok=True)
 
-    if mode == "multi_home":
-        fake_paths = [tmp_path / "a.yaml", tmp_path / "b.yaml"]
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("[]\n", encoding="utf-8")
+
+    if mode == "non_dict":
         monkeypatch.setattr(
-            "vcspull.cli.discover.find_home_config_files",
-            lambda filetype=None: fake_paths,
+            "vcspull.cli.discover.DuplicateAwareConfigReader.load_with_duplicates",
+            lambda _path: (["invalid"], {}, []),
         )
-        discover_repos(
-            scan_dir_str=str(scan_dir),
-            config_file_path_str=None,
-            recursive=False,
-            workspace_root_override=None,
-            yes=True,
-            dry_run=False,
+    else:  # mode == "exception"
+
+        def _raise(_path: pathlib.Path) -> t.NoReturn:
+            error_message = "ConfigReader failed"
+            raise ValueError(error_message)
+
+        monkeypatch.setattr(
+            "vcspull.cli.discover.DuplicateAwareConfigReader.load_with_duplicates",
+            _raise,
         )
-    else:
-        config_file = tmp_path / "config.yaml"
-        config_file.write_text("[]\n", encoding="utf-8")
 
-        if mode == "non_dict":
-            monkeypatch.setattr(
-                "vcspull.cli.discover.DuplicateAwareConfigReader.load_with_duplicates",
-                lambda _path: (["invalid"], {}, []),
-            )
-        else:  # mode == "exception"
-
-            def _raise(_path: pathlib.Path) -> t.NoReturn:
-                error_message = "ConfigReader failed"
-                raise ValueError(error_message)
-
-            monkeypatch.setattr(
-                "vcspull.cli.discover.DuplicateAwareConfigReader.load_with_duplicates",
-                _raise,
-            )
-
-        discover_repos(
-            scan_dir_str=str(scan_dir),
-            config_file_path_str=str(config_file),
-            recursive=False,
-            workspace_root_override=None,
-            yes=True,
-            dry_run=False,
-        )
+    discover_repos(
+        scan_dir_str=str(scan_dir),
+        config_file_path_str=str(config_file),
+        recursive=False,
+        workspace_root_override=None,
+        yes=True,
+        dry_run=False,
+    )
 
     assert expected_log_fragment in caplog.text
 

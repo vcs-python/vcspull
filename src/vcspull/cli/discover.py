@@ -436,11 +436,6 @@ def discover_repos(
                 colors.info("i"),
                 colors.muted(str(PrivatePath(config_file_path))),
             )
-        elif len(home_configs) > 1:
-            log.error(
-                "Multiple home_config files found, please specify one with -f/--file",
-            )
-            return 0
         else:
             config_file_path = home_configs[0]
 

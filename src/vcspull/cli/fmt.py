@@ -830,6 +830,11 @@ def format_config_file(
     int
         Zero when every target file succeeds, one on discovery or validation
         errors.
+
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When both home files exist and *config_file_path_str* does not say which.
     """
     if format_all:
         cwd = pathlib.Path.cwd()
@@ -925,12 +930,6 @@ def format_config_file(
                         Style.RESET_ALL,
                     )
                     return 1
-            elif len(home_configs) > 1:
-                log.error(
-                    "Multiple home config files found, "
-                    "please specify one with -f/--file",
-                )
-                return 1
             else:
                 config_file_path = home_configs[0]
 

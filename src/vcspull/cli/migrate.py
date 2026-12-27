@@ -343,6 +343,11 @@ def migrate_config_file(
     -------
     int
         Zero on success, one when discovery or any migration fails.
+
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When both home files exist and *config_file_path_str* does not say which.
     """
     if migrate_all:
         cwd = pathlib.Path.cwd()
@@ -424,11 +429,6 @@ def migrate_config_file(
                     Style.RESET_ALL,
                 )
                 return 1
-        elif len(home_configs) > 1:
-            log.error(
-                "Multiple home config files found, please specify one with -f/--file",
-            )
-            return 1
         else:
             config_file_path = home_configs[0]
 

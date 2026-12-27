@@ -1022,6 +1022,11 @@ def test_commands_that_write_use_a_json_dotfile(
         ["migrate", "--all"],
         ["add", "git+https://e.com/x.git", "-w", "~/code/", "--yes"],
         ["discover", "~/code", "--yes"],
+        ["import", "github", "someone", "-w", "~/code/", "--yes"],
+        ["search", "flask"],
+        ["status"],
+        ["worktree", "list"],
+        ["config", "ls"],
     ],
     ids=" ".join,
 )
@@ -1041,10 +1046,15 @@ def test_two_home_dotfiles_are_both_named(
         cli(command)
 
     assert error.value.code == 1
-    assert capsys.readouterr().err == (
-        "vcspull: found both ~/.vcspull.yaml and ~/.vcspull.json; "
+    printed = capsys.readouterr()
+    message = (
+        "found both ~/.vcspull.yaml and ~/.vcspull.json; "
         "merge them into one, or pass one with --file\n"
     )
+    if command[0] == "import":
+        assert printed.out == f"✗ {message}"
+    else:
+        assert printed.err == f"vcspull: {message}"
 
 
 @pytest.mark.parametrize("command", ["list", "fmt"])

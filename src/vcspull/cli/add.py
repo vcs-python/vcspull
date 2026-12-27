@@ -520,17 +520,14 @@ class ConfigFileResolution(t.NamedTuple):
 
     Attributes
     ----------
-    path : pathlib.Path | None
-        Config file to write to, or ``None`` when the choice was ambiguous.
+    path : pathlib.Path
+        Config file to write to.
     creates_new_default : bool
         Whether writing creates a config file that did not exist yet.
-    ambiguous : bool
-        Whether several home config files matched, so none can be chosen.
     """
 
-    path: pathlib.Path | None
+    path: pathlib.Path
     creates_new_default: bool
-    ambiguous: bool
 
 
 def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResolution:
@@ -548,7 +545,12 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
     Returns
     -------
     ConfigFileResolution
-        ``path`` is ``None`` only when ``ambiguous`` is ``True``.
+        The file, and whether writing creates it.
+
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When both home files exist and *config_file_path_str* does not say which.
 
     Examples
     --------
@@ -557,8 +559,8 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
     >>> resolution = _resolve_config_file(str(tmp_path / "custom.yaml"))
     >>> resolution.path.name
     'custom.yaml'
-    >>> resolution.creates_new_default, resolution.ambiguous
-    (False, False)
+    >>> resolution.creates_new_default
+    False
 
     With no explicit path and no config in the home directory, ``add`` falls
     back to creating one in the current directory:
@@ -576,7 +578,6 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
         return ConfigFileResolution(
             path=normalize_config_file_path(pathlib.Path(config_file_path_str)),
             creates_new_default=False,
-            ambiguous=False,
         )
 
     home_configs = find_home_config_files()
@@ -587,19 +588,8 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
             creates_new_default=(
                 not local_config.exists() and not local_config.is_symlink()
             ),
-            ambiguous=False,
         )
-    if len(home_configs) > 1:
-        return ConfigFileResolution(
-            path=None,
-            creates_new_default=False,
-            ambiguous=True,
-        )
-    return ConfigFileResolution(
-        path=home_configs[0],
-        creates_new_default=False,
-        ambiguous=False,
-    )
+    return ConfigFileResolution(path=home_configs[0], creates_new_default=False)
 
 
 def _declared_workspace_labels(config_file_path: pathlib.Path) -> list[str]:
@@ -1997,8 +1987,6 @@ def _configured_for_attach(
 ) -> _ConfiguredForAttach | None:
     """Inspect loaded configs once to see if *repo_path* is already configured."""
     resolution = _resolve_config_file(getattr(args, "config", None))
-    if resolution.ambiguous or resolution.path is None:
-        return None
     include_project = not getattr(args, "no_project", False)
     expanded: dict[str, list[ConfigDict]] = {}
     problems: list[str] = []
@@ -2085,11 +2073,6 @@ def handle_add_command(args: argparse.Namespace) -> int:
             return 0
 
     resolution = _resolve_config_file(getattr(args, "config", None))
-    if resolution.ambiguous or resolution.path is None:
-        log.error(
-            "Multiple home config files found, please specify one with -f/--file",
-        )
-        return 0
     # Discovery messages stay in add_repo, which owns the write, so resolving
     # here to read declared workspace roots does not duplicate them.
     config_file_path = resolution.path
@@ -2599,11 +2582,6 @@ def add_repo(
     colors = Colors(get_color_mode(color))
     # Determine config file
     resolution = _resolve_config_file(config_file_path_str)
-    if resolution.ambiguous or resolution.path is None:
-        log.error(
-            "Multiple home config files found, please specify one with -f/--file",
-        )
-        return
     config_file_path = resolution.path
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
