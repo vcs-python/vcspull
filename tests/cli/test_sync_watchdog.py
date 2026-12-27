@@ -115,6 +115,32 @@ else:
     return install
 
 
+def test_worker_ignores_modules_in_the_current_folder(
+    git_repo: GitSync, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Syncing from inside a project never runs that project's Python files."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    ran = tmp_path / "ran"
+    source = f"open({str(ran)!r}, 'w').close()\n"
+    for name in ("json", "types", "logging"):
+        (folder / f"{name}.py").write_text(source, encoding="utf-8")
+    monkeypatch.chdir(folder)
+
+    outcome = _sync_repo_with_watchdog(
+        t.cast(
+            "t.Any",
+            {"name": "ok", "vcs": "git", "path": git_repo.path, "url": git_repo.url},
+        ),
+        progress_callback=_noop_progress,
+        timeout=30,
+        is_human=False,
+    )
+
+    assert not ran.exists()
+    assert outcome.status == "synced"
+
+
 @pytest.mark.parametrize("human", [False, True])
 def test_watchdog_returns_synced_outcome_on_success(
     git_repo: GitSync, human: bool
