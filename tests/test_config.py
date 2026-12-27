@@ -298,6 +298,19 @@ EXTRACT_WORKSPACE_FIXTURES: list[ExtractWorkspaceFixture] = [
 ]
 
 
+def test_relative_root_in_a_symlinked_directory(tmp_path: pathlib.Path) -> None:
+    """The root stays under the path that was given, and nothing asserts."""
+    (tmp_path / "real").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to("real")
+
+    [repo] = config.extract_repos(
+        {"./vendor/": {"flask": "git+https://e.com/flask"}}, cwd=link
+    )
+
+    assert repo["path"] == link / "vendor" / "flask"
+
+
 @pytest.mark.parametrize(
     list(ExtractWorkspaceFixture._fields),
     EXTRACT_WORKSPACE_FIXTURES,

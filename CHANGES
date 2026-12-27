@@ -415,7 +415,8 @@ also at a question, without a traceback.
 - {ref}`cli-fmt` and {ref}`cli-migrate` honor `NO_COLOR` and print no color codes into
   a pipe (#610).
 - Messages print `~` in place of your home directory (#608).
-- The debug log of a failed sync has the traceback.
+- The debug log of a failed sync has the traceback, and `sync -x` names that file and
+  ends its last line (#606, #607).
 
 #### Repositories named `2048` or `yes`
 

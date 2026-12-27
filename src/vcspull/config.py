@@ -98,7 +98,6 @@ def expand_dir(
 
     if not dir_.is_absolute():
         dir_ = pathlib.Path(os.path.normpath(cwd / dir_))
-        assert dir_ == pathlib.Path(cwd, dir_).resolve(strict=False)
     return dir_
 
 

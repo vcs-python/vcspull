@@ -232,6 +232,13 @@ def clamp(n: int, _min: int, _max: int) -> int:
 EXIT_ON_ERROR_MSG = "Exiting via error (--exit-on-error passed)"
 
 
+def _exit_on_error(parser: argparse.ArgumentParser | None) -> t.NoReturn:
+    """Exit with status 1, because ``--exit-on-error`` was passed."""
+    if parser is not None:
+        parser.exit(status=1, message=f"{EXIT_ON_ERROR_MSG}\n")
+    raise SystemExit(EXIT_ON_ERROR_MSG)
+
+
 #: Default wall-clock deadline for each repository in ``vcspull sync``.
 #:
 #: Kept aggressive on purpose -- a healthy fetch/pull against a warm remote is
@@ -1888,9 +1895,7 @@ def _sync_impl(
 
         formatter.finalize()
         if exit_on_error and (problems or unmatched_count):
-            if parser is not None:
-                parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-            raise SystemExit(EXIT_ON_ERROR_MSG)
+            _exit_on_error(parser)
         return
 
     if total_repos == 0:
@@ -1906,9 +1911,7 @@ def _sync_impl(
             _emit_summary(formatter, colors, summary)
             if exit_on_error and unmatched_count > 0:
                 formatter.finalize()
-                if parser is not None:
-                    parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-                raise SystemExit(EXIT_ON_ERROR_MSG)
+                _exit_on_error(parser)
         else:
             formatter.emit_text(
                 colors.warning("No repositories matched the criteria."),
@@ -1995,8 +1998,6 @@ def _sync_impl(
                     repo_timeout=repo_timeout,
                     exit_on_error=exit_on_error,
                     include_worktrees=include_worktrees,
-                    parser=parser,
-                    log_file_path=log_file_path,
                     indicator=indicator,
                     cancel_event=cancel_event,
                     yes=yes,
@@ -2073,9 +2074,7 @@ def _sync_impl(
 
     if exit_on_error and (unmatched_count > 0 or summary.get("failed", 0) > 0):
         formatter.finalize()
-        if parser is not None:
-            parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-        raise SystemExit(EXIT_ON_ERROR_MSG)
+        _exit_on_error(parser)
 
     formatter.finalize()
 
@@ -2329,8 +2328,6 @@ def _run_sync_loop(
     repo_timeout: int,
     exit_on_error: bool,
     include_worktrees: bool,
-    parser: argparse.ArgumentParser | None,
-    log_file_path: pathlib.Path | None,
     indicator: SyncStatusIndicator,
     cancel_event: CancelFlag,
     yes: bool = False,
@@ -2394,23 +2391,7 @@ def _run_sync_loop(
             raise KeyboardInterrupt
         if repo_failed:
             if exit_on_error:
-                if outcome.status == "timed_out":
-                    _emit_rerun_recipe(
-                        formatter,
-                        colors,
-                        timed_out_repos=timed_out_repos,
-                        timeout=repo_timeout,
-                    )
-                _emit_summary(formatter, colors, summary)
-                if outcome.status == "timed_out" and log_file_path is not None:
-                    formatter.emit_text(
-                        f"{colors.info('→')} Full debug log: "
-                        f"{colors.muted(str(PrivatePath(log_file_path)))}",
-                    )
-                formatter.finalize()
-                if parser is not None:
-                    parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-                raise SystemExit(EXIT_ON_ERROR_MSG) from outcome.error
+                return
             continue
 
         if include_worktrees:
@@ -2426,11 +2407,7 @@ def _run_sync_loop(
             if wt_interrupted or cancel_event.is_set():
                 raise KeyboardInterrupt
             if exit_on_error and wt_failed:
-                _emit_summary(formatter, colors, summary)
-                formatter.finalize()
-                if parser is not None:
-                    parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
-                raise SystemExit(EXIT_ON_ERROR_MSG)
+                return
 
 
 def _run_sync_parallel(

@@ -655,7 +655,8 @@ SYNC_ERRORED_REPO_FIXTURES: list[SyncErroredRepoFixture] = [
     SyncErroredRepoFixture(
         test_id="fetch-failure-exit-on-error",
         sync_args=["my_errored_repo", "--exit-on-error"],
-        expected_in_err=EXIT_ON_ERROR_MSG,
+        expected_in_out=["1 failed", "Full debug log:"],
+        expected_in_err=f"{EXIT_ON_ERROR_MSG}\n",
     ),
     SyncErroredRepoFixture(
         test_id="mixed-good-and-fetch-failure",
