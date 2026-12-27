@@ -204,7 +204,7 @@ $ vcspull list
       carries on another machine is no such error, because one script has to
       work on every machine. That covers a name that a skipped definition would
       add, and one that a definition with `if:` takes away here. It selects
-      nothing here, and a line gives the entry and the reason.
+      nothing here, and a line gives the entry, the file, and the reason.
     - A stronger entry without `if:` applies everywhere. A project file can
       lift a condition this way. An alias is protected from that, and a
       condition is not: it says where one definition applies, not what the

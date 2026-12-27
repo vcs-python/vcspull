@@ -118,8 +118,8 @@ vcspull: invalid.yaml: '~/code/python/' -> 'flask'.groups: expected a list of gr
 YAML reads some bare words as numbers or booleans. Put a name such as `2026` or
 `on` in quotes.
 
-A group that no entry is in stops the command with exit status 1. It never
-falls back to a wider selection:
+A group that no entry is in on any machine stops the command with exit status 1.
+It never falls back to a wider selection:
 
 ```vcspull-console
 $ vcspull sync --group wbe
@@ -179,9 +179,9 @@ a group this way, with the files involved. Neither reports an entry with
 `groups: []`, which is out of every group on purpose.
 
 A definition that is {ref}`skipped on this machine <config-conditions-scopes>`
-does not change the groups of one that applies. A group that only a skipped
-definition names selects nothing here. `--group` then says why and does not
-stop, so one command works on every machine.
+does not change the groups of one that applies. If the entry is in a group only
+on another machine, `--group` selects nothing here, says why, and does not stop,
+so one command works on every machine.
 
 A project's `.vcspull.yaml` can only add. While you work inside that project, it
 can put entries checked out under the project's directory into your groups, also

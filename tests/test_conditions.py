@@ -1311,8 +1311,8 @@ def test_group_named_only_for_another_machine_is_no_error(
     cli([*command.split(), "--group", "web"])
     assert "No repositories" in capsys.readouterr().out
     reason = (
-        "~/code/flask: not in the group 'web' here, because the definition that adds "
-        "it is skipped: username 'ana' does not match 'root' (see 'vcspull config ls')"
+        "~/code/flask: not in the group 'web' here, because the definition in "
+        "~/.vcspull.yaml is skipped: username 'ana' does not match 'root'"
     )
     assert caplog.messages == [reason]
 
@@ -1327,10 +1327,17 @@ def test_group_named_only_for_another_machine_is_no_error(
     [
         [f", groups: [web]{HERE}", f", groups: [docs]{ELSEWHERE}"],
         [WEB, f", groups: [docs]{ELSEWHERE}"],
+        [WEB, f", groups: []{ELSEWHERE}"],
         [f", groups: [web]{HERE}", "", ", groups: [docs]"],
         ["", "", f", groups: [web]{HERE}"],
     ],
-    ids=["one-definition-each", "taken-out-on-one", "project-adds", "project-only"],
+    ids=[
+        "one-definition-each",
+        "taken-out-on-one",
+        "emptied-on-one",
+        "project-adds",
+        "project-only",
+    ],
 )
 @pytest.mark.parametrize("user", ["ana", "root", "bob"])
 def test_one_group_works_on_every_machine(
@@ -1352,6 +1359,40 @@ def test_one_group_works_on_every_machine(
     output = capsys.readouterr().out
     assert ("1 to clone" if in_web else "0 to clone") in output
     assert ("~/code/flask: " in output) != in_web
+
+
+@pytest.mark.parametrize("user", ["ana", "root"])
+@pytest.mark.parametrize(
+    ("sections", "known"),
+    [
+        (["", f", groups: [docs]{HERE}"], True),
+        ([f", groups: [docs]{HERE}", ", groups: []"], False),
+    ],
+    ids=["one-machine-leaves", "every-machine-leaves"],
+)
+def test_two_sections_decide_the_same_on_every_machine(
+    sections: list[str],
+    known: bool,
+    user: str,
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A section without ``if:`` that states groups replaces them everywhere."""
+    monkeypatch.setenv("LOGNAME", user)
+    write_config(
+        home / ".config" / "vcspull" / "base.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}{WEB}}}}}\n",
+    )
+    write_config(
+        home / ".vcspull.yaml",
+        "".join(
+            f"{root}: {{flask: {{repo: {FLASK}{section}}}}}\n"
+            for root, section in zip(["~/code/", "$HOME/code/"], sections, strict=True)
+        ),
+    )
+
+    with contextlib.nullcontext() if known else pytest.raises(SystemExit):
+        cli(["list", "--group", "web"])
 
 
 @pytest.mark.parametrize("arguments", [[], ["--file", ".vcspull.yaml"]])

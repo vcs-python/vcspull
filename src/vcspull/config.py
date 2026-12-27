@@ -1436,10 +1436,14 @@ def _merge_files(
                 # On every machine, these replace the groups of weaker files.
                 other_groups.pop(_identity(repo), None)
         for repo in repos:
-            if "skip_reason" in repo:
-                other_groups.setdefault(_identity(repo), {}).update(
-                    dict.fromkeys(repo.get("groups", []), repo["skip_reason"])
-                )
+            named = other_groups.setdefault(_identity(repo), {})
+            for group in repo.get("groups", []):
+                if "skip_reason" in repo:
+                    named[group] = (
+                        f"{PrivatePath(file)} is skipped: {repo['skip_reason']}"
+                    )
+                else:
+                    named.setdefault(group, "")
 
         for repo in _add_up_groups(repos):
             key = _identity(repo)
@@ -1473,10 +1477,6 @@ def _merge_files(
                     )
             if "groups" in repo and not is_project:
                 grouped.setdefault(key, []).append((file, repo))
-                if "if" in repo and displaced is not None:
-                    taken = other_groups.setdefault(key, {})
-                    for name in displaced.get("groups", []):
-                        taken.setdefault(name, "")
             protected = outside.get(key) if is_project else None
             if "if" not in repo:
                 fallbacks.pop(key, None)
@@ -1526,8 +1526,13 @@ def _merge_files(
                 merged[key] = copy.copy(repo)
                 merged[key]["skipped_worktrees"] = paths
     for key, named in other_groups.items():
+        emptied = ""
+        if key in grouped and not grouped[key][-1][1]["groups"]:
+            emptied = f"{PrivatePath(grouped[key][-1][0])} has 'groups: []'"
         kept = merged[key].get("groups", [])
-        if elsewhere := {name: why for name, why in named.items() if name not in kept}:
+        if elsewhere := {
+            name: why or emptied for name, why in named.items() if name not in kept
+        }:
             merged[key] = copy.copy(merged[key])
             merged[key]["other_groups"] = elsewhere
     here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
@@ -1693,13 +1698,13 @@ def _warn_lost_groups(
 
 
 def _warn_skipped_groups(repos: Iterable[ConfigDict], groups: GroupNames) -> None:
-    """Warn about each entry that only a definition skipped here puts in *groups*.
+    """Warn about each entry that is in one of *groups* only on another machine.
 
     Examples
     --------
     >>> caplog = getfixture("caplog")
     >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
-    >>> flask["other_groups"] = {"web": "hostname 'laptop' does not match 'web-*'"}
+    >>> flask["other_groups"] = {"web": "~/.vcspull.yaml has 'groups: []'"}
     >>> django = {**flask, "path": pathlib.Path("/code/django")}
     >>> _warn_skipped_groups([flask, django], ["docs"])
     >>> _warn_skipped_groups([flask, django], ["web", "web"])
@@ -1711,12 +1716,10 @@ def _warn_skipped_groups(repos: Iterable[ConfigDict], groups: GroupNames) -> Non
             reason = repo.get("other_groups", {}).get(group)
             if reason:
                 log.warning(
-                    "%s: not in the group '%s' here, because the definition that "
-                    "adds it is skipped: %s (%s)",
+                    "%s: not in the group '%s' here, because the definition in %s",
                     PrivatePath(repo["path"]),
                     group,
                     reason,
-                    _HANDLE_POINTER,
                 )
 
 
