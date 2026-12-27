@@ -2453,7 +2453,7 @@ def test_closed_pipe_does_not_stop_a_sync(
         ("list", 0),
         ("list --file nope.yaml", 1),
         ("sync --all -x --file unreachable.yaml", 1),
-        ("import github octocat", 1),
+        ("import github octocat", 2),
         ("list --nope", 2),
     ],
 )

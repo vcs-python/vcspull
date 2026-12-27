@@ -86,6 +86,29 @@ class _InactiveTargetImporter(Importer, t.Protocol):
 _SectionT = t.TypeVar("_SectionT")
 
 
+def _count_arg(value: str) -> int:
+    """Return *value* as a number that is not negative.
+
+    Examples
+    --------
+    >>> _count_arg("0")
+    0
+    >>> _count_arg("-1")
+    Traceback (most recent call last):
+    ...
+    argparse.ArgumentTypeError: must be 0 or more (got -1)
+    """
+    try:
+        count = int(value)
+    except ValueError:
+        msg = f"must be an integer (got {value!r})"
+        raise argparse.ArgumentTypeError(msg) from None
+    if count < 0:
+        msg = f"must be 0 or more (got {count})"
+        raise argparse.ArgumentTypeError(msg)
+    return count
+
+
 class ImportAction(enum.Enum):
     """Action resolved for each repo candidate during ``vcspull import``."""
 
@@ -513,8 +536,8 @@ def _create_shared_parent() -> argparse.ArgumentParser:
         "--workspace",
         dest="workspace",
         metavar="DIR",
-        default=None,
-        help="Workspace root directory (REQUIRED)",
+        required=True,
+        help="Workspace root directory (required)",
     )
 
     # Filtering options
@@ -535,7 +558,7 @@ def _create_shared_parent() -> argparse.ArgumentParser:
     filter_group.add_argument(
         "--min-stars",
         dest="min_stars",
-        type=int,
+        type=_count_arg,
         default=0,
         metavar="N",
         help="Minimum stars (for search mode)",
@@ -555,7 +578,7 @@ def _create_shared_parent() -> argparse.ArgumentParser:
     filter_group.add_argument(
         "--limit",
         dest="limit",
-        type=int,
+        type=_count_arg,
         default=100,
         metavar="N",
         help="Maximum repositories to fetch (default: 100, 0 = no limit)",

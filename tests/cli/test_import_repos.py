@@ -3162,10 +3162,10 @@ def test_import_parser_has_sync_flag() -> None:
     from vcspull.cli.import_cmd._common import _create_shared_parent
 
     parser = argparse.ArgumentParser(parents=[_create_shared_parent()])
-    args = parser.parse_args(["--sync"])
+    args = parser.parse_args(["-w", "~", "--sync"])
     assert args.sync is True
 
-    args2 = parser.parse_args([])
+    args2 = parser.parse_args(["-w", "~"])
     assert args2.sync is False
 
 
@@ -4629,10 +4629,10 @@ def test_import_parser_has_prune_flag() -> None:
     from vcspull.cli.import_cmd._common import _create_shared_parent
 
     parser = argparse.ArgumentParser(parents=[_create_shared_parent()])
-    args = parser.parse_args(["--prune"])
+    args = parser.parse_args(["-w", "~", "--prune"])
     assert args.prune is True
 
-    args2 = parser.parse_args([])
+    args2 = parser.parse_args(["-w", "~"])
     assert args2.prune is False
 
 
@@ -4641,10 +4641,10 @@ def test_import_parser_has_prune_untracked_flag() -> None:
     from vcspull.cli.import_cmd._common import _create_shared_parent
 
     parser = argparse.ArgumentParser(parents=[_create_shared_parent()])
-    args = parser.parse_args(["--prune-untracked"])
+    args = parser.parse_args(["-w", "~", "--prune-untracked"])
     assert args.prune_untracked is True
 
-    args2 = parser.parse_args([])
+    args2 = parser.parse_args(["-w", "~"])
     assert args2.prune_untracked is False
 
 

@@ -91,10 +91,6 @@ def handle_gitlab(args: argparse.Namespace) -> int:
     int
         Exit code (0 = success).
     """
-    if args.workspace is None:
-        msg = "-w/--workspace is required"
-        raise SystemExit(msg)
-
     normalized_target = (
         args.target.strip("/") or args.target if args.mode != "search" else args.target
     )

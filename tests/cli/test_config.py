@@ -1257,6 +1257,24 @@ def test_commands_select_by_the_same_terms(
 
 
 @pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("add ~/x --depth 0", "argument --depth: must be a positive integer (got 0)"),
+        ("discover ~ --depth 0", "argument --depth: must be a positive integer"),
+        ("import gh me -w ~/c --limit -1", "argument --limit: must be 0 or more"),
+        ("import gh me -w ~/c --min-stars -1", "argument --min-stars: must be 0 or"),
+        ("import gh me", "the following arguments are required: -w/--workspace"),
+    ],
+)
+def test_impossible_value_is_a_usage_error(
+    command: str, message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every command exits 2 for these, as ``sync --jobs 0`` does."""
+    assert _exit_status(command.split()) == 2
+    assert f"error: {message}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
     "command", ["list", "status", "sync", "sync --dry-run", "worktree list"]
 )
 def test_a_term_outside_the_workspace_is_unmatched(

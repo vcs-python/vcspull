@@ -149,7 +149,9 @@ They were on standard output, among the results. JSON output has not changed.
 - `vcspull sync --dry-run -x` exits 1 if the sync would fail.
 - {ref}`cli-search` exits 1 if the pattern is not a valid regular expression, which
   used to print a warning into the JSON output (#655).
-- {ref}`cli-status` `--max-concurrent` below 1 and an unknown `--log-level` exit 2.
+- Values that make no sense are usage errors and exit 2: `--max-concurrent` or
+  `--depth` below 1, a negative `--limit` or `--min-stars`, an unknown `--log-level`,
+  and {ref}`cli-import` without `--workspace`.
 
 #### `~/.vcspull.yml` is a home file
 

@@ -155,6 +155,8 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
     parser : argparse.ArgumentParser
         The parser to configure
     """
+    from .sync import _positive_int_arg
+
     parser.add_argument(
         "scan_dir",
         metavar="PATH",
@@ -206,7 +208,7 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--depth",
         dest="depth",
-        type=int,
+        type=_positive_int_arg,
         metavar="N",
         help=(
             "Record 'git.depth: N' for every discovered repository "
