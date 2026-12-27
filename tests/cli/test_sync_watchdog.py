@@ -709,6 +709,28 @@ def test_rerun_recipe_is_noop_when_no_timeouts(
     assert "vcspull sync" not in captured
 
 
+def test_rerun_recipe_reads_the_same_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+) -> None:
+    """The rerun finds the repository only with the options of this run."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = tmp_path / "my repos.yaml"
+    config.write_text("~/code/:\n  slow: git+file:///slow\n", encoding="utf-8")
+    outcome = sync_process.SyncOutcome(status="timed_out", duration=2.5)
+    monkeypatch.setattr(
+        sync_module, "_sync_repo_with_watchdog", lambda *_args, **_kwargs: outcome
+    )
+
+    options = ["--no-project", "--include-worktrees"]
+    cli(["sync", "--file", str(config), *options, "--timeout", "2", "slow"])
+    out = capsys.readouterr().out
+    rerun = "vcspull sync --file ~/'my repos.yaml' --no-project --include-worktrees"
+    assert f"{rerun} --workspace ~/code --timeout 120 slow\n" in out
+    assert f"{rerun} --workspace ~/code --timeout 120 -vv slow\n" in out
+
+
 def test_rerun_recipe_scales_timeout_suggestion(
     capsys: pytest.CaptureFixture[str],
     tmp_path: pathlib.Path,

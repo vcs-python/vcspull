@@ -1488,13 +1488,15 @@ def _emit_rerun_recipe(
     *,
     timed_out_repos: list[_TimedOutRepo],
     timeout: int,
+    options: str = "",
 ) -> None:
     """Print a copyable recipe for rerunning just the timed-out repositories.
 
     Modelled on the way ``cargo``/``npm`` surface actionable next steps after
     a failure. The suggested timeout is ``max(120, timeout * 10)`` so a user
     who kept the aggressive default still gets a meaningful headroom when
-    they retry.
+    they retry. *options* are those of this run that the rerun needs too, each with a
+    space before it.
     """
     if not timed_out_repos:
         return
@@ -1544,12 +1546,11 @@ def _emit_rerun_recipe(
     ) -> str:
         workspace_arg = f"--workspace {shell_path(workspace_root)}"
         flag_str = f"--timeout {suggested_timeout}" + (" -vv" if verbose else "")
-        prefix = f"    vcspull sync {workspace_arg} {flag_str}"
+        prefix = f"    vcspull sync{options} {workspace_arg} {flag_str}"
         if len(repos) <= preview.LIST_PREVIEW_LIMIT:
             names = " ".join(shlex.quote(r.name) for r in repos)
-            candidate = f"{prefix} {names}"
-            if len(candidate) <= 80:
-                return candidate
+            if len(f"{prefix} {names}") - len(options) <= 80:
+                return f"{prefix} {names}"
         return f"{prefix} --all"
 
     formatter.emit_text("")
@@ -1567,7 +1568,7 @@ def _emit_rerun_recipe(
             f"    {colors.muted(f'# … and {more_ws}; or rerun all:')}",
         )
         formatter.emit_text(
-            f"    vcspull sync --all --timeout {suggested_timeout}",
+            f"    vcspull sync{options} --all --timeout {suggested_timeout}",
         )
 
     formatter.emit_text(
@@ -1583,7 +1584,7 @@ def _emit_rerun_recipe(
             f"    {colors.muted(f'# … and {more_ws}; or rerun all:')}",
         )
         formatter.emit_text(
-            f"    vcspull sync --all --timeout {suggested_timeout} -vv",
+            f"    vcspull sync{options} --all --timeout {suggested_timeout} -vv",
         )
 
     cloned = [
@@ -2305,11 +2306,17 @@ def _sync_impl(
         raise _SyncInterruptedAfterSummary from None
 
     _emit_summary(formatter, colors, summary)
+    rerun_options = "" if config is None else f" --file {shell_path(config)}"
+    if not include_project:
+        rerun_options += " --no-project"
+    if include_worktrees:
+        rerun_options += " --include-worktrees"
     _emit_rerun_recipe(
         formatter,
         colors,
         timed_out_repos=timed_out_repos,
         timeout=repo_timeout,
+        options=rerun_options,
     )
 
     # Surface the debug log path once, only when something went wrong, so the

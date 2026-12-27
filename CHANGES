@@ -545,6 +545,12 @@ reporting a repository that it had started, and leave that sync running.
 {ref}`cli-worktree` `sync` could leave out worktrees that it had finished. Both now
 stop their work, report each one, and exit.
 
+#### The command to retry after a timeout reads the same configuration
+
+If a repository takes too long, {ref}`cli-sync` prints a command to sync it again.
+That command now repeats `--file`, `--no-project`, and `--include-worktrees`, without
+which it could not find the repository or skipped its worktrees.
+
 #### `sync` leaves no progress rows behind (#602)
 
 In a terminal, sequential runs of {ref}`cli-sync` now clear the progress panel and
