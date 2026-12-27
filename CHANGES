@@ -321,11 +321,13 @@ and {ref}`cli-migrate` warnings, and {ref}`cli-sync` timeout rerun recipes.
 {ref}`cli-fmt` and {ref}`cli-migrate` `--all` report multiple home
 configuration files as an error instead of a traceback.
 
-#### Ctrl-C always ends a parallel `sync`
+#### Ctrl-C ends a `sync` and reports what it did
 
 If Ctrl-C arrived just as a repository finished, {ref}`cli-sync` could wait forever
-and ignore every further Ctrl-C, so it had to be killed. Runs with `--jobs 1` were
-not affected. It now stops the other repositories, prints the summary, and exits.
+and ignore every further Ctrl-C, so it had to be killed. It could also exit without
+reporting a repository that it had started, and leave that sync running.
+{ref}`cli-worktree` `sync` could leave out worktrees that it had finished. Both now
+stop their work, report each one, and exit.
 
 #### `sync` leaves no progress rows behind (#602)
 
