@@ -87,6 +87,9 @@ $ vcspull sync --all
 Want to manage multiple branches or tags of the same repository?
 See {ref}`cli-worktree` for declarative worktree support.
 
+Want to sync one set of repositories at a time, or keep one file for several
+machines? See {ref}`config-groups` and {ref}`config-conditions`.
+
 (developmental-releases)=
 
 ### Developmental releases
