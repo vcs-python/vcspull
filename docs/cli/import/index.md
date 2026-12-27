@@ -431,7 +431,8 @@ See {ref}`config-pin` for full pin configuration.
 
 ## Configuration file selection
 
-vcspull writes to `~/.vcspull.yaml` by default. Override with `-f/--file`:
+vcspull writes to `~/.vcspull.yaml` by default, or to `~/.vcspull.json` if you
+have that instead. Override with `-f/--file`:
 
 ```console
 $ vcspull import gh myuser \

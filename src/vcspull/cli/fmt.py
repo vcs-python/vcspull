@@ -35,7 +35,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
 )
-from vcspull.exc import MultipleConfigError, VCSPullError
+from vcspull.exc import VCSPullError
 from vcspull.types import ConfigStyle
 
 log = logging.getLogger(__name__)
@@ -828,20 +828,7 @@ def format_config_file(
     """
     if format_all:
         cwd = pathlib.Path.cwd()
-        ambiguous_all = False
-        sources: tuple[scopes.ConfigSource, ...] = ()
-        try:
-            sources = scopes.resolve_sources(
-                cwd=cwd,
-                include_project=include_project,
-            )
-        except MultipleConfigError:
-            ambiguous_all = True
-        if ambiguous_all:
-            log.error(
-                "Multiple home config files found, please specify one with -f/--file",
-            )
-            return 1
+        sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
 
         if not sources:
             log.error(
@@ -919,7 +906,7 @@ def format_config_file(
                 pathlib.Path(config_file_path_str)
             )
         else:
-            home_configs = find_home_config_files(filetype=["yaml"])
+            home_configs = find_home_config_files()
             if not home_configs:
                 # Try local .vcspull.yaml
                 local_config = pathlib.Path.cwd() / ".vcspull.yaml"

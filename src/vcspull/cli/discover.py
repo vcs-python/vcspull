@@ -428,7 +428,7 @@ def discover_repos(
             pathlib.Path(config_file_path_str)
         )
     else:
-        home_configs = find_home_config_files(filetype=["yaml"])
+        home_configs = find_home_config_files()
         if not home_configs:
             config_file_path = cwd / ".vcspull.yaml"
             log.info(

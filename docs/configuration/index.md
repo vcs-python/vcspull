@@ -71,7 +71,7 @@ vcspull resolves configuration from four locations across three scopes
    $ echo $XDG_CONFIG_HOME
    ```
 
-3. **Home dotfile**: `~/.vcspull.yaml` or `~/.vcspull.json`
+3. **Home dotfile**: `~/.vcspull.yaml` or `~/.vcspull.json`, not both
 4. **Project files**: `.vcspull.{yaml,yml,json}` in the working directory and
    its ancestors up to `$HOME` (or `VCSPULL_CEILING_PATHS`)
 

@@ -153,12 +153,12 @@ $ vcspull discover ~/company \
     --file ~/company/.vcspull.yaml
 ```
 
-Without `--file`, `discover` writes to `~/.vcspull.yaml` when present, or falls
-back to `./.vcspull.yaml` (creating the file if it does not exist). Project
-containment ({ref}`config-scopes`) applies to `./.vcspull.yaml`: scanning or
-writing destinations outside the current directory, or modifying an existing
-escaping `.vcspull.yaml`, requires `--file` (`-f`) such as
-`--file ~/.vcspull.yaml`.
+Without `--file`, `discover` writes to `~/.vcspull.yaml` or `~/.vcspull.json`,
+whichever exists, or falls back to `./.vcspull.yaml` (creating the file if it
+does not exist). Project containment ({ref}`config-scopes`) applies to
+`./.vcspull.yaml`: scanning or writing destinations outside the current
+directory, or modifying an existing escaping `.vcspull.yaml`, requires `--file`
+(`-f`) such as `--file ~/.vcspull.yaml`.
 
 ## Repository detection
 

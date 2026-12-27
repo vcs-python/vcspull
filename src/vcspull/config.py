@@ -559,7 +559,12 @@ def find_home_config_files(
         )
     else:
         if sum(filter(None, [has_json_config, has_yaml_config])) > 1:
-            raise exc.MultipleConfigError
+            msg = (
+                f"found both {PrivatePath(yaml_config)} and "
+                f"{PrivatePath(json_config)}; merge them into one, or pass one "
+                "with --file"
+            )
+            raise exc.MultipleConfigError(msg)
         if has_yaml_config:
             configs.append(yaml_config)
         if has_json_config:

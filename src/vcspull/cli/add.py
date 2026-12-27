@@ -579,7 +579,7 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
             ambiguous=False,
         )
 
-    home_configs = find_home_config_files(filetype=["yaml"])
+    home_configs = find_home_config_files()
     if not home_configs:
         local_config = pathlib.Path.cwd() / ".vcspull.yaml"
         return ConfigFileResolution(
