@@ -1425,13 +1425,10 @@ def _merge_files(
                 other_groups.pop(_identity(repo), None)
         for repo in repos:
             named = other_groups.setdefault(_identity(repo), {})
-            for group in repo.get("groups", []):
-                if "skip_reason" in repo:
-                    named[group] = (
-                        f"{PrivatePath(file)} is skipped: {repo['skip_reason']}"
-                    )
-                else:
-                    named.setdefault(group, "")
+            why = ""
+            if "skip_reason" in repo:
+                why = f"{PrivatePath(file)} is skipped: {repo['skip_reason']}"
+            named.update(dict.fromkeys(repo.get("groups", []), why))
 
         for repo in _add_up_groups(repos):
             key = _identity(repo)
@@ -2886,11 +2883,11 @@ def _conditional_entries(
     --------
     >>> file = tmp_path / "work.yaml"
     >>> _ = file.write_text(
-    ...     "/c/: {jq-dev: {url: 5, name: jq, if: {user: a}}, flask: {if: }}",
+    ...     "/c/: {jq-dev: {url: 5, name: jq, if: {user: a}}}\n7: {flask: {if: }}",
     ...     encoding="utf-8",
     ... )
     >>> [str(entry["path"]) for entry in _conditional_entries(file, tmp_path)]
-    ['/c/jq', '/c/flask']
+    ['/c/jq', '...7/flask']
     """
     try:
         items = DuplicateAwareConfigReader.load_items(file)

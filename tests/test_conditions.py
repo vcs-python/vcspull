@@ -1325,11 +1325,15 @@ def test_groups_come_from_definitions_that_apply(
 def test_group_named_only_for_another_machine_is_no_error(
     command: str,
     home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """One script works on every machine, and a typo still stops it."""
-    _groups_here(home, capsys, ", groups: [docs]", f", groups: [web]{ELSEWHERE}")
+    (home / "code").mkdir()
+    monkeypatch.chdir(home / "code")
+    weakest = f"{WEB}, if: {{username: bob}}"
+    _groups_here(home, capsys, weakest, f"{WEB}{ELSEWHERE}", ", groups: [docs]")
 
     cli([*command.split(), "--group", "web"])
     assert "No repositories" in capsys.readouterr().out
@@ -1383,6 +1387,8 @@ def test_one_group_works_on_every_machine(
     assert ("1 to clone" if in_web else "0 to clone") in output
     assert ("~/code/flask: " in output) != in_web
     assert "the definition in \n" not in output
+    emptied = user == "root" and "groups: []" in definitions[-1]
+    assert ("has 'groups: []'" in output) == emptied
 
 
 @pytest.mark.parametrize("user", ["ana", "root"])
