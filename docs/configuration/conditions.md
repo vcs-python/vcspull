@@ -2,17 +2,13 @@
 
 # Per-machine conditions
 
-One configuration that follows you to every machine is easy to keep up to date.
-The machines still differ: the workstation has room for everything, the laptop
-does not, and some repositories belong only where you do that work.
+Keep one configuration for all your machines, and let each machine sync only
+what belongs there. A *condition* says where an entry applies: on the
+workstation, on work machines, for one account. An entry without a condition
+applies everywhere, so skip this page if every machine should have every
+repository.
 
-A *condition* says where an entry applies. vcspull compares it with the machine
-it runs on, syncs the entries that apply, and leaves the others alone. If every
-machine should have every repository, you can stop reading; everything here is
-optional.
-
-Add `if:` to an entry, next to `repo:`. An entry that is only a URL has to be
-written with `repo:` first. In `~/.vcspull.yaml`:
+Add `if:` to an entry, next to `repo:`. In `~/.vcspull.yaml`:
 
 ```yaml
 ~/code/python/:
@@ -24,12 +20,11 @@ written with `repo:` first. In `~/.vcspull.yaml`:
     repo: git+https://github.com/pallets/flask.git
     if:
       env:
-        VCSPULL_ROLE: [web, all]
+        VCSPULL_ROLE: work
   requests: git+https://github.com/psf/requests.git
 ```
 
-On a machine named `laptop`, where `VCSPULL_ROLE` is not set, only `requests`
-applies:
+On a personal machine named `laptop`, only `requests` applies:
 
 ```vcspull-console
 $ vcspull list
@@ -38,28 +33,39 @@ $ vcspull list
 • requests → ~/code/python/requests
 ```
 
+`vcspull sync --all` clones `requests` there and leaves the other two alone.
+
+`VCSPULL_ROLE` is a name made up for this example. vcspull cannot tell which of
+your machines are for work, so you choose a variable and set it in the shell
+profile of each one:
+
+```console
+$ export VCSPULL_ROLE=work
+```
+
+`cron` and systemd do not read that profile. If they run vcspull, put
+`VCSPULL_ROLE=work` on a line of the crontab, or `Environment=VCSPULL_ROLE=work`
+in the unit.
+
 :::{warning}
 vcspull 1.69.0 through 1.74.0 refuse to load a file that uses `if:`. Older
 releases ignore the key and sync the entry everywhere. Upgrade every machine
-that shares a configuration before you add it.
+that shares the file first.
 :::
-
-{ref}`vcspull sync <cli-sync>` with `--all` prints the same reasons and clones
-`requests`. On `workstation-2` it would clone `django` as well.
 
 (config-conditions-keys)=
 
-## What a condition can compare
+## Choosing a condition
 
-| Key | Compared with |
-| --- | --- |
-| `hostname` | The name that `hostname` prints |
-| `username` | Your login name, from `LOGNAME` or `USER` if either is set |
-| `unix_group` | The names of the Unix groups you are in, as `id -Gn` prints them |
-| `env` | Environment variables, each with the value it should have |
+| Where the entry applies | Condition | Compared with |
+| --- | --- | --- |
+| Machines you know by name | `hostname: workstation-*` | What `hostname` prints, ignoring case |
+| Machines you give a role | `env: {VCSPULL_ROLE: work}` | Environment variables |
+| One account | `username: deploy` | `LOGNAME` or `USER`, or else your login name |
+| Where you may use a service | `unix_group: docker` | The group names `id -Gn` prints |
 
-An entry applies when every key under `if:` matches. Each key takes one
-pattern or a list, and one match in the list is enough:
+Every key under `if:` has to match. A key can take a list, and then one match is
+enough:
 
 ```yaml
 if:
@@ -70,37 +76,64 @@ if:
 This entry applies on `workstation-2` and on `desktop`, if you are in the
 `docker` group there.
 
-- A pattern is a glob, as in {ref}`vcspull list <cli-list>`, and has to match
-  the whole value. Quote one that starts with `*` or `[`, which mean something
-  else in YAML, and values such as `'true'` or `'1'`, which YAML does not read
-  as text.
-- Some machines print a full name such as `laptop.example.com` for `hostname`.
-  `[laptop, laptop.*]` matches both forms.
-- Hostnames ignore case. Everything else is case-sensitive.
-- A variable that is not set never matches. `'*'` matches any value, so
-  `env: {CI: '*'}` means that `CI` is set. On Windows, vcspull sees the names of
-  all variables in upper case, so write them that way.
-- Write each key under `if:` once, and list all variables under one `env:`. If
-  a key is repeated, vcspull warns and uses only the last.
+- A pattern is a glob and has to match the whole value. Quote one that starts
+  with `*` or `[`, and values such as `'true'` or `'1'`.
+- If `hostname` prints a full name such as `laptop.example.com`, write
+  `[laptop, laptop.*]`.
+- A variable that is not set never matches, so `env: {CI: '*'}` means that `CI`
+  is set.
 - There is no "not". List the machines that should have the entry, or give them
   a variable.
-- A system without Unix groups, such as Windows, never matches `unix_group`.
+- On Windows, `unix_group` never matches, and variable names have to be in upper
+  case.
 
-Some things vcspull cannot see for itself, such as which of your machines is for
-work. Choose a variable, export it in the shell profile of each machine, and
-compare with that, as `VCSPULL_ROLE` does above. `cron` and systemd do not read
-shell profiles, so set the variable for a scheduled sync too.
+Every entry needs its own `if:`. For a machine that needs only a few of many
+repositories, a separate file is shorter:
 
-vcspull reads these values itself and only compares them. A condition never runs
-a command or opens a connection. Where groups are kept on a directory server,
-the system may ask that server for their names, as it does for `id`.
+```console
+$ vcspull sync --file ~/server.yaml --all
+```
+
+(config-conditions-skipped)=
+
+## Where an entry does not apply
+
+{ref}`vcspull sync <cli-sync>` skips the entry and says why, even when you name
+it. That is not a failure, and the exit status stays 0:
+
+```vcspull-console
+$ vcspull sync flask
+- skipped ~/code/python/flask: env VCSPULL_ROLE is not set
+
+Summary: 0 repos, 0 synced, 0 failed, 1 skipped
+```
+
+To sync it anyway, set the variable for one command:
+
+```vcspull-console
+$ VCSPULL_ROLE=work vcspull sync --dry-run flask
+Plan: 1 to clone (+), 0 to update (~), 0 unchanged (✓), 0 blocked (⚠), 0 errors (✗)
+
+~/code/python/
+  + flask  ~/code/python/flask  missing
+Tip: run without --dry-run to apply.
+```
+
+- Nothing is deleted. A checkout from when the entry applied stays, and so do
+  its {ref}`worktrees <cli-worktree-prune>`. vcspull stops updating them.
+- {ref}`vcspull list <cli-list>`, {ref}`vcspull search <cli-search>`, and
+  {ref}`vcspull status <cli-status>` still show the entry with the reason, which
+  is `skip_reason` in JSON.
+- {ref}`vcspull sync --group web <config-groups-conditions>` skips the members
+  that do not apply here.
+- A reason names the variable and never prints its value, because output ends up
+  in logs.
 
 (config-conditions-errors)=
 
-## Mistakes in a condition
+## Mistakes
 
-A misspelled key is an error in every command that uses the entries, such as
-`sync` and `list`. If it were not, the entry would silently apply nowhere. If
+A misspelled key is an error in every command that uses the entries. If
 `invalid.yaml` contains:
 
 ```yaml
@@ -111,79 +144,56 @@ A misspelled key is an error in every command that uses the entries, such as
       host: laptop
 ```
 
-the message names the file, the entry, and the keys to choose from:
+the message names the entry and the keys to choose from:
 
 ```vcspull-console
 $ vcspull list --file invalid.yaml
 vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group
 ```
 
-`if:` takes these keys and never an expression, so `if: hostname == 'laptop'` is
-an error too.
+An expression such as `if: hostname == 'laptop'` is an error too, and so is a
+condition outside an entry, at the top of the file or directly under a workspace
+root.
 
-So are conditions written at the top of the file or directly under a workspace
-root. The commands that write configuration refuse such a file too. One mistake
-goes unnoticed: vcspull reads `env:` at the top of a file as a directory if one
-of its variables holds a URL, such as `http://proxy:3128`.
+A pattern that matches none of your machines is not an error, and neither is a
+misspelled variable. {ref}`vcspull status <cli-status>` prints why each entry is
+skipped.
 
-A pattern that matches no machine you own is not a mistake vcspull can see.
-{ref}`vcspull status <cli-status>` prints why each entry is skipped. For a
-hostname or a username the reason includes the name it was compared with.
+A workspace root in another user's home, such as `~deploy/code/`, stops vcspull
+on a machine without that user. Use `path: ~deploy/code/app` on the entry
+instead.
 
-(config-conditions-skipped)=
+(config-conditions-writing)=
 
-## Where an entry does not apply
+## Commands that write configuration
 
-{ref}`vcspull sync <cli-sync>` skips the entry and says why, even when you name
-it. A skipped entry is not a failure, and the exit status stays 0:
+No command writes a condition. An entry from {ref}`vcspull add <cli-add>`,
+{ref}`vcspull discover <cli-discover>`, or {ref}`vcspull import <cli-import>`
+applies on every machine until you give it an `if:`. These commands do not add
+an entry again because it is skipped here, and {ref}`vcspull fmt <cli-fmt>` and
+{ref}`vcspull migrate <cli-migrate>` keep every `if:`.
 
-```vcspull-console
-$ vcspull sync flask
-- skipped ~/code/python/flask: env VCSPULL_ROLE is not set
+(config-conditions-project)=
 
-Summary: 0 repos, 0 synced, 0 failed, 1 skipped
-```
+## Project files
 
-A condition on a variable can be met for one command:
+Inside a project, vcspull also reads the `.vcspull.yaml` the project came with
+(see {ref}`config-scopes`). It can use every condition except `env`: a server
+sees which repositories you sync, so a file from someone else could find out the
+value of a variable. Your hostname, username, and groups can be found out in the
+same way, but they are not meant to be secret. vcspull skips a project file with
+`env` and says so. If you trust it, pass it with `--file`.
 
-```vcspull-console
-$ VCSPULL_ROLE=web vcspull sync --dry-run flask
-Plan: 1 to clone (+), 0 to update (~), 0 unchanged (✓), 0 blocked (⚠), 0 errors (✗)
-
-~/code/python/
-  + flask  ~/code/python/flask  missing
-Tip: run without --dry-run to apply.
-```
-
-`LOGNAME` does the same for a username. A hostname or a group has no such
-switch: edit the entry, or put it in another file and pass that with `--file`.
-
-{ref}`vcspull list <cli-list>`, {ref}`vcspull search <cli-search>`, and
-{ref}`vcspull status <cli-status>` still show the entry, with the reason. In
-JSON it is under `skip_reason`. {ref}`vcspull worktree <cli-worktree>` leaves
-out the worktrees of the entry and prints the reason, but not in JSON.
-
-If the entry applied here before, its checkout stays where it is. vcspull no
-longer updates it and never deletes it. `status` says that it is still there,
-and does not look for uncommitted changes in it.
-{ref}`vcspull worktree prune <cli-worktree-prune>` keeps the worktrees that a
-skipped entry names.
-
-The `path:` of an entry with `if:` can be in the home of a user who exists only
-where the entry applies, such as `~deploy/app`. Do not put a workspace root
-there. On a machine without a user `deploy`, commands such as `add` and `search`
-stop at `~deploy/code/`, even if every entry in it has a `path:`.
-
-The reason for an `env` condition names the variable and never prints its value,
-because output ends up in logs.
+Conditions are a convenience, not protection. Anyone who can edit the file or
+set `LOGNAME` can change what they decide.
 
 (config-conditions-scopes)=
 
 ## A different definition for one machine
 
-Conditions are checked before files are merged (see {ref}`config-scopes`). When
-two files define the same entry, the stronger definition wins only where it
-applies.
+If you keep one file, stop here. Conditions are checked before files are merged
+(see {ref}`config-scopes`), so a stronger file can define an entry again for
+some machines only.
 
 With this in `~/.config/vcspull/base.yaml`, which is weaker than
 `~/.vcspull.yaml`:
@@ -191,14 +201,20 @@ With this in `~/.config/vcspull/base.yaml`, which is weaker than
 ```yaml
 ~/code/python/:
   flask:
-    repo: git+https://github.com/pallets/flask.git
-    git:
-      depth: 1
+    repo: git+https://github.com/ana/flask.git
 ```
 
-the first sync on a machine without the variable makes a shallow clone of
-`flask`, and the first on one with it makes a full clone, as `~/.vcspull.yaml`
-says. {ref}`vcspull config ls <cli-config>` shows which definitions are skipped
+work machines sync `flask` from `pallets`, as `~/.vcspull.yaml` says, and every
+other machine syncs the fork of `ana`. vcspull says so each time, because the
+two have different URLs:
+
+```vcspull-console
+$ vcspull list flask
+~/.vcspull.yaml does not override ~/.config/vcspull/base.yaml for '~/code/python/flask' here: env VCSPULL_ROLE is not set (url, vcs, target, or alias differs)
+• flask → ~/code/python/flask
+```
+
+{ref}`vcspull config ls <cli-config>` shows every definition that is skipped
 here:
 
 ```vcspull-console
@@ -213,70 +229,13 @@ definitions skipped here (one that applies is used, if there is one):
   ~/code/python/flask in ~/.vcspull.yaml: env VCSPULL_ROLE is not set
 ```
 
-`sync`, `list`, `search`, `status`, and `worktree` show only the definition in
-use. They also warn that the stronger one is skipped, and why, if it has another
-URL, `vcs`, branch, tag, commit, or alias. With `--json` or `--ndjson` there is
-no such warning, so check with `vcspull config ls`.
+- Put the second definition in another file. In the same file, vcspull keeps one
+  of the two, whether it applies or not.
+- A scheduled sync that forgets the variable uses the other URL, and points
+  `origin` in the checkout at it. Your commits stay. With `--json` or `--ndjson`
+  there is no warning.
+- The alias and the {ref}`groups <config-groups-scopes>` of the skipped
+  definition do not count here.
+- A stronger entry without `if:` applies everywhere.
 
-Take care with a different URL, such as a fork on one machine. If a scheduled
-sync forgets the variable, it uses the weaker definition: `origin` in the
-checkout then points at the original, and the commits of the fork stay. Where
-the fork has commits of its own and the original has moved on, `sync` fails for
-that checkout because the two diverge. An alias that only the skipped definition
-has selects nothing here, and neither does a
-{ref}`group <config-groups-scopes>` that only it names.
-
-Put the second definition in another file. Within one file, sections that spell
-a workspace root the same way are joined, and the first definition of an entry
-is kept, whether it applies or not, unless a later one is pinned. `fmt` and
-`discover` also join sections that spell it differently, such as `~/code/` and
-`~/code`. When a command writes the file back, the other definition is gone,
-with a warning.
-
-A stronger entry without `if:` applies everywhere. Unlike an alias, a
-condition in your own files does not carry over to a project file that defines
-the entry again.
-
-(config-conditions-project)=
-
-## Project files
-
-A project's `.vcspull.yaml` can use every condition except `env`. Which
-repositories a file syncs is visible to the servers it names, so a project you
-cloned could learn the value of a variable by listing one repository per guess.
-vcspull skips such a file and says so. If you trust the file, pass it with
-`--file`. Until then, `worktree prune` keeps the worktrees it names. A project
-can find out your hostname, username, or groups in the same way. vcspull accepts
-that, because they are not meant to be secret.
-
-Conditions are a convenience, not protection. Anyone who can edit the file or
-set `LOGNAME` can change what they decide.
-
-(config-conditions-writing)=
-
-## Commands that write configuration
-
-{ref}`vcspull add <cli-add>`, {ref}`vcspull discover <cli-discover>`,
-{ref}`vcspull import <cli-import>`, {ref}`vcspull fmt <cli-fmt>`, and
-{ref}`vcspull migrate <cli-migrate>` do not check conditions. An entry skipped
-here counts as configured in the same way as one that applies, and keeps its
-`if:`. That also goes for an entry in another of your files. `add`, `discover`,
-and `import` do not write a second one, because it would have no `if:` and apply
-on every machine. They cannot check a file with a YAML or JSON syntax error, and
-warn about it, except in `import` with `--json` or `--ndjson`.
-
-When two files define an entry, `add --alias` edits the stronger definition,
-also where that one is skipped, and says so if it has an `if:`. To give the
-weaker one an alias, edit its file. An alias counts as taken if an entry has it
-on any of your machines.
-
-No command writes a condition, so an entry that `add`, `discover`, or `import`
-puts in applies on every machine until you edit the file. Every entry needs its
-own `if:`, which adds up. A YAML anchor can state a condition once, but a
-command that rewrites the file may write it out again on each entry. A server
-that needs two repositories out of fifty would need a condition on the other
-forty-eight. There a file of its own is shorter:
-
-```console
-$ vcspull sync --file ~/server.yaml --all
-```
+{ref}`ADR 0004 <adr-per-machine-conditions>` has every rule and the reasons.
