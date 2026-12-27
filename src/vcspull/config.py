@@ -1700,10 +1700,11 @@ def _warn_skipped_groups(repos: Iterable[ConfigDict], groups: GroupNames) -> Non
     >>> caplog = getfixture("caplog")
     >>> flask = {"name": "flask", "path": pathlib.Path("/code/flask")}
     >>> flask["other_groups"] = {"web": "hostname 'laptop' does not match 'web-*'"}
-    >>> _warn_skipped_groups([flask], ["docs"])
-    >>> _warn_skipped_groups([flask], ["web", "web"])
-    >>> [record.getMessage().partition(",")[0] for record in caplog.records]
-    ["/code/flask: not in the group 'web' here"]
+    >>> django = {**flask, "path": pathlib.Path("/code/django")}
+    >>> _warn_skipped_groups([flask, django], ["docs"])
+    >>> _warn_skipped_groups([flask, django], ["web", "web"])
+    >>> [record.getMessage().partition(":")[0] for record in caplog.records]
+    ['/code/flask', '/code/django']
     """
     for group in dict.fromkeys(groups):
         for repo in repos:

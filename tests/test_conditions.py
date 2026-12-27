@@ -23,7 +23,7 @@ from vcspull._internal.machine import Machine
 from vcspull._internal.remotes import ImportOptions, RemoteRepo
 from vcspull.cli import cli
 from vcspull.cli.import_cmd._common import _run_import
-from vcspull.config import load_configs, load_scoped_configs
+from vcspull.config import in_active_stack, load_configs, load_scoped_configs
 
 FLASK = "git+https://github.com/pallets/flask.git"
 DJANGO = "git+https://github.com/django/django.git"
@@ -50,8 +50,8 @@ def home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.setenv("LOGNAME", "ana")
-    monkeypatch.delenv("VCSPULL_NO_PROJECT", raising=False)
-    monkeypatch.delenv("VCSPULL_ROLE", raising=False)
+    for name in ("VCSPULL_CONFIGDIR", "VCSPULL_NO_PROJECT", "VCSPULL_ROLE"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(home)
     return home
 
@@ -451,10 +451,17 @@ def test_only_a_repository_can_be_named_like_a_condition(
         assert repo["url"] == FLASK
         assert SCHEMA.is_valid(yaml.safe_load(content)), content
 
-    # vcspull cannot sync this address, which is no reason to refuse the others.
-    content = f"~/code/: {{{name}: 'ssh://git@example.com/a.git', flask: {FLASK}}}\n"
+    # vcspull cannot sync some of these, which is no reason to refuse the others.
+    for address in ("ssh://git@example.com/a.git", "git@example.com:o/a.git"):
+        content = f"~/code/: {{{name}: '{address}', flask: {FLASK}}}\n"
+        write_config(path, content)
+        assert {repo["name"] for repo in load_configs([path])} == {name, "flask"}
+        assert SCHEMA.is_valid(yaml.safe_load(content))
+
+    # Any address counts, so a variable that holds one is not told apart.
+    content = f"{name}: {{DOCKER_HOST: 'unix:///run/docker.sock'}}\n"
     write_config(path, content)
-    assert {repo["name"] for repo in load_configs([path])} == {name, "flask"}
+    assert [repo["name"] for repo in load_configs([path])] == ["DOCKER_HOST"]
     assert SCHEMA.is_valid(yaml.safe_load(content))
 
     # A workspace root without entries holds no condition either.
@@ -466,6 +473,7 @@ def test_only_a_repository_can_be_named_like_a_condition(
         f"{name}: {{default: root}}\n",
         f"{name}: {{SHELL: '*/zsh', PAGER: /bin/less}}\n",
         f"~/code/: {{{name}: root, flask: {FLASK}}}\n",
+        f"~/code/: {{{name}: /srv/git/a.git, flask: {FLASK}}}\n",
         f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n",
     ):
         write_config(path, content)
@@ -1184,35 +1192,43 @@ def test_falling_back_to_another_checkout_is_announced(
 
 
 @pytest.mark.parametrize("winner", ["", ", if: {username: ana}"], ids=["any", "here"])
+@pytest.mark.parametrize("fork", [True, False], ids=["other-url", "same-url"])
 def test_only_a_stronger_skipped_definition_is_announced(
+    fork: bool,
     winner: str,
     home: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A definition that would lose anyway changes nothing by being skipped."""
-    fork = "git+https://github.com/example/flask.git"
+    url = "git+https://github.com/example/flask.git" if fork else FLASK
     configs = home / ".config" / "vcspull"
     write_config(configs / "base.yaml", f"~/code/: {{flask: {FLASK}}}\n")
     write_config(
         configs / "laptop.yaml",
         "~/code/: {flask: {repo: /srv/flask, vcs: git, if: {username: root}}}\n",
     )
-    skipped = "~/.config/vcspull/laptop.yaml does not override"
+    write_config(
+        configs / "server.yaml",
+        "~/code/: {flask: {repo: /opt/flask, vcs: git, if: {username: root}}}\n",
+    )
 
     cli(["list"])
-    assert skipped in caplog.text
+    assert [text.partition(" for ")[0] for text in caplog.messages] == [
+        f"~/.config/vcspull/{name}.yaml does not override ~/.config/vcspull/base.yaml"
+        for name in ("laptop", "server")
+    ]
 
     caplog.clear()
     write_config(
         configs / "workstation.yaml",
-        f"~/code/: {{flask: {{repo: '{fork}'{winner}}}}}\n",
+        f"~/code/: {{flask: {{repo: '{url}'{winner}}}}}\n",
     )
     cli(["list"])
     overrides = (
         "~/.config/vcspull/workstation.yaml overrides ~/.config/vcspull/base.yaml "
         "for '~/code/flask' (url or vcs differs)"
     )
-    assert caplog.messages == [overrides]
+    assert caplog.messages == ([overrides] if fork else [])
 
 
 def _groups_here(
@@ -1231,6 +1247,7 @@ def _groups_here(
 
 
 HERE, ELSEWHERE = ", if: {username: ana}", ", if: {username: root}"
+WEB = ", groups: [web]"
 
 
 @pytest.mark.parametrize(
@@ -1241,6 +1258,7 @@ HERE, ELSEWHERE = ", if: {username: ana}", ", if: {username: root}"
         ([f", groups: [web]{HERE}", ""], ["web"]),
         ([", groups: [web]", f", groups: [docs]{ELSEWHERE}"], ["web"]),
         ([", groups: [web]", f", groups: []{ELSEWHERE}"], ["web"]),
+        ([", groups: [web]", f", groups: [web]{ELSEWHERE}"], ["web"]),
         ([f", groups: [web]{ELSEWHERE}", ELSEWHERE], ["web"]),
         ([f", groups: [web]{ELSEWHERE}", "", ", groups: [docs]"], ["docs"]),
         ([", groups: [web]", "", f", groups: [docs]{ELSEWHERE}"], ["web"]),
@@ -1251,6 +1269,7 @@ HERE, ELSEWHERE = ", if: {username: ana}", ", if: {username: root}"
         "weaker-applies",
         "stronger-skipped",
         "emptied-elsewhere",
+        "same-elsewhere",
         "both-skipped",
         "project-adds",
         "project-skipped",
@@ -1273,6 +1292,7 @@ def test_groups_come_from_definitions_that_apply(
     for group in groups:
         cli(["list", "--group", group])
         assert "flask" in capsys.readouterr().out
+    assert "not in the group" not in caplog.text
     cli(["config", "ls"])
     assert "groups lost" not in capsys.readouterr().out
     assert "left out of the group" not in caplog.text
@@ -1299,16 +1319,18 @@ def test_group_named_only_for_another_machine_is_no_error(
     with pytest.raises(SystemExit) as stopped:
         cli([*command.split(), "--group", "wbe"])
     assert stopped.value.code == 1
-    assert "'wbe'; groups in effect: docs" in capsys.readouterr().err
+    assert "'wbe'; groups in effect: docs\n" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
     "definitions",
     [
         [f", groups: [web]{HERE}", f", groups: [docs]{ELSEWHERE}"],
-        [", groups: [web]", f", groups: [docs]{ELSEWHERE}"],
+        [WEB, f", groups: [docs]{ELSEWHERE}"],
+        [f", groups: [web]{HERE}", "", ", groups: [docs]"],
+        ["", "", f", groups: [web]{HERE}"],
     ],
-    ids=["one-definition-each", "taken-out-on-one"],
+    ids=["one-definition-each", "taken-out-on-one", "project-adds", "project-only"],
 )
 @pytest.mark.parametrize("user", ["ana", "root", "bob"])
 def test_one_group_works_on_every_machine(
@@ -1318,15 +1340,18 @@ def test_one_group_works_on_every_machine(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """It selects nothing where a definition with ``if:`` states other groups."""
+    """Where the entry is not in the group, a line says why and nothing stops."""
     monkeypatch.setenv("LOGNAME", user)
+    (home / "code").mkdir()
+    monkeypatch.chdir(home / "code")
     in_web = "web" in _groups_here(home, capsys, *definitions)
-    assert in_web == (user == "ana" or (user == "bob" and HERE not in definitions[0]))
+    assert in_web == (user == "ana" or (user == "bob" and definitions[0] == WEB))
 
     cli(["sync", "--dry-run", "--group", "web"])
 
-    planned = "1 to clone" if in_web else "0 to clone"
-    assert planned in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert ("1 to clone" if in_web else "0 to clone") in output
+    assert ("~/code/flask: " in output) != in_web
 
 
 @pytest.mark.parametrize("arguments", [[], ["--file", ".vcspull.yaml"]])
@@ -1375,8 +1400,11 @@ def test_group_that_no_machine_gets_is_unknown(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A stronger list that applies everywhere replaces the skipped one for good."""
-    _groups_here(home, capsys, f", groups: [web]{ELSEWHERE}", ", groups: [docs]")
+    _groups_here(home, capsys, f", groups: [web]{ELSEWHERE}", "")
+    cli(["list", "--group", "web"])
+    assert "No repositories" in capsys.readouterr().out
 
+    _groups_here(home, capsys, f", groups: [web]{ELSEWHERE}", ", groups: [docs]")
     with pytest.raises(SystemExit) as stopped:
         cli(["list", "--group", "web"])
     assert stopped.value.code == 1
@@ -2026,7 +2054,7 @@ def test_mistake_in_a_file_hides_no_condition(
     ]
     write_config(
         home / ".config" / "vcspull" / "work.yaml",
-        f"~/code/: {{{', '.join(entries)}}}\n",
+        f"~/code/: {{gif: /srv/if/path.git, {', '.join(entries)}}}\n",
     )
     path = write_config(home / ".vcspull.yaml", "{}\n")
     checkout = str(home / "code" / "flask")
@@ -2115,6 +2143,45 @@ def test_naming_a_new_file_does_not_lift_a_condition(
     # Only a file that stays out of use can have a definition of its own.
     write(home / "server.yaml")
     assert "flask" in (home / "server.yaml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("command", ["add", "discover", "import"])
+def test_naming_a_linked_file_does_not_lift_a_condition(
+    command: str,
+    home: pathlib.Path,
+) -> None:
+    """Dotfiles are often edited where the link in the home directory leads."""
+    write_config(
+        home / ".config" / "vcspull" / "work.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}{ELSEWHERE}}}}}\n",
+    )
+    target = write_config(home / "dotfiles.yaml", "{}\n")
+    (home / ".vcspull.yaml").symlink_to(target)
+    checkout = str(home / "code" / "flask")
+    subprocess.run(["git", "init", "-q", checkout], check=True)
+    subprocess.run(
+        ["git", "-C", checkout, "remote", "add", "origin", FLASK[4:]], check=True
+    )
+
+    if command == "import":
+        assert _import_flask(target) == 0
+    else:
+        source = checkout if command == "add" else "~/code"
+        cli([command, source, "--file", str(target), "--yes"])
+
+    assert target.read_text(encoding="utf-8") == "{}\n"
+
+
+def test_project_file_named_without_project_files_is_not_in_use(
+    home: pathlib.Path,
+) -> None:
+    """``--no-project`` leaves it out, so ``--file`` reads it on its own."""
+    (home / "code").mkdir()
+    project = write_config(home / "code" / ".vcspull.yaml", "{}\n")
+
+    for path in (project, home / "code" / ".vcspull.json"):
+        assert in_active_stack(path, cwd=project.parent)
+        assert not in_active_stack(path, cwd=project.parent, include_project=False)
 
 
 @pytest.mark.parametrize("option", ["--file", "--no-project"])

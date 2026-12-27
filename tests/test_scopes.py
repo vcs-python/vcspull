@@ -1024,3 +1024,47 @@ def test_rogue_project_symlinks_to_user_config_stay_project(
         )
         == "project"
     )
+
+
+@pytest.mark.parametrize("include_project", [True, False])
+@pytest.mark.parametrize("config_dir", [".config/vcspull", ".vcspull", None])
+def test_new_file_is_read_if_it_would_be_found(
+    config_dir: str | None,
+    include_project: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer for a file that is not there is the one after writing it."""
+    names = [
+        "etc/new.yaml",
+        "home/.vcspull.json",
+        "home/.vcspull/new.yaml",
+        "home/.config/vcspull/new.yaml",
+        "home/.config/vcspull/notes.txt",
+        "home/server.yaml",
+        "home/code/.vcspull.yaml",
+        "home/code/app/.vcspull.yml",
+        "home/code/app/docs/.vcspull.yaml",
+        "home/code/app/server.yaml",
+    ]
+    read = set()
+    for number, name in enumerate(names):
+        home = tmp_path / str(number) / "home"
+        monkeypatch.setattr(scopes, "SYSTEM_CONFIG_DIR", home.parent / "etc")
+        environ = {"HOME": str(home)}
+        cwd = home / "code" / "app"
+        cwd.mkdir(parents=True)
+        if config_dir is not None:
+            (home / config_dir).mkdir(parents=True)
+        path = home.parent / name
+        expected = scopes.reads_new_file(
+            path, cwd=cwd, environ=environ, include_project=include_project
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+        found = scopes.resolve_sources(
+            cwd=cwd, environ=environ, include_project=include_project
+        )
+        assert expected == (path in [source.path for source in found]), name
+        read |= {name} if expected else set()
+    assert {"etc/new.yaml", "home/.vcspull.json"} < read < set(names)
