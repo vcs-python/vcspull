@@ -10,8 +10,17 @@ import pathlib
 import re
 import subprocess
 import typing as t
+import urllib.parse
 
-from libvcs import BaseSync, RecoveryToken, SyncPolicy, SyncResult, SyncTarget
+from libvcs import (
+    BaseSync,
+    RecoveryToken,
+    SyncPolicy,
+    SyncResult,
+    SyncTarget,
+    WorkingCopyPosition,
+    exc as vcs_exc,
+)
 from libvcs._internal.shortcuts import create_project
 from libvcs._internal.types import VCSLiteral
 from libvcs.sync.git import GitOptions, GitRemote, GitSync
@@ -33,10 +42,16 @@ class SyncExecution:
         Constructed libvcs synchronization backend for the repository.
     result : SyncResult
         Completed synchronization outcome, including recovery metadata.
+    before : WorkingCopyPosition | None
+        Where the checkout was, or ``None`` if the sync created it.
+    after : WorkingCopyPosition | None
+        Where the checkout is now, or ``None`` if that could not be read.
     """
 
     project: BaseSync
     result: SyncResult
+    before: WorkingCopyPosition | None = None
+    after: WorkingCopyPosition | None = None
 
 
 def create_sync_project(
@@ -69,6 +84,17 @@ def create_sync_project(
     return create_project(vcs=vcs, **arguments)
 
 
+def read_position(project: BaseSync) -> WorkingCopyPosition | None:
+    """Return where a checkout is, or ``None`` without one that can be read."""
+    if not (project.path / f".{project.bin_name}").exists():
+        # Git would answer for a checkout that the folder lies in.
+        return None
+    try:
+        return project.get_position()
+    except (OSError, ValueError, vcs_exc.LibVCSException):
+        return None
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class RemoteChange:
     """A remote URL that ``sync`` writes to an existing checkout.
@@ -76,7 +102,7 @@ class RemoteChange:
     Attributes
     ----------
     name : str
-        Remote name, such as ``origin``.
+        Remote name, such as ``origin``. Empty for Subversion, which has none.
     old : str | None
         URL in the checkout; ``None`` when the remote is missing there.
     new : str
@@ -90,6 +116,8 @@ class RemoteChange:
     'change origin from https://e.com/a.git to https://e.com/b.git'
     >>> str(RemoteChange("fork", None, "https://me:token@e.com/a.git"))
     'add remote fork https://me:***@e.com/a.git'
+    >>> str(RemoteChange("", "svn://e.com/branches/x", "svn://e.com/trunk"))
+    'switch from svn://e.com/branches/x to svn://e.com/trunk'
     """
 
     name: str
@@ -102,6 +130,8 @@ class RemoteChange:
         old, new = mask_passwords(self.old or ""), mask_passwords(self.new)
         if self.old is None:
             return f"add remote {self.name} {new}"
+        if not self.name:
+            return f"switch from {old} to {new}"
         what = f"push URL of {self.name}" if self.push else self.name
         return f"change {what} from {old} to {new}"
 
@@ -195,9 +225,14 @@ def settle_remotes(
 def remote_changes(repo: collections.abc.Mapping[str, t.Any]) -> list[RemoteChange]:
     """Return the remote URLs that ``sync`` writes when it updates a checkout.
 
-    The result is empty for a missing checkout and for Subversion. Whether
-    ``sync`` gets as far as writing them depends on the checkout policy.
+    The result is empty for a missing checkout. Whether ``sync`` gets as far as
+    writing them depends on the checkout policy.
     """
+    if (pathlib.Path(repo["path"]) / ".svn").exists():
+        project = create_sync_project(repo, vcs="svn")
+        old, new = project.get_position().ref_name, project.url.rstrip("/")
+        same = urllib.parse.unquote(old) == urllib.parse.unquote(new)
+        return [] if same else [RemoteChange("", old, new)]
     current = _read_remotes(repo)
     if current is None:
         return []
@@ -256,6 +291,10 @@ def sync_result_data(result: SyncResult) -> dict[str, t.Any]:
     }
 
 
+#: The states of local changes that libvcs has put in a stash.
+_STASHED: t.Final = frozenset({"restored", "conflicted"})
+
+
 def format_recovery_lines(
     primary: SyncResult | None,
     retained: collections.abc.Sequence[SyncResult] = (),
@@ -269,7 +308,9 @@ def format_recovery_lines(
     ...     preservation_state="restored",
     ... )
     >>> format_recovery_lines(res)
-    ['Update: completed; local changes: restored', 'Recovery retained (git): tok-1 ...']
+    ['Update: completed; local changes: restored', \
+'Recovery retained (git): tok-1 at /tmp/store/tok-1', \
+"→ 'git stash list' keeps a copy of them, libvcs:tok-1, until you drop it."]
     """
     lines: list[str] = []
     if primary is not None:
@@ -295,6 +336,11 @@ def format_recovery_lines(
             f"Recovery retained ({token.backend}): {token.id} "
             f"at {PrivatePath(token.location)}"
         )
+        if token.backend == "git" and result.preservation_state in _STASHED:
+            lines.append(
+                f"→ 'git stash list' keeps a copy of them, libvcs:{token.id}, "
+                "until you drop it."
+            )
     return lines
 
 

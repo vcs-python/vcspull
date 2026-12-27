@@ -20,7 +20,7 @@ import time
 import types
 import typing as t
 
-from libvcs import RecoveryToken, SyncConflict, SyncResult
+from libvcs import RecoveryToken, SyncConflict, SyncResult, WorkingCopyPosition
 from libvcs.sync.git import GitRemote
 from libvcs.sync.hg import HgRemote
 
@@ -53,6 +53,8 @@ class SyncOutcome:
     left_commits : tuple[tuple[str, str], ...]
         Hash and subject of commits that no branch or tag holds, which the sync
         moved away from.
+    before, after : WorkingCopyPosition | None
+        Where the checkout was and is, as far as the worker could read it.
     """
 
     status: t.Literal["synced", "failed", "timed_out"]
@@ -63,6 +65,8 @@ class SyncOutcome:
     retained_recoveries: tuple[SyncResult, ...] = ()
     worktree: dict[str, t.Any] | None = None
     left_commits: tuple[tuple[str, str], ...] = ()
+    before: WorkingCopyPosition | None = None
+    after: WorkingCopyPosition | None = None
 
 
 class CancelFlag:
@@ -163,6 +167,14 @@ def _result_from_data(data: dict[str, t.Any]) -> SyncResult:
     return result
 
 
+def _position_data(position: WorkingCopyPosition | None) -> dict[str, t.Any] | None:
+    return dataclasses.asdict(position) if position is not None else None
+
+
+def _position_from_data(data: dict[str, t.Any] | None) -> WorkingCopyPosition | None:
+    return WorkingCopyPosition(**data) if data is not None else None
+
+
 def _result_data(result: SyncResult) -> dict[str, t.Any]:
     return {"ok": result.ok, **sync_result_data(result)}
 
@@ -211,6 +223,27 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
     except subprocess.TimeoutExpired as error:
         message = "sync worker could not be stopped; repository state is unknown"
         raise RuntimeError(message) from error
+
+
+def stop_descendants(pid: int) -> None:
+    """Kill every process below *pid*, such as the helpers of a hung ``git fetch``.
+
+    They share the terminal's process group, so that Ctrl-C reaches them. That
+    leaves no group to signal without *pid* itself.
+    """
+    listing = subprocess.run(
+        ["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=False
+    ).stdout
+    children: dict[int, list[int]] = {}
+    for line in listing.splitlines():
+        child, parent = map(int, line.split())
+        children.setdefault(parent, []).append(child)
+    found = list(children.get(pid, []))
+    for child in found:
+        found.extend(children.get(child, []))
+    for child in found:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(child, signal.SIGKILL)
 
 
 def _exchange(
@@ -541,6 +574,8 @@ def run_sync_process(
         result=result,
         retained_recoveries=retained,
         worktree=terminal.get("worktree"),
+        before=_position_from_data(terminal.get("before")),
+        after=_position_from_data(terminal.get("after")),
     )
     if interrupted:
         raise SyncInterrupted(outcome)
@@ -671,6 +706,8 @@ def _main() -> None:
                     "event": "result",
                     "ok": True,
                     "result": _result_data(execution.result),
+                    "before": _position_data(execution.before),
+                    "after": _position_data(execution.after),
                 }
             )
         except KeyboardInterrupt:

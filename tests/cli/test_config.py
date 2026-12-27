@@ -1305,12 +1305,12 @@ def test_piped_sync_writes_whole_lines(
     options: list[str], cloned: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Git redraws its progress, which a file or a pipe cannot show."""
-    for _ in range(2):
+    for done in ("cloned", "up to date"):
         cli(["sync", "one", *options])
         lines = capsys.readouterr().out.split("\n")
         assert not [line for line in lines if "\r" in line]
         assert lines[-4:] == [
-            "✓ Synced one → ~/code/one",
+            f"✓ Synced one → ~/code/one ({done})",
             "",
             "Summary: 1 repos, 1 synced, 0 failed",
             "",

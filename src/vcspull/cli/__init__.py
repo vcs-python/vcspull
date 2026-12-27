@@ -729,6 +729,7 @@ def _run(_args: builtins.list[str] | None) -> None:
             max_concurrent=getattr(args, "max_concurrent", None),
             include_project=not getattr(args, "no_project", False),
             groups=args.groups,
+            timeout=args.timeout,
         )
     elif args.subparser_name == "search":
         if not args.query_terms:

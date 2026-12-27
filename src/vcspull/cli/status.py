@@ -10,18 +10,24 @@ import functools
 import logging
 import os
 import pathlib
+import queue
 import re
 import subprocess
 import sys
+import threading
 import time
 import typing as t
-from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from libvcs import SyncTarget, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
 
 from vcspull._internal.private_path import PrivatePath
-from vcspull._internal.sync import checkout_settings, create_sync_project
+from vcspull._internal.sync import (
+    checkout_settings,
+    create_sync_project,
+    remote_changes,
+)
+from vcspull._internal.sync_process import stop_descendants
 from vcspull.config import (
     GroupNames,
     filter_by_group,
@@ -45,6 +51,7 @@ log = logging.getLogger(__name__)
 ResultT = t.TypeVar("ResultT")
 
 DEFAULT_STATUS_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
+DEFAULT_STATUS_TIMEOUT = 60
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -88,6 +95,7 @@ class StatusResult(t.TypedDict):
     configured_target: bool
     policy: StatusPolicyDict | None
     drifted: bool | None
+    remote_changes: list[str]
     errors: list[StatusError]
     clean: bool | None
     branch: str | None
@@ -230,6 +238,16 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
             f"maximum concurrent status checks (default: {DEFAULT_STATUS_CONCURRENCY})"
         ),
     )
+    parser.add_argument(
+        "--timeout",
+        type=_positive_int_arg,
+        default=DEFAULT_STATUS_TIMEOUT,
+        metavar="SECONDS",
+        help=(
+            "give up on a repository that takes longer "
+            f"(default: {DEFAULT_STATUS_TIMEOUT})"
+        ),
+    )
 
 
 def map_in_threads(
@@ -237,12 +255,17 @@ def map_in_threads(
     repos: collections.abc.Sequence[ConfigDict],
     *,
     limit: int,
+    timeout: float,
     on_result: t.Callable[[ResultT], None],
+    on_timeout: t.Callable[[ConfigDict], ResultT],
 ) -> list[ResultT]:
     """Call *function* on up to *limit* repositories at once.
 
     Each check waits for git, so threads are enough. *on_result* gets the results
     as they come, for a progress line. Ctrl-C does not wait for running checks.
+
+    A check that takes more than *timeout* seconds is given up, and *on_timeout*
+    supplies its result. A hung filesystem or hook would hold up all the others.
 
     Returns
     -------
@@ -251,21 +274,58 @@ def map_in_threads(
 
     Examples
     --------
-    >>> repos = [{"name": "flask"}, {"name": "django"}]
+    >>> repos = [{"name": "flask"}, {"name": "hung"}, {"name": "django"}]
+    >>> def check(repo):
+    ...     time.sleep(5 if repo["name"] == "hung" else 0)
+    ...     return repo["name"]
     >>> seen = []
-    >>> map_in_threads(lambda repo: repo["name"], repos, limit=2, on_result=seen.append)
-    ['flask', 'django']
+    >>> map_in_threads(
+    ...     check,
+    ...     repos,
+    ...     limit=2,
+    ...     timeout=0.1,
+    ...     on_result=seen.append,
+    ...     on_timeout=lambda repo: "too late",
+    ... )
+    ['flask', 'too late', 'django']
     >>> sorted(seen)
-    ['django', 'flask']
+    ['django', 'flask', 'too late']
     """
-    executor = ThreadPoolExecutor(max_workers=limit)
-    try:
-        futures = [executor.submit(function, repo) for repo in repos]
-        for future in as_completed(futures):
-            on_result(future.result())
-        return [future.result() for future in futures]
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+    done: queue.SimpleQueue[tuple[int, t.Callable[[], ResultT]]] = queue.SimpleQueue()
+
+    def run(index: int) -> None:
+        try:
+            result = function(repos[index])
+        except Exception as error:  # noqa: BLE001 - raised again in the main thread
+            done.put((index, functools.partial(_raise, error)))
+        else:
+            done.put((index, lambda: result))
+
+    waiting = collections.deque(range(len(repos)))
+    deadlines: dict[int, float] = {}
+    results: dict[int, ResultT] = {}
+    gave_up = False
+    while waiting or deadlines:
+        while waiting and len(deadlines) < limit:
+            index = waiting.popleft()
+            deadlines[index] = time.monotonic() + timeout
+            threading.Thread(target=run, args=(index,), daemon=True).start()
+        first, deadline = next(iter(deadlines.items()))
+        try:
+            index, get_result = done.get(timeout=max(0, deadline - time.monotonic()))
+        except queue.Empty:
+            index, get_result = first, functools.partial(on_timeout, repos[first])
+            gave_up = True
+        if deadlines.pop(index, None) is not None:
+            results[index] = get_result()
+            on_result(results[index])
+    if gave_up:
+        stop_descendants(os.getpid())
+    return [results[index] for index in range(len(repos))]
+
+
+def _raise(error: Exception) -> t.NoReturn:
+    raise error
 
 
 def _run_git_command(
@@ -367,7 +427,7 @@ def describe_position(status: StatusResult) -> str:
     """Say where a checkout is, compared with what ``vcspull sync`` checks out."""
     position, target = status["position"], status["target_position"]
     if position is None:
-        return "status unavailable"
+        return "status unavailable" if not status["errors"] else ""
     if target is None:
         if status["vcs"] == "svn":
             return f"{ref_label(position)}; server not checked"
@@ -413,6 +473,45 @@ def _missing_ref(target: SyncTarget | None, position: PositionDict) -> str:
     return f"no {kind} {str(name)!r}{where} as of the last fetch"
 
 
+def _new_status(repo: ConfigDict) -> StatusResult:
+    """Return the status of a repository before anything was read."""
+    repo_path = pathlib.Path(str(repo.get("path", "")))
+    repo_name = repo.get("name", "unknown")
+    workspace_root = repo.get("workspace_root", "")
+
+    return {
+        "name": repo_name,
+        "alias": repo.get("alias"),
+        "path": str(PrivatePath(repo_path)),
+        "workspace_root": workspace_root,
+        "exists": False,
+        "is_git": False,
+        "vcs": None,
+        "position": None,
+        "target_position": None,
+        "configured_target": bool(repo.get("working_copy")),
+        "policy": None,
+        "drifted": None,
+        "remote_changes": [],
+        "errors": [],
+        "clean": None,
+        "branch": None,
+        "ahead": None,
+        "behind": None,
+        "skip_reason": repo.get("skip_reason"),
+    }
+
+
+def _timed_out_status(repo: ConfigDict, *, timeout: float) -> StatusResult:
+    """Return the status of a repository whose check took too long."""
+    status = _new_status(repo)
+    status["exists"] = True
+    status["errors"].append(
+        {"step": "timeout", "message": f"no answer within {timeout:g} seconds"}
+    )
+    return status
+
+
 def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
     """Check the status of a single repository.
 
@@ -429,30 +528,7 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         Repository status information
     """
     repo_path = pathlib.Path(str(repo.get("path", "")))
-    repo_name = repo.get("name", "unknown")
-    workspace_root = repo.get("workspace_root", "")
-
-    status: StatusResult = {
-        "name": repo_name,
-        "alias": repo.get("alias"),
-        "path": str(PrivatePath(repo_path)),
-        "workspace_root": workspace_root,
-        "exists": False,
-        "is_git": False,
-        "vcs": None,
-        "position": None,
-        "target_position": None,
-        "configured_target": bool(repo.get("working_copy")),
-        "policy": None,
-        "drifted": None,
-        "errors": [],
-        "clean": None,
-        "branch": None,
-        "ahead": None,
-        "behind": None,
-        "skip_reason": repo.get("skip_reason"),
-    }
-
+    status = _new_status(repo)
     if not _exists(repo_path):
         return status
     status["exists"] = True
@@ -481,6 +557,8 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         if expected is not None and vcs != expected:
             msg = f"configured {expected} repository contains a {vcs} checkout"
             raise ValueError(msg)  # noqa: TRY301 - report configuration with unknown state
+        if policy.drift == "follow":
+            status["remote_changes"] = [str(change) for change in remote_changes(repo)]
         project = create_sync_project(repo, vcs=vcs)
         step = "dirty"
         status["clean"] = not project.is_dirty()
@@ -490,6 +568,8 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         if detailed:
             status["branch"] = position.ref_name
         step = "target"
+        if vcs == "svn" and (target is None or str(target.rev) == "HEAD"):
+            return status  # only the server knows its newest revision
         resolved = project.resolve_target(target)
         status["target_position"] = t.cast("PositionDict", dataclasses.asdict(resolved))
         drifted = position.revision != resolved.revision
@@ -522,6 +602,8 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
             and isinstance(error, vcs_exc.CommandError)
         ):
             message = _missing_ref(target, position_read)
+        elif "git rev-parse --verify HEAD\n" in message:
+            message = "no commits yet"
         status["errors"].append({"step": step, "message": message})
 
     if vcs == "git" and status["target_position"] is not None:
@@ -544,6 +626,7 @@ def status_repos(
     max_concurrent: int | None = None,
     include_project: bool = True,
     groups: GroupNames = (),
+    timeout: float = DEFAULT_STATUS_TIMEOUT,
 ) -> None:
     """Check status of configured repositories.
 
@@ -571,6 +654,8 @@ def status_repos(
         Include ``.vcspull.*`` files found above the working directory
     groups : GroupNames
         Only repositories in at least one of these groups
+    timeout : float
+        Seconds that the check of one repository may take
     """
     # Load configs
     configs = load_scoped_configs(
@@ -612,32 +697,24 @@ def status_repos(
         formatter.finalize()
         return
 
-    # Check status of repositories (concurrent or sequential)
-    if concurrent:
-        # Enable progress for TTY human output
-        from ._output import OutputMode
+    from ._output import OutputMode
 
-        progress = StatusProgressPrinter(
-            len(found_repos),
-            colors,
-            formatter.mode == OutputMode.HUMAN and sys.stdout.isatty(),
-        )
-        start_time = time.perf_counter()
-        status_results = map_in_threads(
-            functools.partial(check_repo_status, detailed=detailed),
-            found_repos,
-            limit=max_concurrent or DEFAULT_STATUS_CONCURRENCY,
-            on_result=progress.update,
-        )
-        duration_ms = int((time.perf_counter() - start_time) * 1000)
-        progress.finish()
-    else:
-        # Sequential mode (original behavior)
-        status_results = []
-        for repo in found_repos:
-            status = check_repo_status(repo, detailed=detailed)
-            status_results.append(status)
-        duration_ms = None
+    progress = StatusProgressPrinter(
+        len(found_repos),
+        colors,
+        concurrent and formatter.mode == OutputMode.HUMAN and sys.stdout.isatty(),
+    )
+    start_time = time.perf_counter()
+    status_results = map_in_threads(
+        functools.partial(check_repo_status, detailed=detailed),
+        found_repos,
+        limit=(max_concurrent or DEFAULT_STATUS_CONCURRENCY) if concurrent else 1,
+        timeout=timeout,
+        on_result=progress.update,
+        on_timeout=functools.partial(_timed_out_status, timeout=timeout),
+    )
+    duration_ms = int((time.perf_counter() - start_time) * 1000) if concurrent else None
+    progress.finish()
 
     # Process results
     summary = {
@@ -729,18 +806,18 @@ def _format_status_line(
         status_color = colors.error(message)
     elif status["vcs"] is None:
         symbol = colors.warning("⚠")
-        status_color = colors.warning("not a supported VCS checkout")
+        reasons = [error["message"] for error in status["errors"]]
+        status_color = colors.warning(
+            "; ".join(reasons) or "not a supported VCS checkout"
+        )
     else:
-        notes = [describe_position(status)]
+        notes = [note for note in [describe_position(status)] if note]
         if status["clean"] is False:
             notes = ["dirty", *(note for note in notes if note != "up to date")]
-        # The server of a Subversion checkout is only asked by sync.
-        errors = [
-            error["message"]
-            for error in status["errors"]
-            if status["vcs"] != "svn" or status["target_position"] is not None
-        ]
+        errors = [error["message"] for error in status["errors"]]
         notes.extend(errors)
+        if status["remote_changes"]:
+            notes.append(f"sync will {', '.join(status['remote_changes'])}")
         behind_only = bool(status["behind"]) and not status["ahead"]
         if (
             errors
@@ -748,7 +825,12 @@ def _format_status_line(
             or (status["ahead"] and status["behind"] and not is_elsewhere(status))
         ):
             symbol, paint = "⚠", colors.warning
-        elif is_elsewhere(status) or behind_only:
+        elif (
+            is_elsewhere(status)
+            or behind_only
+            or status["remote_changes"]
+            or (status["vcs"] == "hg" and status["drifted"])
+        ):
             symbol, paint = "~", colors.warning
         else:
             symbol, paint = "✓", colors.success

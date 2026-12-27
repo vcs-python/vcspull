@@ -103,10 +103,7 @@ def test_status_reports_native_subversion_state(
     assert status["position"]["ref_kind"] == "url"
     assert status["position"]["revision"] == revision
     assert status["drifted"] is (False if target == "current" else None)
-    if target == "HEAD":
-        assert status["errors"][0]["step"] == "target"
-    else:
-        assert status["errors"] == []
+    assert status["errors"] == []
     (svn_repo.path / "unknown").unlink()
     plan = _build_plan_entry(repo, config=SyncPlanConfig(fetch=False, offline=True))
     assert plan.action is (
@@ -153,6 +150,7 @@ def test_status_compares_subversion_native_facts(
     monkeypatch.setattr(
         "vcspull.cli.status.create_sync_project", lambda *a, **kw: project
     )
+    monkeypatch.setattr("vcspull.cli.status.remote_changes", lambda repo: [])
     repo: t.Any = {
         "name": "project",
         "path": tmp_path,
@@ -860,7 +858,14 @@ def test_map_in_threads_keeps_order_and_limit() -> None:
         return repo["name"]
 
     seen: list[str] = []
-    results = map_in_threads(check, repos, limit=3, on_result=seen.append)
+    results = map_in_threads(
+        check,
+        repos,
+        limit=3,
+        timeout=5,
+        on_result=seen.append,
+        on_timeout=lambda repo: "too late",
+    )
 
     assert results == [repo["name"] for repo in repos]
     assert sorted(seen) == sorted(results)

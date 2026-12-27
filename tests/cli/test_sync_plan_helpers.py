@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import collections.abc as cabc
+import dataclasses
 import json
 import os
 import shutil
 import subprocess
+import sys
+import threading
+import time
 import typing as t
 
 import pytest
 from libvcs.pytest_plugin import (
     hg_remote_repo_single_commit_post_init,
     skip_if_hg_missing,
+    skip_if_svn_missing,
 )
 
 from vcspull.cli import cli
@@ -36,80 +41,64 @@ CompletedProcessArgs: t.TypeAlias = (
 
 
 class MaybeFetchFixture(t.NamedTuple):
-    """Fixture for _maybe_fetch behaviours."""
+    """Fixture for a fetch that ``sync --dry-run`` makes, with a stand-in for git."""
 
     test_id: str
-    fetch: bool
-    offline: bool
-    create_repo: bool
-    create_git_dir: bool
-    subprocess_behavior: str | None
-    expected_result: tuple[bool, str | None]
+    config: SyncPlanConfig
+    git: str | None
+    expected: tuple[bool, str | None]
 
+
+_FETCH = SyncPlanConfig(fetch=True, offline=False, timeout=5)
 
 MAYBE_FETCH_FIXTURES: list[MaybeFetchFixture] = [
     MaybeFetchFixture(
-        test_id="offline-short-circuit",
-        fetch=True,
-        offline=True,
-        create_repo=True,
-        create_git_dir=True,
-        subprocess_behavior=None,
-        expected_result=(True, None),
-    ),
-    MaybeFetchFixture(
-        test_id="no-git-directory",
-        fetch=True,
-        offline=False,
-        create_repo=True,
-        create_git_dir=False,
-        subprocess_behavior=None,
-        expected_result=(True, None),
+        test_id="ok",
+        config=_FETCH,
+        git="exit 0",
+        expected=(True, None),
     ),
     MaybeFetchFixture(
         test_id="missing-git-executable",
-        fetch=True,
-        offline=False,
-        create_repo=True,
-        create_git_dir=True,
-        subprocess_behavior="file-not-found",
-        expected_result=(False, "git executable not found"),
+        config=_FETCH,
+        git=None,
+        expected=(False, "git executable not found"),
     ),
     MaybeFetchFixture(
-        test_id="fetch-non-zero-exit",
-        fetch=True,
-        offline=False,
-        create_repo=True,
-        create_git_dir=True,
-        subprocess_behavior="non-zero",
-        expected_result=(False, "remote rejected"),
+        test_id="fails",
+        config=_FETCH,
+        git="echo rejected >&2; exit 1",
+        expected=(False, "rejected"),
     ),
     MaybeFetchFixture(
-        test_id="fetch-oserror",
-        fetch=True,
-        offline=False,
-        create_repo=True,
-        create_git_dir=True,
-        subprocess_behavior="os-error",
-        expected_result=(False, "Permission denied"),
+        test_id="fails-without-a-word",
+        config=_FETCH,
+        git="exit 3",
+        expected=(False, "git fetch failed with exit code 3"),
+    ),
+    MaybeFetchFixture(
+        test_id="never-prompts",
+        config=_FETCH,
+        git='echo "$GIT_TERMINAL_PROMPT" >&2; exit 1',
+        expected=(False, "0"),
+    ),
+    MaybeFetchFixture(
+        test_id="hangs",
+        config=dataclasses.replace(_FETCH, timeout=1),
+        git="sleep 987 & sleep 987",
+        expected=(False, "git fetch timed out after 1s"),
     ),
     MaybeFetchFixture(
         test_id="fetch-disabled",
-        fetch=False,
-        offline=False,
-        create_repo=True,
-        create_git_dir=True,
-        subprocess_behavior="non-zero",
-        expected_result=(True, None),
+        config=SyncPlanConfig(fetch=False, offline=False),
+        git="exit 1",
+        expected=(True, None),
     ),
     MaybeFetchFixture(
-        test_id="fetch-timeout",
-        fetch=True,
-        offline=False,
-        create_repo=True,
-        create_git_dir=True,
-        subprocess_behavior="timeout",
-        expected_result=(False, None),  # message checked separately via startswith
+        test_id="offline",
+        config=SyncPlanConfig(fetch=True, offline=True),
+        git="exit 1",
+        expected=(True, None),
     ),
 ]
 
@@ -120,65 +109,37 @@ MAYBE_FETCH_FIXTURES: list[MaybeFetchFixture] = [
     ids=[fixture.test_id for fixture in MAYBE_FETCH_FIXTURES],
 )
 def test_maybe_fetch_behaviour(
+    test_id: str,
+    config: SyncPlanConfig,
+    git: str | None,
+    expected: tuple[bool, str | None],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    test_id: str,
-    fetch: bool,
-    offline: bool,
-    create_repo: bool,
-    create_git_dir: bool,
-    subprocess_behavior: str | None,
-    expected_result: tuple[bool, str | None],
 ) -> None:
-    """Ensure _maybe_fetch handles subprocess outcomes correctly."""
-    repo_path = tmp_path / "repo"
-    if create_repo:
-        repo_path.mkdir()
-    if create_git_dir:
-        (repo_path / ".git").mkdir(parents=True, exist_ok=True)
+    """A fetch reports why it failed, and a hung one leaves nothing running."""
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for tool in ("ps", "sleep"):
+        found = shutil.which(tool)
+        assert found is not None
+        (tools / tool).symlink_to(found)
+    if git is not None:
+        (tools / "git").write_text(f"#!/bin/sh\n{git}\n", encoding="utf-8")
+        (tools / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
 
-    if subprocess_behavior:
+    assert _maybe_fetch(tmp_path / "repo", config=config) == expected
 
-        def _patched_run(
-            args: CompletedProcessArgs,
-            **kwargs: object,
-        ) -> subprocess.CompletedProcess[str]:
-            if subprocess_behavior == "file-not-found":
-                error_message = "git executable not found"
-                raise FileNotFoundError(error_message)
-            if subprocess_behavior == "os-error":
-                error_message = "Permission denied"
-                raise OSError(error_message)
-            if subprocess_behavior == "timeout":
-                raise subprocess.TimeoutExpired(cmd=args, timeout=120)
-            if subprocess_behavior == "non-zero":
-                return subprocess.CompletedProcess(
-                    args=args,
-                    returncode=1,
-                    stdout="",
-                    stderr="remote rejected",
-                )
-            return subprocess.CompletedProcess(
-                args=args,
-                returncode=0,
-                stdout="",
-                stderr="",
-            )
+    processes = subprocess.run(
+        ["ps", "-A", "-o", "args="], capture_output=True, text=True, check=True
+    ).stdout
+    assert "sleep 987" not in processes
 
-        monkeypatch.setattr("subprocess.run", _patched_run)
 
-    result = _maybe_fetch(
-        repo_path=repo_path,
-        config=SyncPlanConfig(fetch=fetch, offline=offline),
-    )
-
-    ok, message = result
-    assert ok == expected_result[0]
-    if subprocess_behavior == "timeout":
-        assert message is not None
-        assert "timed out" in message
-    else:
-        assert result == expected_result
+def test_maybe_fetch_without_a_checkout(tmp_path: pathlib.Path) -> None:
+    """There is nothing to fetch into yet."""
+    assert _maybe_fetch(tmp_path, config=_FETCH) == (True, None)
 
 
 def _build_state(checkout: pathlib.Path, other: pathlib.Path, state: str) -> None:
@@ -402,7 +363,10 @@ def test_preview_says_what_sync_does(
 @pytest.mark.parametrize(
     ("state", "hint"),
     [
-        ("dirty", "Commit or stash them, or set 'dirty: preserve' to carry them over"),
+        (
+            "dirty",
+            "'working_copy: {branch: main, sync: {dirty: preserve}}'",
+        ),
         ("ahead behind", "git -C CHECKOUT rebase origin/main"),
         ("folder with files", "CHECKOUT is not a checkout. Move it away"),
         ("on another branch", "This branch has no matching remote branch."),
@@ -443,6 +407,155 @@ def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
     assert "Revision v1 could not be checked out" in output
     assert f"git -C {checkout} fetch --unshallow --tags" in output
     assert "Select a branch" not in output
+
+
+def _hang(checkout: pathlib.Path) -> None:
+    """Make each git command that reads the working tree wait for its hook."""
+    hook = checkout.parent / "hook"
+    hook.write_text("#!/bin/sh\nsleep 986\n", encoding="utf-8")
+    hook.chmod(0o755)
+    _git(checkout, "config", "core.fsmonitor", str(hook))
+
+
+@pytest.mark.parametrize("command", ["sync --dry-run --all --show-unchanged", "status"])
+def test_one_bad_checkout_does_not_hide_the_others(
+    command: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A preview was lost to a file in the way, and waited for a hung git forever."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    hung, unreadable = checkout.parent / "hung", checkout.parent / "unreadable"
+    shutil.copytree(checkout, hung)
+    _hang(hung)
+    (checkout.parent / "file").write_text("", encoding="utf-8")
+    unreadable.mkdir()
+    url = _git(checkout, "remote", "get-url", "origin")
+    with config.open("a", encoding="utf-8") as lines:
+        for name in ("hung", "file", "unreadable"):
+            lines.write(f"  {name}: git+{url}\n")
+    capsys.readouterr()
+
+    unreadable.chmod(0)
+    try:
+        cli([*command.split(), "--json", "--timeout", "1", "--file", str(config)])
+    finally:
+        unreadable.chmod(0o755)
+
+    *rows, _summary = json.loads(capsys.readouterr().out)
+    says = {row["name"]: json.dumps(row) for row in rows}
+    assert list(says) == ["flask", "hung", "file", "unreadable"]
+    assert "no answer within 1 seconds" in says["hung"]
+    assert "no answer" not in says["flask"]
+    if command != "status":
+        assert "up to date" in says["flask"]
+        assert "a file is in the way" in says["file"]
+        assert "Permission denied" in says["unreadable"] or os.geteuid() == 0
+    processes = subprocess.run(
+        ["ps", "-A", "-o", "args="], capture_output=True, text=True, check=True
+    ).stdout
+    assert "sleep 986" not in processes
+
+
+@pytest.mark.parametrize("jobs", [1, 3])
+def test_dry_run_asks_as_many_servers_at_once_as_jobs(
+    jobs: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``--jobs`` limits the load on a server, and the preview went past it."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    url = _git(checkout, "remote", "get-url", "origin")
+    with config.open("a", encoding="utf-8") as lines:
+        for name in "abcde":
+            shutil.copytree(checkout, checkout.parent / name)
+            lines.write(f"  {name}: git+{url}\n")
+    lock, running, peak = threading.Lock(), 0, 0
+
+    def fetch(*args: object, **kwargs: object) -> tuple[bool, None]:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.1)
+        with lock:
+            running -= 1
+        return True, None
+
+    monkeypatch.setattr(sys.modules[sync.__module__], "_maybe_fetch", fetch)
+    options = ["--dry-run", "--fetch", "--jobs", str(jobs)]
+    cli(["sync", "--all", *options, "--file", str(config)])
+    assert peak == jobs
+
+
+def test_sync_clones_into_an_empty_folder_of_a_checkout(
+    tmp_path: pathlib.Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Before a clone, git would answer for the checkout around the folder."""
+    _, checkout, config = _build_checkout(tmp_path)
+    shutil.copytree(checkout / ".git", checkout.parent / ".git")
+    shutil.rmtree(checkout)
+    checkout.mkdir()
+    capfd.readouterr()
+
+    cli(["sync", "--all", "--file", str(config)])
+    assert "Synced flask → " in (out := capfd.readouterr().out)
+    assert "(cloned)" in out
+
+
+def test_sync_says_what_it_did(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``✓ Synced`` looked the same for a moved, a current, and a detached checkout."""
+    other, checkout, config = _build_checkout(tmp_path)
+    assert "→ ~/" not in (out := capsys.readouterr().out)
+    assert out.splitlines()[-3].endswith("(cloned)")
+
+    def sync_line() -> str:
+        cli(["sync", "--all", "--file", str(config)])
+        lines = capsys.readouterr().out.splitlines()
+        return next(line for line in lines if line.startswith("✓"))
+
+    assert sync_line().endswith("(up to date)")
+
+    old = _git(checkout, "rev-parse", "--short=8", "HEAD")
+    _build_state(checkout, other, "behind")
+    line = sync_line()
+    new = _git(checkout, "rev-parse", "--short=8", "HEAD")
+    assert line.endswith(f"({old} → {new})")
+
+    _git(checkout, "checkout", "--quiet", "--detach")
+    assert sync_line().endswith(f"(not on a branch, so left at {new})")
+
+    with config.open("a", encoding="utf-8") as lines:
+        lines.write("    working_copy: {branch: main, sync: {drift: keep}}\n")
+    assert sync_line().endswith("(left as it was, drift: keep)")
+
+    cli(["sync", "--all", "--json", "--file", str(config)])
+    event = json.loads(capsys.readouterr().out)[0]
+    assert event["revision"] == _git(checkout, "rev-parse", "HEAD")
+    assert event["previous_revision"] == event["revision"]
+
+
+def test_repository_without_commits(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An empty repository clones, and then every command blamed its branch."""
+    server = tmp_path / "server"
+    _git(tmp_path, "init", "--quiet", "--bare", str(server))
+    config = tmp_path / "repos.yaml"
+    config.write_text(
+        f"{tmp_path}/code/:\n  new: git+{server.as_uri()}\n", encoding="utf-8"
+    )
+    cli(["sync", "--all", "--file", str(config)])
+    output = capsys.readouterr().out
+    assert "→ The repository has no commits yet." in output
+    assert "remote branch" not in output
+    for command in (["status"], ["sync", "--all", "--dry-run"]):
+        cli([*command, "--file", str(config)])
+        assert "no commits yet" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("option", ["--jobs=1", "--json", "--dry-run --long"])
@@ -540,74 +653,6 @@ def test_preview_of_a_tag_that_a_fetch_may_bring(git_repo: GitSync) -> None:
     plan = _build_plan_entry(repo, config=SyncPlanConfig(fetch=False, offline=False))
     assert plan.action is PlanAction.UPDATE
     assert plan.detail == "no tag 'v9' as of the last fetch; sync fetches first"
-
-
-def test_maybe_fetch_passes_no_prompt_env(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify _maybe_fetch sets GIT_TERMINAL_PROMPT=0 to prevent hangs."""
-    repo_path = tmp_path / "repo"
-    repo_path.mkdir()
-    (repo_path / ".git").mkdir()
-
-    captured_kwargs: dict[str, t.Any] = {}
-
-    def _spy_run(
-        *args: t.Any,
-        **kwargs: t.Any,
-    ) -> subprocess.CompletedProcess[str]:
-        captured_kwargs.update(kwargs)
-        return subprocess.CompletedProcess(
-            args=args[0],
-            returncode=0,
-            stdout="",
-            stderr="",
-        )
-
-    monkeypatch.setattr("subprocess.run", _spy_run)
-
-    _maybe_fetch(
-        repo_path=repo_path,
-        config=SyncPlanConfig(fetch=True, offline=False),
-    )
-
-    assert "env" in captured_kwargs, "subprocess.run must receive env kwarg"
-    assert captured_kwargs["env"].get("GIT_TERMINAL_PROMPT") == "0"
-
-
-def test_maybe_fetch_passes_timeout(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify _maybe_fetch sets a timeout to prevent indefinite blocking."""
-    repo_path = tmp_path / "repo"
-    repo_path.mkdir()
-    (repo_path / ".git").mkdir()
-
-    captured_kwargs: dict[str, t.Any] = {}
-
-    def _spy_run(
-        *args: t.Any,
-        **kwargs: t.Any,
-    ) -> subprocess.CompletedProcess[str]:
-        captured_kwargs.update(kwargs)
-        return subprocess.CompletedProcess(
-            args=args[0],
-            returncode=0,
-            stdout="",
-            stderr="",
-        )
-
-    monkeypatch.setattr("subprocess.run", _spy_run)
-
-    _maybe_fetch(
-        repo_path=repo_path,
-        config=SyncPlanConfig(fetch=True, offline=False),
-    )
-
-    assert "timeout" in captured_kwargs, "subprocess.run must receive timeout kwarg"
-    assert captured_kwargs["timeout"] > 0
 
 
 def test_sync_sets_git_terminal_prompt(
@@ -956,3 +1001,106 @@ def test_dry_run_plans_a_new_mercurial_url(
         ["hg", "-R", checkout, "paths"], check=True, capture_output=True, text=True
     ).stdout
     assert old.as_uri() not in paths, "pushes still go to the old URL"
+
+
+def _hg(path: pathlib.Path, *args: str) -> str:
+    """Run Mercurial as a user of its own, and return the output."""
+    command = ["hg", "-R", str(path), "--config", "ui.username=a", *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+
+@skip_if_hg_missing
+@pytest.mark.parametrize(
+    ("state", "action", "detail", "synced"),
+    [
+        ("behind", _UPDATE, "behind by 1", True),
+        ("ahead", _SAME, "ahead by 1 (not pushed)", True),
+        ("ahead behind", _BLOCKED, "diverged (ahead 1, behind 1)", False),
+        ("pulled", _UPDATE, "newest is", True),
+    ],
+)
+def test_preview_asks_the_mercurial_server(
+    state: str,
+    action: PlanAction,
+    detail: str,
+    synced: bool,
+    create_hg_remote_repo: CreateRepoFn,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--fetch`` skipped Mercurial, and called every checkout up to date."""
+    server = create_hg_remote_repo(
+        remote_repos_path=tmp_path,
+        remote_repo_name="server",
+        remote_repo_post_init=hg_remote_repo_single_commit_post_init,
+    )
+    checkout = tmp_path / "code" / "docs"
+    config = tmp_path / "repos.yaml"
+    config.write_text(
+        f"{checkout.parent}/:\n  docs: hg+{server.as_uri()}\n", encoding="utf-8"
+    )
+    command = ["sync", "--all", "--json", "--file", str(config)]
+    cli(command)
+    for path, applies in (
+        (server, state in {"behind", "ahead behind", "pulled"}),
+        (checkout, "ahead" in state),
+    ):
+        if applies:
+            (path / "more").write_text(path.name, encoding="utf-8")
+            _hg(path, "commit", "--quiet", "--addremove", "--message", "more")
+    if state == "pulled":
+        _hg(checkout, "pull", "--quiet")
+        capsys.readouterr()
+        cli(["status", "--file", str(config)])
+        assert capsys.readouterr().out.startswith("~ docs: at ")
+    capsys.readouterr()
+
+    cli([*command, "--dry-run", "--fetch", "--show-unchanged"])
+    plan = json.loads(capsys.readouterr().out)[0]
+    assert plan["action"] == action.value
+    assert detail in plan["detail"]
+
+    cli(command)
+    assert (json.loads(capsys.readouterr().out)[0]["status"] == "synced") is synced
+    if not synced:
+        cli(["sync", "--all", "--file", str(config)])
+        assert f"hg -R {checkout} merge" in capsys.readouterr().out
+
+
+@skip_if_svn_missing
+def test_preview_of_a_subversion_checkout(
+    create_svn_remote_repo: CreateRepoFn,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preview promised to update local changes, and hid a switch."""
+    server = create_svn_remote_repo(
+        remote_repos_path=tmp_path, remote_repo_name="server"
+    ).as_uri()
+    trunk, feature = f"{server}/trunk", f"{server}/feature"
+    for command in (["mkdir", trunk], ["copy", trunk, feature]):
+        subprocess.run(["svn", *command, "-q", "-m", "x"], check=True)
+    checkout = tmp_path / "code" / "docs"
+    config = tmp_path / "repos.yaml"
+
+    def run(url: str, *args: str) -> str:
+        config.write_text(f"{checkout.parent}/:\n  docs: svn+{url}\n", encoding="utf-8")
+        capsys.readouterr()
+        cli([*args, "--file", str(config)])
+        return capsys.readouterr().out
+
+    run(trunk, "sync", "--all")
+    assert run(trunk, "status").startswith("✓ docs: r2; server not checked")
+
+    change = f"switch from {trunk} to {feature}"
+    assert run(feature, "status").startswith("~ docs: ")
+    assert change in run(feature, "status")
+    assert change in run(feature, "sync", "--all", "--dry-run")
+    run(feature, "sync", "--all")
+    assert change not in run(feature, "status")
+
+    (checkout / "mine").write_text("mine", encoding="utf-8")
+    assert "⚠ docs" in run(feature, "sync", "--all", "--dry-run")
+    output = run(feature, "sync", "--all")
+    assert "Commit or revert them" in output
+    assert "svn status" in output

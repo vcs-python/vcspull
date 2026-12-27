@@ -25,7 +25,7 @@ import time
 import traceback
 import typing as t
 
-from libvcs import SyncResult, exc as vcs_exc
+from libvcs import SyncResult, WorkingCopyPosition, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
 
 from vcspull import exc
@@ -43,6 +43,7 @@ from vcspull._internal.sync import (
     create_sync_project,
     find_inner_checkout,
     format_recovery_lines,
+    read_position,
     remote_changes,
     require_discard_authorization,
     settle_remotes,
@@ -55,6 +56,7 @@ from vcspull._internal.sync_process import (
     SyncOutcome as _SyncOutcome,
     defer_sigint,
     run_sync_process,
+    stop_descendants,
 )
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
@@ -105,6 +107,7 @@ from ._workspaces import (
     unmatched_term_text,
 )
 from .status import (
+    PositionDict,
     StatusResult,
     _exists,
     check_repo_status,
@@ -162,13 +165,17 @@ class SyncPlanConfig:
     offline : bool
         Plan without touching the network (``--offline``). Repositories whose
         remote state cannot be compared are planned as updates.
-    fetch_timeout : int
-        Seconds that each ``git fetch`` may take (``--timeout``).
+    timeout : int
+        Seconds that reading a checkout, and asking its server, may each take
+        (``--timeout``).
+    jobs : int
+        Repositories whose servers are asked at once (``--jobs``).
     """
 
     fetch: bool
     offline: bool
-    fetch_timeout: int = 10
+    timeout: int = 10
+    jobs: int = DEFAULT_PLAN_CONCURRENCY
 
 
 def _visible_length(text: str) -> int:
@@ -281,30 +288,116 @@ def _maybe_fetch(
         return True, None
 
     try:
-        result = subprocess.run(
-            ["git", "fetch", "--prune"],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            timeout=config.fetch_timeout,
-            env=_get_no_prompt_env(),
-        )
-    except subprocess.TimeoutExpired:
-        return False, f"git fetch timed out after {config.fetch_timeout}s"
-    except FileNotFoundError:
-        return False, "git executable not found"
-    except OSError as exc:
-        return False, str(exc)
-
+        result = _ask_server(["git", "fetch", "--prune"], repo_path, config=config)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return False, _command_error(error)
     if result.returncode != 0:
-        message = result.stderr.strip() or result.stdout.strip()
-        if not message:
-            message = f"git fetch failed with exit code {result.returncode}"
-        return False, message
-
+        return False, _command_error(result)
     return True, None
+
+
+def _ask_server(
+    command: list[str], repo_path: pathlib.Path, *, config: SyncPlanConfig
+) -> subprocess.CompletedProcess[str]:
+    """Run a command that may wait for a server, and leave nothing running."""
+    with subprocess.Popen(
+        command,
+        cwd=repo_path,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        env={**_get_no_prompt_env(), "HGPLAIN": "1"},
+    ) as process:
+        try:
+            out, err = process.communicate(timeout=config.timeout)
+        except subprocess.TimeoutExpired:
+            stop_descendants(process.pid)
+            process.kill()
+            raise
+    return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+
+def _command_error(
+    outcome: OSError | subprocess.TimeoutExpired | subprocess.CompletedProcess[str],
+) -> str:
+    """Say in one message why a command that asks a server failed.
+
+    >>> _command_error(subprocess.TimeoutExpired(["git", "fetch", "--prune"], 10))
+    'git fetch timed out after 10s'
+    >>> _command_error(FileNotFoundError(2, "No such file or directory", "git"))
+    'git executable not found'
+    """
+    if isinstance(outcome, subprocess.TimeoutExpired):
+        return f"{' '.join(outcome.cmd[:2])} timed out after {outcome.timeout}s"
+    if isinstance(outcome, FileNotFoundError):
+        return f"{outcome.filename} executable not found"
+    if isinstance(outcome, OSError):
+        return str(outcome)
+    message = outcome.stderr.strip() or outcome.stdout.strip()
+    command = " ".join(outcome.args[:2])
+    return message or f"{command} failed with exit code {outcome.returncode}"
+
+
+def _count_changesets(
+    repo: ConfigDict, status: StatusResult, *, config: SyncPlanConfig
+) -> tuple[int, int]:
+    """Return how many changesets a Mercurial checkout and its server lack.
+
+    Raises
+    ------
+    ValueError
+        If the server does not answer.
+    """
+    position = status["position"]
+    options = repo.get("hg") or {}
+    flags = ["--quiet", "--template", "{node}\n"]
+    if position is not None and position["ref_kind"] == "branch":
+        flags += ["--branch", position["ref_name"]]
+    if ssh := options.get("ssh"):
+        flags += ["--ssh", ssh]
+    if remote_cmd := options.get("remote_cmd"):
+        flags += ["--remotecmd", remote_cmd]
+    if options.get("tls_verify") is False:
+        flags.append("--insecure")
+    url = settle_remotes(repo)["default"].fetch_url
+    counts = []
+    for direction in ("incoming", "outgoing"):
+        command = ["hg", direction, *flags, "--", url]
+        try:
+            result = _ask_server(command, _get_repo_path(repo), config=config)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ValueError(_command_error(error)) from error
+        if result.returncode not in {0, 1}:
+            raise ValueError(_command_error(result))
+        counts.append(len(result.stdout.split()))
+    return counts[0], counts[1]
+
+
+def _compare_with_server(
+    repo: ConfigDict,
+    status: StatusResult,
+    action: PlanAction,
+    detail: str | None,
+    *,
+    config: SyncPlanConfig,
+) -> tuple[PlanAction, str | None]:
+    """Plan for what ``sync`` will pull into a Mercurial checkout."""
+    target = status["target_position"]
+    if target is None or not target["follows"] or action is PlanAction.BLOCKED:
+        return action, detail
+    try:
+        incoming, outgoing = _count_changesets(repo, status, config=config)
+    except ValueError as error:
+        return PlanAction.ERROR, str(error)
+    if incoming and outgoing:
+        return PlanAction.BLOCKED, f"diverged (ahead {outgoing}, behind {incoming})"
+    if incoming:
+        return PlanAction.UPDATE, f"behind by {incoming}"
+    if outgoing and action is PlanAction.UNCHANGED:
+        return action, f"ahead by {outgoing} (not pushed)"
+    return action, detail
 
 
 def _determine_plan_action(
@@ -323,11 +416,9 @@ def _determine_plan_action(
     follow = policy["drift"] == "follow"
     if errors := status["errors"]:
         message = errors[0]["message"]
-        if errors[0]["step"] == "target":
-            if status["vcs"] == "svn":
-                return PlanAction.UPDATE, describe_position(status)
-            if status["configured_target"] and follow and not config.fetch:
-                return PlanAction.UPDATE, f"{message}; sync fetches first"
+        fetches = follow and not config.fetch and status["vcs"] != "svn"
+        if errors[0]["step"] == "target" and status["configured_target"] and fetches:
+            return PlanAction.UPDATE, f"{message}; sync fetches first"
         return PlanAction.ERROR, message
 
     if not follow:
@@ -344,6 +435,8 @@ def _determine_plan_action(
         )
         return PlanAction.UPDATE, detail
 
+    if position is not None and status["vcs"] == "svn" and target is None:
+        return PlanAction.UPDATE, describe_position(status)
     if position is None or target is None:
         return PlanAction.ERROR, "status unavailable"
     if is_elsewhere(status):
@@ -441,6 +534,28 @@ def _refusal(repo_path: pathlib.Path) -> str | None:
     return None
 
 
+def _failed_plan_entry(repo: ConfigDict, detail: str) -> PlanEntry:
+    """Construct a plan entry for a repository that could not be read."""
+    return PlanEntry(
+        name=str(repo.get("name", "unknown")),
+        alias=repo.get("alias"),
+        path=str(PrivatePath(_get_repo_path(repo))),
+        workspace_root=str(repo.get("workspace_root", "")),
+        action=PlanAction.ERROR,
+        detail=detail,
+        url=_extract_repo_url(repo),
+        error=detail,
+    )
+
+
+def _plan_or_error(repo: ConfigDict, *, config: SyncPlanConfig) -> PlanEntry:
+    """Plan one repository; its failure must not lose the rows of the others."""
+    try:
+        return _build_plan_entry(repo, config=config)
+    except (OSError, ValueError, vcs_exc.LibVCSException) as error:
+        return _failed_plan_entry(repo, hide_private(str(error)))
+
+
 def _build_plan_entry(
     repo: ConfigDict,
     *,
@@ -468,8 +583,15 @@ def _build_plan_entry(
         detail = fetch_error or "failed to refresh remotes"
     else:
         action, detail = _determine_plan_action(status, config=config)
-        if status["exists"] and status["vcs"] is None and not any(repo_path.iterdir()):
-            action, detail = PlanAction.CLONE, "empty folder"
+        if status["exists"] and status["vcs"] is None:
+            if not repo_path.is_dir():
+                action, detail = PlanAction.BLOCKED, "a file is in the way"
+            elif not any(repo_path.iterdir()):
+                action, detail = PlanAction.CLONE, "empty folder"
+        if status["vcs"] == "hg" and config.fetch:
+            action, detail = _compare_with_server(
+                repo, status, action, detail, config=config
+            )
         if action is PlanAction.UPDATE and status["is_git"]:
             action, detail = _check_switch(repo_path, status, detail)
         if changes:
@@ -512,11 +634,18 @@ def _build_plan_result(
         _update_summary(summary, entry.action)
         progress.update(summary, next(processed))
 
+    asks_servers = config.fetch and not config.offline
+    # Asking the server and reading the checkout have this long each.
+    timeout = config.timeout * (2 if asks_servers else 1)
     entries = map_in_threads(
-        functools.partial(_build_plan_entry, config=config),
+        functools.partial(_plan_or_error, config=config),
         repos,
-        limit=DEFAULT_PLAN_CONCURRENCY,
+        limit=config.jobs if asks_servers else DEFAULT_PLAN_CONCURRENCY,
+        timeout=timeout,
         on_result=count,
+        on_timeout=functools.partial(
+            _failed_plan_entry, detail=f"no answer within {timeout} seconds"
+        ),
     )
     return PlanResult(entries=entries, summary=summary)
 
@@ -1281,13 +1410,25 @@ def _sync_repo_with_watchdog(
     return outcome
 
 
+def _read_head(repo_path: pathlib.Path) -> str:
+    """Return the ``HEAD`` of a git checkout, or an empty text without one."""
+    try:
+        return (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _current_branch(repo_path: pathlib.Path) -> str | None:
+    """Return the branch that a git checkout is on, else ``None``."""
+    head = _read_head(repo_path)
+    prefix = "ref: refs/heads/"
+    return head.removeprefix(prefix) if head.startswith(prefix) else None
+
+
 def _read_detached_head(repo_path: pathlib.Path) -> str | None:
     """Return the commit of a git checkout that is not on a branch, else ``None``."""
-    try:
-        head = (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
-        return None
-    return None if head.startswith("ref:") else head
+    head = _read_head(repo_path)
+    return None if head.startswith("ref:") else head or None
 
 
 def _emit_rerun_recipe(
@@ -1418,6 +1559,8 @@ def _emit_rerun_recipe(
         )
 
 
+_TARGET_KEYS = ("branch", "tag", "commit", "rev")
+
 _BRANCH_ERROR_SIGNATURES = (
     "invalid upstream",
     "no upstream",
@@ -1432,16 +1575,7 @@ def _configured_revision(repo: ConfigDict) -> str | None:
     """Read a canonical checkout selector, retaining the legacy direct-call form."""
     target = repo.get("working_copy", {})
     selected = next(
-        (
-            value
-            for value in (
-                target.get("branch"),
-                target.get("tag"),
-                target.get("commit"),
-                target.get("rev"),
-            )
-            if value is not None
-        ),
+        (target[key] for key in _TARGET_KEYS if target.get(key) is not None),
         repo.get("rev"),
     )
     return str(selected) if selected is not None else None
@@ -1469,6 +1603,8 @@ def _looks_like_branch_error(err_msg: str, *, has_rev: bool) -> bool:
     lowered = err_msg.lower()
     if has_rev and "git checkout" in lowered:
         return True
+    if "git rev-parse --verify head\n" in lowered:
+        return False  # the repository has no commits
     if "git rev-parse" in lowered and "needed a single revision" in lowered:
         return True
     return any(signature in lowered for signature in _BRANCH_ERROR_SIGNATURES)
@@ -1525,30 +1661,38 @@ def _failure_hint(repo: ConfigDict, err_msg: str) -> str | None:
     --------
     >>> repo = {"path": pathlib.Path.home() / "code" / "flask", "vcs": "git"}
     >>> _failure_hint(repo, "dirty: working copy has local changes")
-    "Commit or stash them, or set 'dirty: preserve' to carry them over: \
+    "Commit or stash them, or carry them over with \
+'working_copy: {branch: BRANCH, sync: {dirty: preserve}}': \
 cd ~/code/flask && git status"
     >>> _failure_hint(repo, "fetch: timed out") is None
     True
     """
     repo_path = _get_repo_path(repo)
     path = shell_path(repo_path)
+    target = repo.get("working_copy", {})
     if "working copy has local changes" in err_msg:
-        vcs = repo.get("vcs") or "git"
-        return (
-            "Commit or stash them, or set 'dirty: preserve' to carry them over: "
-            f"cd {path} && {vcs} status"
+        vcs = next((v for v in ("hg", "svn") if (repo_path / f".{v}").exists()), "git")
+        aside = {"git": "stash", "hg": "shelve", "svn": "revert"}[vcs]
+        wanted = {"git": "branch: BRANCH", "hg": "branch: default", "svn": "rev: HEAD"}
+        selector = next(
+            (f"{key}: {target[key]}" for key in _TARGET_KEYS if key in target),
+            wanted[vcs].replace("BRANCH", _current_branch(repo_path) or "BRANCH"),
         )
+        return (
+            f"Commit or {aside} them, or carry them over with 'working_copy: "
+            f"{{{selector}, sync: {{dirty: preserve}}}}': cd {path} && {vcs} status"
+        )
+    if "Mercurial target is unavailable or ambiguous" in err_msg and not target:
+        return f"The branch has several heads. Merge them: hg -R {path} merge"
     if "fast-forward required" in err_msg:
-        target = repo.get("working_copy", {})
         remote = target.get("remote") or "origin"
-        branch = target.get("branch") or "BRANCH"
-        with contextlib.suppress(OSError):
-            head = (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
-            branch = target.get("branch") or head.removeprefix("ref: refs/heads/")
+        branch = target.get("branch") or _current_branch(repo_path) or "BRANCH"
         return (
             f"You and {remote} both have new commits. Rebase or merge yours, "
             f"then sync again: git -C {path} rebase {remote}/{branch}"
         )
+    if "git rev-parse --verify HEAD\n" in err_msg:
+        return "The repository has no commits yet. Sync again once its server has some."
     if "already exists and is not an empty directory" in err_msg:
         return f"{path} is not a checkout. Move it away, then sync again."
     if "nested repository prevents" in err_msg:
@@ -1556,6 +1700,13 @@ cd ~/code/flask && git status"
         return (
             f"{shell_path(inner)} is a checkout inside this one, and vcspull can't "
             f"sync around it. Move it out of {path}, then sync again."
+        )
+    if "indexed restoration has unresolved conflicts" in err_msg:
+        return f"Resolve them, and 'git add' the files: git -C {path} status"
+    if "unmerged index or submodule changes" in err_msg:
+        return (
+            "Resolve its conflicts, or commit the changes in its submodules, "
+            f"then sync again: git -C {path} status"
         )
     if "native Git activity prevents" in err_msg:
         unfinished = unfinished_git_command(repo_path) or "git command in progress"
@@ -1807,7 +1958,8 @@ def _sync_impl(
     plan_config = SyncPlanConfig(
         fetch=bool(fetch and not offline),
         offline=offline,
-        fetch_timeout=repo_timeout,
+        timeout=repo_timeout,
+        jobs=jobs,
     )
 
     name_terms = (
@@ -2181,6 +2333,45 @@ def _record_interrupted_repo(
     _emit_recoveries(formatter, outcome)
 
 
+def _describe_move(
+    before: WorkingCopyPosition | None,
+    after: WorkingCopyPosition,
+    working_copy: collections.abc.Mapping[str, t.Any] | None,
+) -> str:
+    """Say what a sync did to a checkout.
+
+    >>> old = WorkingCopyPosition("1f0c9d2ab4", "main", "branch", True)
+    >>> new = dataclasses.replace(old, revision="77aa01c3de")
+    >>> _describe_move(None, new, None)
+    'cloned'
+    >>> _describe_move(old, new, None)
+    '1f0c9d2a → 77aa01c3'
+    >>> _describe_move(old, old, {"branch": "main", "sync": {"drift": "keep"}})
+    'left as it was, drift: keep'
+    >>> tag = WorkingCopyPosition("77aa01c3de", "77aa01c3de", "commit", False)
+    >>> _describe_move(new, tag, {"tag": "v1"})
+    'main → 77aa01c3'
+    >>> _describe_move(tag, tag, None)
+    'not on a branch, so left at 77aa01c3'
+    """
+    if before is None:
+        return "cloned"
+    drift = (working_copy or {}).get("sync", {}).get("drift", "follow")
+    if drift != "follow":
+        return f"left as it was, drift: {drift}"
+    old, new = (
+        ref_label(t.cast("PositionDict", dataclasses.asdict(position)))
+        for position in (before, after)
+    )
+    if old != new:
+        return f"{old} → {new}"
+    if before.revision != after.revision:
+        return f"{before.revision[:8]} → {after.revision[:8]}"
+    if after.ref_kind == "commit" and not working_copy:
+        return f"not on a branch, so left at {new}"
+    return "up to date"
+
+
 def _record_repo_outcome(
     *,
     repo: ConfigDict,
@@ -2274,6 +2465,12 @@ def _record_repo_outcome(
         f"{colors.success('✓')} Synced {colors.info(label)} "
         f"{colors.muted('→')} {display_repo_path}"
     )
+    if outcome.after is not None:
+        before, after = outcome.before, outcome.after
+        event["previous_revision"] = before.revision if before is not None else None
+        event["revision"] = after.revision
+        what = _describe_move(before, after, repo.get("working_copy"))
+        permanent += f" {colors.muted(f'({what})')}"
     wrote_final = finish_indicator(permanent if is_human else None)
     formatter.emit(event)
     if not wrote_final:
@@ -2879,6 +3076,7 @@ def update_repo(
     r = create_sync_project(
         repo_dict, vcs=vcs, progress_callback=progress_callback or progress_cb
     )
+    before = read_position(r)
     result = (
         r.update_repo(set_remotes=True, target=target, policy=policy)
         if vcs == "git"
@@ -2887,4 +3085,6 @@ def update_repo(
     if not result.ok:
         repo_name = str(repo_dict.get("name", repo_dict.get("url", "unknown")))
         raise SyncFailedError(repo_name=repo_name, result=result)
-    return SyncExecution(project=r, result=result)
+    return SyncExecution(
+        project=r, result=result, before=before, after=read_position(r)
+    )

@@ -84,9 +84,10 @@ CLI synchronization requires POSIX process groups; termination covers
 descendants that remain in the owned process group (detached hook daemons and
 uninterruptible kernel I/O sit outside that scope).
 
-Pressing Ctrl-C (`SIGINT`) stops all active worker process groups within 50 ms,
-prints a partial summary, and re-raises `SIGINT` on POSIX (`WIFSIGNALED`, exit
-status `130`) so shell chains (`vcspull sync --all && next-cmd`) halt cleanly.
+Pressing Ctrl-C (`SIGINT`) stops all active worker process groups, prints a partial
+summary, and re-raises `SIGINT` on POSIX (`WIFSIGNALED`, exit status `130`) so shell
+chains (`vcspull sync --all && next-cmd`) halt cleanly. That takes a moment, up to
+five seconds if a VCS command does not react.
 
 A stopped update can leave partially changed files; its `update_state` remains
 `unknown` unless the worker returned a complete native result. Retained
@@ -130,6 +131,15 @@ Synchronize every configured repository with `--all` (`-a`):
 
 ```console
 $ vcspull sync --all
+```
+
+Each line says what changed: `cloned`, `up to date`, or the old and the new commit.
+
+```vcspull-console
+$ vcspull sync --all
+✓ Synced tiktoken → ~/study/ai/tiktoken (cloned)
+✓ Synced django → ~/code/django (1f0c9d2a → 3b8a1f2c)
+✓ Synced flask → ~/code/flask (up to date)
 ```
 
 A quoted `'*'` pattern matches every repository name as well, though in
@@ -301,7 +311,11 @@ Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
 
 The plan compares with the last fetch. Add `--fetch` to ask each remote first, so
-that it says what `sync` will do now.
+that it says what `sync` will do now. For Subversion, the plan can't tell whether the
+server has newer revisions.
+
+`--jobs` and `--timeout` count for a dry run too. A repository that does not answer in
+time, or can't be read, is an error in the plan, and the others are still planned.
 
 `--dry-run --all` hides unchanged (`✓`) repositories so large workspaces show
 only pending work. Passing explicit repository patterns (such as
@@ -328,7 +342,8 @@ Compared with the last fetch. Use --fetch to ask the remotes first.
 
 Additional `--dry-run` plan options:
 
-- `--fetch`: fetch remote tracking refs before computing ahead/behind counts.
+- `--fetch`: fetch remote tracking refs before computing ahead/behind counts. For
+  Mercurial, ask `hg incoming` and `hg outgoing`, which leaves the checkout as it is.
   A checkout whose remote URL is about to change is not fetched.
 - `--offline`: skip all network queries while planning (overrides `--fetch`).
   Only a dry run can be offline; without `--dry-run` it is an error.
@@ -364,6 +379,10 @@ retains staged, unstaged, and untracked changes in an owned stash and restores
 them after updating. Conflicts retain a recovery token instead of discarding
 local state. Keep other editors and VCS writers out of the checkout during
 sync.
+
+Git keeps a copy of the changes in `git stash list`, as `libvcs:` and an ID, also after
+they are restored. `sync` prints the ID. Drop the entry with `git stash drop` once you
+no longer need it.
 
 A configured `dirty: discard` requires explicit `--yes` authorization on each
 call:
@@ -415,7 +434,9 @@ Live runs emit one `"reason": "sync"` object per repository (`"status"` is
 `"synced"`, `"error"`, `"timed_out"`, or `"interrupted"`, accompanied by
 `"name"`, `"alias"`, `"path"`, `"workspace_root"`, `"update_state"`,
 `"preservation_state"`, `"recovery"`, `"conflicts"`, `"errors"`, and optional
-`"retained_recoveries"`, `"duration_ms"`, or `"details"`), optional
+`"retained_recoveries"`, `"duration_ms"`, or `"details"`). A synced repository also
+has the `"revision"` that is now checked out and the `"previous_revision"`, which is
+`null` after a clone. Then come optional
 `"reason": "worktree-sync"` objects when `--include-worktrees` is active, and a
 closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
 `"failed"`, `"timed_out"`, `"unmatched"`, `"skipped"`, plus `"interrupted"` and
@@ -441,7 +462,9 @@ A run that synced one repository prints:
     "recovery": null,
     "conflicts": [],
     "errors": [],
-    "status": "synced"
+    "status": "synced",
+    "previous_revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b",
+    "revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b"
   },
   {
     "reason": "summary",
