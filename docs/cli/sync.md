@@ -88,7 +88,8 @@ uninterruptible kernel I/O sit outside that scope).
 Pressing Ctrl-C (`SIGINT`) stops all active worker process groups, prints a partial
 summary, and re-raises `SIGINT` on POSIX (`WIFSIGNALED`, exit status `130`) so shell
 chains (`vcspull sync --all && next-cmd`) halt cleanly. That takes a moment, up to
-five seconds if a VCS command does not react.
+five seconds if a VCS command does not react. `SIGTERM` and `SIGHUP` do the same, and
+the exit status names the signal.
 
 A stopped update can leave partially changed files; its `update_state` remains
 `unknown` unless the worker returned a complete native result. Retained

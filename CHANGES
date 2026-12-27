@@ -510,7 +510,8 @@ commands of git, Mercurial, or Subversion. If a revision is missing from a clone
 
 If vcspull was killed or its terminal closed, a sync went on in the background and
 held a lock on the repository. It now stops with vcspull. Ctrl-C ends every command,
-also at a question, without a traceback.
+also at a question, without a traceback. `kill` (SIGTERM) and a closed terminal (SIGHUP)
+do the same: {ref}`cli-sync` reports what it did and shows the cursor again.
 
 #### Clean output in pipes and JSON
 

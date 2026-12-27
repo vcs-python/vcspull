@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 import typing as t
 
 from libvcs import SyncResult, WorkingCopyPosition, exc as vcs_exc
@@ -1257,6 +1258,58 @@ class _SyncInterruptedAfterSummary(KeyboardInterrupt):
     """
 
 
+_exit_signal: signal.Signals = signal.SIGINT
+"""The signal that stopped the command, for the caller to see."""
+
+
+@contextlib.contextmanager
+def stop_on_termination() -> collections.abc.Generator[None]:
+    """Let SIGTERM and SIGHUP stop a command as Ctrl-C does.
+
+    Without a handler they end the interpreter on the spot, with the cursor hidden
+    and Git processes still running. A signal that is ignored, as under ``nohup``,
+    stays ignored.
+
+    Examples
+    --------
+    >>> import signal
+    >>> with stop_on_termination():
+    ...     try:
+    ...         signal.raise_signal(signal.SIGTERM)
+    ...     except KeyboardInterrupt:
+    ...         print("stopped")
+    stopped
+    >>> signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    True
+    """
+    global _exit_signal
+    _exit_signal = signal.SIGINT
+    if (
+        sys.platform == "win32"
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        yield
+        return
+
+    def on_termination(signum: int, _frame: types.FrameType | None) -> None:
+        global _exit_signal
+        _exit_signal = signal.Signals(signum)
+        signal.raise_signal(signal.SIGINT)
+
+    handled = [
+        signum
+        for signum in (signal.SIGTERM, signal.SIGHUP)
+        if signal.getsignal(signum) is signal.SIG_DFL
+    ]
+    for signum in handled:
+        signal.signal(signum, on_termination)
+    try:
+        yield
+    finally:
+        for signum in handled:
+            signal.signal(signum, signal.SIG_DFL)
+
+
 def _exit_on_sigint() -> t.NoReturn:
     """Terminate so the parent shell sees ``WIFSIGNALED(SIGINT)``.
 
@@ -1289,13 +1342,13 @@ def _exit_on_sigint() -> t.NoReturn:
     # gap either hits SIG_IGN (dropped) or SIG_DFL (terminates) -- both
     # outcomes let bash see WIFSIGNALED(SIGINT), so we don't need the
     # heavier ``pthread_sigmask`` route.
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-    signal.raise_signal(signal.SIGINT)
+    signal.signal(_exit_signal, signal.SIG_IGN)
+    signal.signal(_exit_signal, signal.SIG_DFL)
+    signal.raise_signal(_exit_signal)
     # raise_signal does not return under SIG_DFL on POSIX; the SystemExit
     # is defence-in-depth only, satisfying ``NoReturn`` and covering exotic
     # kernels where the default disposition doesn't terminate.
-    raise SystemExit(130)  # pragma: no cover
+    raise SystemExit(128 + _exit_signal)  # pragma: no cover
 
 
 class _IndicatorStreamProxy:

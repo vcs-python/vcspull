@@ -32,7 +32,7 @@ from .list import create_list_subparser, list_repos
 from .migrate import create_migrate_subparser, migrate_config_file
 from .search import create_search_subparser, search_repos
 from .status import create_status_subparser, status_repos
-from .sync import _exit_on_sigint, create_sync_subparser, sync
+from .sync import _exit_on_sigint, create_sync_subparser, stop_on_termination, sync
 from .worktree import create_worktree_subparser, handle_worktree_command
 
 log = logging.getLogger(__name__)
@@ -612,10 +612,12 @@ def cli(_args: builtins.list[str] | None = None) -> None:
     A :exc:`vcspull.exc.VCSPullError` is the tool telling you something
     actionable — an invalid configuration, an unreadable file — so it is
     reported as one line rather than a traceback. Run with
-    ``--log-level debug`` to see the stack. Ctrl-C ends any command the same way.
+    ``--log-level debug`` to see the stack. Ctrl-C ends any command the same way,
+    and so do SIGTERM and SIGHUP.
     """
     try:
-        _run(_args)
+        with stop_on_termination():
+            _run(_args)
     except KeyboardInterrupt:
         log.debug("vcspull interrupted", exc_info=True)
         write_stdout("")

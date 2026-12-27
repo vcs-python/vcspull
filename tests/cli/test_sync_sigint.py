@@ -424,16 +424,19 @@ def test_worker_stops_when_vcspull_is_killed(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
-@pytest.mark.parametrize("jobs", ["1", "2"])
+@pytest.mark.parametrize(
+    ("jobs", "stop"),
+    [("1", "SIGINT"), ("2", "SIGINT"), ("1", "SIGTERM"), ("2", "SIGHUP")],
+)
 def test_interrupted_sync_names_the_repository(
-    git_repo: GitSync, tmp_path: pathlib.Path, jobs: str
+    git_repo: GitSync, tmp_path: pathlib.Path, jobs: str, stop: str
 ) -> None:
-    """The text output says which repository Ctrl-C stopped, and counts it."""
+    """The text output says which repository a signal stopped, and counts it."""
     process = _sync_with_slow_hook(git_repo, tmp_path, "--jobs", jobs)
-    process.send_signal(signal.SIGINT)
+    process.send_signal(signal.Signals[stop])
     output, error = process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
 
-    assert process.returncode == -signal.SIGINT, (output, error)
+    assert process.returncode == -signal.Signals[stop], (output, error)
     lines = output.decode().splitlines()
     name = git_repo.path.name
     assert [line for line in lines if line.startswith(f"- Interrupted {name} → ")]
@@ -441,9 +444,18 @@ def test_interrupted_sync_names_the_repository(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX signal exit status")
-@pytest.mark.parametrize("command", ["status", "list", "search flask"])
-def test_interrupted_command_says_so(command: str) -> None:
-    """Ctrl-C ends any command with one line instead of a traceback."""
+@pytest.mark.parametrize(
+    ("command", "stop"),
+    [
+        ("status", "SIGINT"),
+        ("list", "SIGINT"),
+        ("search flask", "SIGINT"),
+        ("status", "SIGTERM"),
+        ("status", "SIGHUP"),
+    ],
+)
+def test_interrupted_command_says_so(command: str, stop: str) -> None:
+    """Each signal ends any command with one line, and the caller sees which."""
     name = command.split()[0]
     function = "search_repos" if name == "search" else f"{name}_repos"
     result = subprocess.run(
@@ -454,7 +466,7 @@ def test_interrupted_command_says_so(command: str) -> None:
                 "import signal\nfrom vcspull import cli\n"
                 "def interrupted(*args, **kwargs):\n"
                 "    print('shown before')\n"
-                "    signal.raise_signal(signal.SIGINT)\n"
+                f"    signal.raise_signal(signal.{stop})\n"
                 f"cli.{function} = interrupted\n"
                 f"cli.cli({command.split()!r})\n"
             ),
@@ -465,7 +477,7 @@ def test_interrupted_command_says_so(command: str) -> None:
         check=False,
     )
 
-    assert result.returncode == -signal.SIGINT
+    assert result.returncode == -signal.Signals[stop]
     assert result.stdout == "shown before\n"
     assert result.stderr == "\nInterrupted by user.\n"
 
