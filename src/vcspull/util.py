@@ -11,8 +11,6 @@ from collections.abc import Mapping, MutableMapping
 
 from . import exc
 
-LEGACY_CONFIG_DIR = pathlib.Path("~/.vcspull/").expanduser()  # remove dupes of this
-
 
 def get_config_dir() -> pathlib.Path:
     """Return vcspull configuration directory.

@@ -132,12 +132,12 @@ CASES: list[SchemaCase] = [
         {"url": "hg+https://example.com/r", "hg": {"pull": True}},
     ),
     SchemaCase(
-        "svn-integral-float-rev",
+        "svn-integer-rev",
         True,
         {
             "repo": "svn+https://example.com/r",
             "svn": {"depth": "files"},
-            "working_copy": {"rev": 2.0},
+            "working_copy": {"rev": 2},
         },
     ),
     SchemaCase(
@@ -734,4 +734,9 @@ def test_gitlab_subgroups_example_and_empty_mapping_validate_with_schema(
     assert validator.is_valid({})
     empty_cfg = tmp_path / ".vcspull.yaml"
     empty_cfg.write_text("{}\n", encoding="utf-8")
+    assert load_configs([empty_cfg], warn_legacy_options=False) == []
+
+    # So does a root whose entries are all commented out
+    assert validator.is_valid({"~/code/": None})
+    empty_cfg.write_text("~/code/:\n", encoding="utf-8")
     assert load_configs([empty_cfg], warn_legacy_options=False) == []

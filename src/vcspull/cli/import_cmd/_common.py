@@ -1304,7 +1304,7 @@ def _run_import(
                     return 1
                 raw_config[entry_label][entry_key] = updated
                 old_url = (
-                    existing_raw.get("repo") or existing_raw.get("url")
+                    existing_raw.get("url") or existing_raw.get("repo")
                     if isinstance(existing_raw, dict)
                     else existing_raw
                 )

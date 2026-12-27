@@ -318,15 +318,16 @@ def validate_working_copy(
     if len(refs) > 1:
         fail("", "cannot specify multiple refs (branch, tag, commit, rev)")
     ref = refs[0]
-    if ref == "rev":
-        value[ref] = _config_integer(value[ref], location=f"{location}.{ref}")
     selected = value[ref]
     if ref == "rev" and type(selected) is int:
+        _config_integer(selected, location=f"{location}.{ref}")
         if selected < 0:
             fail(ref, "revision must be nonnegative")
     else:
         if not isinstance(selected, str):
-            fail(ref, f"'{ref}' must be a string")
+            # YAML reads 1.0 and 1.10 as the numbers 1 and 1.1.
+            advice = "" if isinstance(selected, (dict, list)) else ": put it in quotes"
+            fail(ref, f"'{ref}' must be a string{advice}")
         if not selected:
             fail(ref, "empty ref value")
         if selected.startswith("-") or "\0" in selected:
@@ -788,7 +789,8 @@ def is_valid_config(
     """Recognize workspace mappings before validating individual entry fields.
 
     The guard preserves each workspace's value type and narrows its root key
-    to a string or path. A repository mapping must contain ``url`` or ``repo``.
+    to a string or path. A workspace root may have nothing under it. A repository
+    mapping must contain ``url`` or ``repo``.
     During extraction, :func:`validate_repo_entry` checks field values and
     reports their location.
 
@@ -805,11 +807,11 @@ def is_valid_config(
         return False
 
     for k, v in config.items():
-        if k is None or v is None:
-            return False
-
         if not isinstance(k, str) and not isinstance(k, pathlib.Path):
             return False
+
+        if v is None:
+            continue
 
         if not isinstance(v, dict):
             return False

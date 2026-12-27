@@ -844,8 +844,10 @@ def _extract_current_url(existing_config: t.Any) -> str:
     >>> _extract_current_url({"repo": "git+https://github.com/user/repo.git"})
     'git+https://github.com/user/repo.git'
 
-    >>> _extract_current_url({"url": "https://example.com/repo.git"})
-    'https://example.com/repo.git'
+    The loader uses ``url`` if both are there:
+
+    >>> _extract_current_url({"repo": "https://e.com/a.git", "url": "https://e.com/b.git"})
+    'https://e.com/b.git'
 
     >>> _extract_current_url({"repo": None, "url": None})
     'unknown'
@@ -856,9 +858,8 @@ def _extract_current_url(existing_config: t.Any) -> str:
     if isinstance(existing_config, str):
         return existing_config
     if isinstance(existing_config, dict):
-        repo_value = existing_config.get("repo")
-        url_value = existing_config.get("url")
-        return str(repo_value or url_value or "unknown")
+        url = existing_config.get("url") or existing_config.get("repo")
+        return str(url or "unknown")
     return str(existing_config)
 
 

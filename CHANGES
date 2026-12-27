@@ -152,6 +152,8 @@ They were on standard output, among the results. JSON output has not changed.
 - Values that make no sense are usage errors and exit 2: `--max-concurrent` or
   `--depth` below 1, a negative `--limit` or `--min-stars`, an unknown `--log-level`,
   and {ref}`cli-import` without `--workspace`.
+- `rev: 1.0` is refused, because YAML reads it as a number, and `sync` checked out
+  revision `1`. Put it in quotes.
 
 #### `~/.vcspull.yml` is a home file
 
@@ -391,8 +393,9 @@ for them.
 
 If a file named a workspace root twice and the second one was empty,
 {ref}`cli-discover` and `vcspull fmt --write` deleted the entries of the first when
-they merged the two. They now keep them, and {ref}`cli-sync` and the other commands
-that read such a file no longer refuse it.
+they merged the two. They now keep them, also if one is `~/code` and the other
+`~/code/`. {ref}`cli-sync` and the other commands that read the file no longer refuse a
+root with nothing under it.
 
 #### `~/.vcspull.json` is used by every command (#664)
 
@@ -530,6 +533,18 @@ do the same: {ref}`cli-sync` reports what it did and shows the cursor again.
   other users can no longer read.
 - The debug log of a failed sync has the traceback, and `sync -x` names that file and
   ends its last line (#606, #607).
+
+#### vcspull runs without a home directory and without UTF-8
+
+Every command ended in a traceback for a user without a home directory, and at the
+first `✓` or `→` if the output encoding has no such character, which stopped a
+{ref}`cli-sync` halfway. Such a character is now printed as `?`.
+
+#### `find_config_files()` sorts the files of a directory
+
+{func}`~vcspull.config.find_config_files` returned them in no fixed order, so
+{func}`~vcspull.config.load_configs` could let any of them win. The last name now wins,
+as it does for the commands.
 
 #### Repositories named `2048` or `yes`
 

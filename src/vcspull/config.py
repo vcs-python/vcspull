@@ -404,7 +404,7 @@ _FieldValue = t.TypeVar("_FieldValue")
 def extract_repos(
     config: Mapping[
         _WorkspacePath,
-        Mapping[_RepoKey, str | pathlib.Path | Mapping[_FieldKey, _FieldValue]],
+        Mapping[_RepoKey, str | pathlib.Path | Mapping[_FieldKey, _FieldValue]] | None,
     ],
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
 ) -> list[ConfigDict]:
@@ -428,6 +428,9 @@ def extract_repos(
     cwd = _resolve_cwd(cwd)
 
     for directory, repos in config.items():
+        if repos is None:
+            # Nothing is left under the root, or all of it is commented out.
+            continue
         if not isinstance(repos, Mapping):
             raise exc.VCSPullError(_shape_problem({directory: repos}))
         for repo, repo_data in repos.items():
@@ -470,7 +473,7 @@ def extract_repos(
                 conf.pop("alias", None)
 
             if "workspace_root" not in conf:
-                conf["workspace_root"] = directory
+                conf["workspace_root"] = str(directory)
 
             if "path" not in conf:
                 conf["path"] = expand_dir(
@@ -644,30 +647,27 @@ def find_config_files(
     Returns
     -------
     list of pathlib.Path
-        Paths to discovered config files.
+        Paths to discovered config files. Those of one directory are sorted by name, so
+        that :func:`load_configs` lets the last of them win, like every command does.
     """
     if filetype is None:
         filetype = ["json", "yaml", "yml"]
     if match is None:
         match = ["*"]
-    config_files = []
     if path is None:
         path = get_config_dir()
+    names = [match] if isinstance(match, str) else match
+    suffixes = [filetype] if isinstance(filetype, str) else filetype
 
-    if isinstance(path, list):
-        for p in path:
-            config_files.extend(find_config_files(p, match, filetype))
-    else:
-        path = path.expanduser()
-        if isinstance(match, list):
-            for m in match:
-                config_files.extend(find_config_files(path, m, filetype))
-        elif isinstance(filetype, list):
-            for f in filetype:
-                config_files.extend(find_config_files(path, match, f))
-        else:
-            match = f"{match}.{filetype}"
-            config_files = list(path.glob(match))
+    config_files: list[pathlib.Path] = []
+    for directory in path if isinstance(path, list) else [path]:
+        found = {
+            file
+            for name in names
+            for suffix in suffixes
+            for file in directory.expanduser().glob(f"{name}.{suffix}")
+        }
+        config_files.extend(sorted(found))
 
     if include_home is True:
         config_files.extend(find_home_config_files())
@@ -4922,11 +4922,16 @@ def _entry_url(entry: object) -> str:
 
     Examples
     --------
-    >>> _entry_url({"url": "git+https://example.com/a.git"})
+    >>> _entry_url({"repo": "git+https://example.com/a.git"})
     'git+https://example.com/a.git'
+
+    The loader uses ``url`` if both are there:
+
+    >>> _entry_url({"repo": "git+https://e.com/a.git", "url": "git+https://e.com/b.git"})
+    'git+https://e.com/b.git'
     """
     fields = _as_mapping(entry)
-    return str(fields.get("repo", fields.get("url", entry)))
+    return str(fields.get("url") or fields.get("repo") or entry)
 
 
 def _split_hint(kept: object, dropped: object) -> str:
@@ -5204,7 +5209,12 @@ def normalize_workspace_roots(
             change_count += 1
             existing_value = normalized.get(normalized_label)
 
-            if isinstance(existing_value, dict) and isinstance(value, dict):
+            if value is None:
+                # An empty root has no entries to merge.
+                continue
+            if existing_value is None:
+                normalized[normalized_label] = copy.deepcopy(value)
+            elif isinstance(existing_value, dict) and isinstance(value, dict):
                 for repo_name, repo_config in value.items():
                     if repo_name not in existing_value:
                         existing_value[repo_name] = copy.deepcopy(repo_config)
@@ -5227,10 +5237,9 @@ def normalize_workspace_roots(
                             f"{_split_hint(kept, dropped)}."
                         )
             elif existing_value != value:
-                conflict_message = (
+                conflicts.append(
                     f"Workspace root '{label}' contains conflicting non-dictionary "
                     "values. Keeping the existing entry."
                 )
-                conflicts.append(conflict_message.format(label=normalized_label))
 
     return normalized, path_to_label, conflicts, change_count

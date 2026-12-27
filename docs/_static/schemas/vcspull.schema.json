@@ -3080,73 +3080,80 @@
     }
   },
   "additionalProperties": {
-    "additionalProperties": {
-      "anyOf": [
-        {
-          "type": "string",
-          "pattern": "^[^\\u0000]*(?![\\s\\S])",
-          "minLength": 1
+    "anyOf": [
+      {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^\\u0000]*(?![\\s\\S])",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/RepoEntryDict"
+            }
+          ]
         },
-        {
-          "$ref": "#/$defs/RepoEntryDict"
+        "type": "object",
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "if"
+              ],
+              "properties": {
+                "if": {
+                  "$ref": "#/$defs/NotURL"
+                }
+              }
+            },
+            {
+              "required": [
+                "env"
+              ],
+              "properties": {
+                "env": {
+                  "$ref": "#/$defs/NotURL"
+                }
+              }
+            },
+            {
+              "required": [
+                "hostname"
+              ],
+              "properties": {
+                "hostname": {
+                  "$ref": "#/$defs/NotURL"
+                }
+              }
+            },
+            {
+              "required": [
+                "username"
+              ],
+              "properties": {
+                "username": {
+                  "$ref": "#/$defs/NotURL"
+                }
+              }
+            },
+            {
+              "required": [
+                "unix_group"
+              ],
+              "properties": {
+                "unix_group": {
+                  "$ref": "#/$defs/NotURL"
+                }
+              }
+            }
+          ]
         }
-      ]
-    },
-    "type": "object",
-    "not": {
-      "anyOf": [
-        {
-          "required": [
-            "if"
-          ],
-          "properties": {
-            "if": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        },
-        {
-          "required": [
-            "env"
-          ],
-          "properties": {
-            "env": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        },
-        {
-          "required": [
-            "hostname"
-          ],
-          "properties": {
-            "hostname": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        },
-        {
-          "required": [
-            "username"
-          ],
-          "properties": {
-            "username": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        },
-        {
-          "required": [
-            "unix_group"
-          ],
-          "properties": {
-            "unix_group": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        }
-      ]
-    }
+      },
+      {
+        "type": "null"
+      }
+    ]
   },
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema",

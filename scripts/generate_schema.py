@@ -293,6 +293,9 @@ def build_schema() -> dict[str, t.Any]:
         ]
     }
 
+    # Every entry of the root may be commented out.
+    schema["additionalProperties"] = {"anyOf": [workspace, {"type": "null"}]}
+
     definitions["JsonValue"] = {
         "anyOf": [
             {"type": ["null", "boolean", "string", "number"]},

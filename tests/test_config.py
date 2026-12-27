@@ -326,7 +326,7 @@ def test_extract_repos_takes_every_kind_of_mapping() -> None:
 @pytest.mark.parametrize(
     ("section", "message"),
     [
-        (None, "'~/code/': expected repositories by name, not a single value"),
+        ("a", "'~/code/': expected repositories by name, not a single value"),
         (["a"], "'~/code/': expected repositories by name, not a list"),
         ({"a": 3}, "'~/code/' -> 'a': expected a URL or an entry with 'repo'"),
     ],
@@ -1041,7 +1041,7 @@ def test_load_normalizes_integral_config_numbers(tmp_path: pathlib.Path) -> None
             "./": {
                 "project": {
                     "repo": "git+https://example.com/repo.git",
-                    "options": {"depth": 2.0, "rev": 4.0},
+                    "options": {"depth": 2.0, "rev": 4},
                     "git": {
                         "filter": [
                             {"kind": "tree", "depth": 3.0},

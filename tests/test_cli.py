@@ -2418,6 +2418,35 @@ def test_closed_pipe_ends_quietly(
     assert (status, capsys.readouterr().err) == (0, "")
 
 
+def test_output_is_readable_in_any_encoding(tmp_path: pathlib.Path) -> None:
+    """A sync used to stop at the first ``✓`` that the encoding lacks."""
+    config = f"{tmp_path}/code/:\n  café: git+https://github.com/pallets/flask.git\n"
+    write_config(tmp_path / "repos.yaml", config)
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from vcspull.cli import cli; cli()",
+            *("list", "--file", str(tmp_path / "repos.yaml")),
+        ],
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (process.returncode, process.stderr) == (0, "")
+    assert process.stdout == f"? caf? ? {tmp_path}/code/caf?\n"
+
+
+def test_import_needs_no_home_directory() -> None:
+    """A service account may have none."""
+    code = (
+        "import os, pwd; del os.environ['HOME']; pwd.getpwuid = {}.__getitem__; "
+        "import vcspull.config"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 @pytest.mark.parametrize("jobs", ["1", "2"])
 def test_closed_pipe_does_not_stop_a_sync(
     jobs: str,

@@ -154,7 +154,7 @@ class ConfigReader:
         {'session_name': 'my session'}
         """
         assert isinstance(path, pathlib.Path)
-        content = path.open(encoding="utf-8").read()
+        content = path.read_text(encoding="utf-8")
 
         # TODO(#?): Align this loader with the duplicate-aware YAML handling that
         # ``vcspull fmt`` introduced in November 2025. The formatter now uses a

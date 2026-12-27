@@ -1569,8 +1569,8 @@ def test_alias_for_a_missing_checkout_fails_if_the_config_does_not_load(
             "'~/code/' -> 'x': expected a 'repo' key",
         ),
         (
-            "~/code/: {x: {repo: u, rev: 1.5}}\n",
-            "'~/code/' -> 'x'.repository.rev: 'rev' must be a string",
+            "~/code/: {x: {repo: u, rev: 1.0}}\n",
+            "'~/code/' -> 'x'.repository.rev: 'rev' must be a string: put it in quotes",
         ),
         (
             "~/code/: {x: git+u}\n~/code/: {x: {rev: main}}\n",
@@ -1578,7 +1578,7 @@ def test_alias_for_a_missing_checkout_fails_if_the_config_does_not_load(
         ),
         (
             "~/code/: {x: git+u}\n~/code/: {x: {repo: git+u, rev: 1.5}}\n",
-            "'~/code/' -> 'x'.repository.rev: 'rev' must be a string",
+            "'~/code/' -> 'x'.repository.rev: 'rev' must be a string: put it in quotes",
         ),
         (
             "~/code/: {x: {repo: git+https://example.com/x.git, path: ~nobody-x/x}}\n",
@@ -1707,15 +1707,22 @@ def test_root_without_repositories_by_name_is_an_error(
     assert file.read_text(encoding="utf-8") == content
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("", "~/code/:\n"), ("", "~/code:\n"), ("~/code:\n", "")],
+    ids=["same-spelling", "other-spelling", "first"],
+)
 @pytest.mark.parametrize("command", [*_ADD_AND_DISCOVER, "fmt --write"])
 def test_empty_repeat_of_a_root_deletes_nothing(
     command: str,
+    before: str,
+    after: str,
     unreadable_files: dict[str, bytes],
     scoped_cli: pathlib.Path,
 ) -> None:
     """The entries of the other section stay when the two are merged."""
     kept = "~/code/:\n  kept: git+https://example.com/kept.git\n"
-    file = write_config(scoped_cli / "repos.yaml", f"{kept}~/code/:\n")
+    file = write_config(scoped_cli / "repos.yaml", f"{before}{kept}{after}")
     argv = [*command.split(), "--file", "repos.yaml"]
 
     assert _exit_status(argv if "fmt" in command else [*argv, "--yes"]) == 0
@@ -1732,6 +1739,7 @@ def test_empty_root_takes_a_repository(
 ) -> None:
     """A root is left empty when its last entry is deleted by hand."""
     file = write_config(scoped_cli / "repos.yaml", "~/code/:\n~/study/: {}\n")
+    assert _exit_status(["list", "--file", "repos.yaml"]) == 0
 
     assert _exit_status([*command.split(), "--yes", "--file", "repos.yaml"]) == 0
 

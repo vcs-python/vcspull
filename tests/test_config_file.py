@@ -414,6 +414,16 @@ def test_find_config_path_list(
     assert json_config in config_files
 
 
+def test_find_config_files_sorts_a_directory(tmp_path: pathlib.Path) -> None:
+    """``load_configs`` lets the last file win, so the order has to be fixed."""
+    names = ["c.yaml", "a.yml", "d.json", "b.yaml"]
+    for name in names:
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+
+    found = config.find_config_files(path=tmp_path)
+    assert [file.name for file in found] == sorted(names)
+
+
 def test_find_config_match_string(
     config_path: pathlib.Path,
     yaml_config: pathlib.Path,

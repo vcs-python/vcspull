@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import builtins
+import io
 import logging
 import pathlib
 import sys
@@ -615,6 +616,10 @@ def cli(_args: builtins.list[str] | None = None) -> None:
     ``--log-level debug`` to see the stack. Ctrl-C ends any command the same way,
     and so do SIGTERM and SIGHUP.
     """
+    for stream in (sys.stdout, sys.stderr):
+        # An encoding without "✓" or "→" must not end a command halfway.
+        if isinstance(stream, io.TextIOWrapper) and stream.errors == "strict":
+            stream.reconfigure(errors="replace")
     try:
         with stop_on_termination():
             _run(_args)

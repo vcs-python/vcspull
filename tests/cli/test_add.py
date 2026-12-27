@@ -2498,9 +2498,9 @@ EXTRACT_CURRENT_URL_FIXTURES: list[ExtractCurrentUrlFixture] = [
         expected="https://example.com/repo.git",
     ),
     ExtractCurrentUrlFixture(
-        test_id="dict-repo-wins-over-url",
+        test_id="dict-url-wins-over-repo",
         existing_config={"repo": "git+ssh://a", "url": "https://b"},
-        expected="git+ssh://a",
+        expected="https://b",
     ),
     ExtractCurrentUrlFixture(
         test_id="dict-empty-values",
