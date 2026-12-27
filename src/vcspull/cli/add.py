@@ -10,6 +10,7 @@ import enum
 import logging
 import os
 import pathlib
+import re
 import subprocess
 import typing as t
 
@@ -341,6 +342,20 @@ def _normalize_detected_url(remote: str | None) -> tuple[str, str]:
     return remote, normalized
 
 
+# Mercurial and Subversion URLs, which are recognized by their pip-style prefix.
+_HG_OR_SVN_URL = re.compile(
+    r"""
+    (?P<url>
+        (?:hg|svn)\+[a-z]+://
+        [^/]*                    # user and host; none in file:///srv/hg/repo
+        (?P<path>/[^@]*)
+    )
+    (?:@(?P<rev>[^/@]+))?
+    """,
+    re.VERBOSE,
+)
+
+
 class ParsedRepoUrl(t.NamedTuple):
     """What ``add`` needs from a repository URL, as libvcs parses it.
 
@@ -364,12 +379,26 @@ class ParsedRepoUrl(t.NamedTuple):
     unparsed_rev: str | None
 
 
+def _is_repo_url(text: str) -> bool:
+    """Return whether ``add`` takes *text* for a URL, if no such path exists.
+
+    Examples
+    --------
+    >>> urls = ["https://e.com/flask", "hg+https://e.com/flask", "svn+ssh://e.com/flask"]
+    >>> [_is_repo_url(url) for url in urls]
+    [True, True, True]
+    >>> [_is_repo_url(path) for path in ("flask", "~/code/flask", "/srv/flask")]
+    [False, False, False]
+    """
+    return bool(_HG_OR_SVN_URL.fullmatch(text.strip())) or GitURL.is_valid(text)
+
+
 def _parse_repo_url(url: str) -> ParsedRepoUrl:
     """Split a repository URL into a name, a rev-free URL, and a revision.
 
-    ``add`` accepts a URL argument on :meth:`GitURL.is_valid`, so it derives
-    the name and revision from that same parse rather than splitting strings
-    itself. Two libvcs details shape this:
+    ``add`` accepts a Git URL on :meth:`GitURL.is_valid`, so it derives the name
+    and revision from that same parse rather than splitting strings itself. Two
+    libvcs details shape this:
 
     - :meth:`GitURL.to_url` re-appends a revision the input already carried, so
       the rev-free URL drops the parsed revision from the tail instead.
@@ -382,7 +411,7 @@ def _parse_repo_url(url: str) -> ParsedRepoUrl:
     Parameters
     ----------
     url : str
-        Repository URL, already accepted by :meth:`GitURL.is_valid`.
+        Repository URL, already accepted by :func:`_is_repo_url`.
 
     Returns
     -------
@@ -411,6 +440,13 @@ def _parse_repo_url(url: str) -> ParsedRepoUrl:
     >>> _parse_repo_url("git+file:///srv/git/flask.git").name
     'flask'
 
+    Mercurial and Subversion URLs have a prefix. ``trunk`` names no repository:
+
+    >>> _parse_repo_url("hg+https://hg.example.org/flask@tip")[:3]
+    ('flask', 'hg+https://hg.example.org/flask', 'tip')
+    >>> _parse_repo_url("svn+https://svn.example.org/flask/trunk").name
+    'flask'
+
     A URL with no path segment yields no name:
 
     >>> _parse_repo_url("https://host/.git").name is None
@@ -424,6 +460,10 @@ def _parse_repo_url(url: str) -> ParsedRepoUrl:
     True
     """
     cleaned = url.strip()
+    if match := _HG_OR_SVN_URL.fullmatch(cleaned):
+        path = match["path"].rstrip("/").removesuffix("/trunk")
+        name = path.rsplit("/", 1)[-1] or None
+        return ParsedRepoUrl(name, match["url"], match["rev"], unparsed_rev=None)
     parsed = GitURL(url=cleaned)
 
     rev = parsed.rev or None
@@ -2049,7 +2089,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
 
     # An existing directory always wins, so every path-mode invocation keeps
     # behaving as before; a URL is only considered when nothing is on disk.
-    url_mode = not repo_path.exists() and GitURL.is_valid(repo_input)
+    url_mode = not repo_path.exists() and _is_repo_url(repo_input)
 
     configured = (
         _configured_for_attach(repo_path, args, cwd=cwd)

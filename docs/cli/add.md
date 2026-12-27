@@ -68,6 +68,12 @@ error asking for `--name`. Nothing is fetched: the entry lands in your
 configuration and {ref}`vcspull sync <cli-sync>` clones it the next time you run
 it.
 
+A Mercurial or Subversion URL needs its prefix, `hg+` or `svn+`:
+
+```console
+$ vcspull add svn+https://svn.example.org/flask/trunk
+```
+
 Because there is no parent directory to infer a workspace from, vcspull offers
 the workspace roots your configuration already declares. Answering `y` accepts
 the default, answering with a number picks a different root, and `--workspace`
