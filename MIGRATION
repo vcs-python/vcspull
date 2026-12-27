@@ -23,6 +23,90 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
+### `add` and `discover` in scripts
+
+{ref}`vcspull add <cli-add>` and {ref}`vcspull discover <cli-discover>` now ask
+only at a terminal. In a script, a pipe, or a CI job they add nothing and exit 1
+unless you pass `--yes`.
+
+Before:
+
+```console
+$ yes | vcspull discover ~/code
+```
+
+After:
+
+```console
+$ vcspull discover ~/code --yes
+```
+
+Both also exit 1, where they exited 0, if the configuration file cannot be read or
+saved, or if the workspace root holds a list instead of repositories by name. A
+script that stops at the first error, such as one with `set -e`, now stops there.
+
+### Names that `if:` uses
+
+`if`, `env`, `hostname`, `username`, and `unix_group` are the names of
+{ref}`conditions <config-conditions>`. If a workspace root or an entry has one of
+these names and no repository URL, vcspull refuses the whole file. Remove the
+entry, or give it a URL that vcspull can clone.
+
+Before:
+
+```yaml
+~/code/:
+  env: /srv/git/env.git
+```
+
+After:
+
+```yaml
+~/code/:
+  env: git+file:///srv/git/env.git
+```
+
+### `~/.vcspull.json` inside a project
+
+If your home file is `~/.vcspull.json`, {ref}`add <cli-add>`,
+{ref}`discover <cli-discover>`, {ref}`fmt <cli-fmt>`, and
+{ref}`migrate <cli-migrate>` now edit it inside a project too, as they already did
+with `~/.vcspull.yaml`. They used to edit `./.vcspull.yaml` there. To edit the
+project's file, name it:
+
+```console
+$ vcspull fmt --file .vcspull.yaml --write
+```
+
+If you have both home files, every command stops and names them. Merge them into
+one and delete the other.
+
+### Errors from `load_configs()`
+
+{func}`vcspull.config.load_configs` raises {exc}`~vcspull.exc.VCSPullError` for a
+file that is missing, cannot be parsed, or is not YAML or JSON. The message starts
+with the path of the file, with the home directory as `~`.
+
+Before:
+
+```python
+try:
+    repos = load_configs([path])
+except (FileNotFoundError, NotImplementedError, yaml.YAMLError):
+    repos = []
+```
+
+After:
+
+```python
+from vcspull.exc import VCSPullError
+
+try:
+    repos = load_configs([path])
+except VCSPullError:
+    repos = []
+```
+
 ## vcspull 1.74.0 (2026-12-06)
 
 ### Structural project containment replaces `vcspull trust`
@@ -302,7 +386,7 @@ Completions now use a different tool: [shtab]. See the
 
 If you were using earlier versions of vcspull (earlier than 1.15.0), you may need to uninstall the old completions, first.
 
-[shtab]: https://docs.iterative.ai/shtab/
+[shtab]: https://tqdm.github.io/shtab/
 
 ## vcspull v1.13.0 (2022-09-25)
 
@@ -357,7 +441,7 @@ $ vcspull --log-level DEBUG sync --exit-on-error grako django
 
 ### Untracked files
 
-_via https://github.com/vcs-python/libvcs/pull/425_
+_via [vcs-python/libvcs#425](https://github.com/vcs-python/libvcs/pull/425)_
 
 Syncing in git repositories with untracked files has been improved (via libvcs
 0.17)
