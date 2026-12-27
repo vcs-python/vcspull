@@ -176,6 +176,32 @@ the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
 {exc}`~vcspull.exc.VCSPullError` for such a file instead of
 {exc}`FileNotFoundError` or {exc}`NotImplementedError`.
 
+#### `~/.vcspull.json` is used by every command (#664)
+
+{ref}`cli-add`, {ref}`cli-discover`, {ref}`cli-fmt`, and {ref}`cli-migrate` now
+edit `~/.vcspull.json` if that is your home file. They looked only for
+`~/.vcspull.yaml`, and `add` and `discover` could create it beside the JSON file,
+after which no command read either one. When both exist, every command names them
+and says to merge them.
+
+This also applies inside a project, where these commands used to edit
+`./.vcspull.yaml` if the home file was JSON. Pass `--file .vcspull.yaml` to edit
+the project's file.
+
+#### `~:` is the home directory (#664)
+
+A file with the workspace root `~:` now loads, and the root means the same as
+`~/:`. YAML reads an unquoted `~` as null, so such a file did not load. A root
+that YAML reads as a number, a date, or a boolean, such as `on:`, is an error that
+gives its line and says to quote it.
+
+#### Workspace roots in a home file stay absolute (#664)
+
+{ref}`vcspull fmt --write <cli-fmt>`, run in `~/code`, changed the root `~/code/`
+in `~/.vcspull.yaml` to `./`, so its repositories moved to whichever directory
+vcspull ran in next. {ref}`cli-add` wrote `./` in the same way when run in the
+home directory. A home file now gets `./` only if you pass `--workspace ./`.
+
 #### `search workspace:~/code/` finds the workspace root (#647)
 
 {ref}`cli-search` matched `workspace:` terms against the root without its
