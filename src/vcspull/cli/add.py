@@ -31,6 +31,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_target_sections,
     check_workspace_roots,
     conditional_checkouts,
     effective_entries,
@@ -50,6 +51,7 @@ from vcspull.config import (
     read_config,
     render_config_items,
     resolve_clone_depth,
+    root_entries,
     save_config,
     save_config_items,
     save_config_json,
@@ -786,20 +788,6 @@ def _save_ordered_items(
     else:
         items = [(entry["label"], entry["section"]) for entry in ordered_items]
         save_config_yaml_with_items(config_file_path, items)
-
-
-def _not_a_section(config_file_path: pathlib.Path, label: str) -> VCSPullError:
-    """Return the error for a workspace root that cannot take a repository.
-
-    Examples
-    --------
-    >>> print(_not_a_section(pathlib.Path("/repos.yaml"), "~/code/"))
-    /repos.yaml: '~/code/' does not hold repositories by name, so none can be added
-    """
-    return VCSPullError(
-        f"{PrivatePath(config_file_path)}: {label!r} does not hold repositories by "
-        "name, so none can be added"
-    )
 
 
 def _extract_current_url(existing_config: t.Any) -> str:
@@ -2231,9 +2219,13 @@ def handle_add_command(args: argparse.Namespace) -> int:
 
     attaching = attach_target is not None
     if not attaching:
-        read_config(config_file_path, missing_ok=True)
+        reader = read_config(config_file_path, missing_ok=True)
+        sections = reader.top_level_items or list(reader.content.items())
+        workspace_path = _resolve_workspace_path(workspace_root_input, None, cwd=cwd)
+        check_workspace_roots(config_file_path, sections, cwd=cwd)
+        check_target_sections(config_file_path, sections, {workspace_path}, cwd=cwd)
         prospective_checkout = (
-            _resolve_workspace_path(workspace_root_input, None, cwd=cwd) / repo_name
+            workspace_path / repo_name
             if url_mode
             else pathlib.Path(os.path.normpath(repo_path))
         )
@@ -2658,9 +2650,9 @@ def add_repo(
                 display_config_path,
             )
 
-    check_workspace_roots(
-        config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
-    )
+    declared = top_level_items or list(raw_config.items())
+    check_workspace_roots(config_file_path, declared, cwd=cwd)
+    check_target_sections(config_file_path, declared, {workspace_path}, cwd=cwd)
 
     explicit_dot = workspace_root_path in {".", "./"}
 
@@ -2691,9 +2683,7 @@ def add_repo(
         config_data: dict[str, object],
     ) -> tuple[str, bool]:
         workspace_map: dict[pathlib.Path, str] = {}
-        for label, section in config_data.items():
-            if not isinstance(section, dict):
-                continue
+        for label in config_data:
             try:
                 path_key = canonicalize_workspace_path(label, cwd=cwd)
             except (OSError, ValueError):
@@ -2716,7 +2706,7 @@ def add_repo(
         else:
             workspace_label = existing_label
 
-        if workspace_label not in config_data:
+        if config_data.get(workspace_label) is None:
             config_data[workspace_label] = {}
 
         return workspace_label, relabelled
@@ -2726,14 +2716,13 @@ def add_repo(
     ) -> tuple[str, int, bool]:
         matching_indexes: list[int] = []
         for idx, entry in enumerate(items):
-            section = entry["section"]
-            if not isinstance(section, dict):
-                continue
             try:
                 path_key = canonicalize_workspace_path(entry["label"], cwd=cwd)
             except (OSError, ValueError):
                 continue
             if path_key == workspace_path:
+                if entry["section"] is None:
+                    entry["section"] = {}
                 matching_indexes.append(idx)
 
         relabelled = False
@@ -2788,10 +2777,9 @@ def add_repo(
 
         workspace_label, relabelled = _ensure_workspace_label_for_merge(raw_config)
         config_was_relabelled = relabelled
-        workspace_section = raw_config.get(workspace_label)
-        if not isinstance(workspace_section, dict):
-            raise _not_a_section(config_file_path, workspace_label)
-
+        workspace_section = root_entries(
+            config_file_path, workspace_label, raw_config[workspace_label]
+        )
         existing_config = workspace_section.get(name)
         add_action = _classify_add_action(existing_config)
 
@@ -2912,14 +2900,9 @@ def add_repo(
         )
 
     raw_config_view = _aggregate_from_ordered_items(ordered_items)
-    workspace_section_view = raw_config_view.get(workspace_label)
-    if workspace_section_view is None:
-        workspace_section_view = {}
-        raw_config_view[workspace_label] = workspace_section_view
-
-    if not isinstance(workspace_section_view, dict):
-        raise _not_a_section(config_file_path, workspace_label)
-
+    workspace_section_view = root_entries(
+        config_file_path, workspace_label, raw_config_view[workspace_label]
+    )
     existing_config = workspace_section_view.get(name)
     no_merge_add_action = _classify_add_action(existing_config)
 
@@ -2978,10 +2961,9 @@ def add_repo(
         _warn_conditional(name, conditional_file)
         return
 
-    target_section = ordered_items[target_index]["section"]
-    if not isinstance(target_section, dict):
-        raise _not_a_section(config_file_path, ordered_items[target_index]["label"])
-
+    target_section = root_entries(
+        config_file_path, workspace_label, ordered_items[target_index]["section"]
+    )
     if alias is not None and (
         conflict := check_alias_conflict(
             raw_config_view,

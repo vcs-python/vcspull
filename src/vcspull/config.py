@@ -18,6 +18,7 @@ import tempfile
 import typing as t
 from collections.abc import (
     Callable,
+    Collection,
     Generator,
     Hashable,
     Iterable,
@@ -46,6 +47,7 @@ from ._internal.config_reader import (
     ConfigReader,
     DuplicateAwareConfigReader,
     config_format_from_path,
+    kind_of,
 )
 from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
@@ -1090,8 +1092,8 @@ def read_config(
     r"""Return the parsed *file*, or raise with the reason it cannot be used.
 
     *text* is what the file is about to hold, if that is not what it holds now.
-    With *missing_ok*, a file that does not exist reads as an empty one, for the
-    commands that can create it.
+    With *missing_ok*, a file that does not exist reads as an empty one if its folder
+    does, for the commands that can create it.
 
     Raises
     ------
@@ -1134,9 +1136,11 @@ def read_config(
         except ValueError as error:
             cause, problem = error, "invalid JSON: a number is too long"
         except OSError as error:
-            if missing_ok and isinstance(error, FileNotFoundError):
-                return DuplicateAwareConfigReader({})
             cause, problem = error, error.strerror or str(error)
+            if missing_ok and isinstance(error, FileNotFoundError):
+                if file.parent.is_dir():
+                    return DuplicateAwareConfigReader({})
+                problem = f"the folder {PrivatePath(file.parent)} does not exist"
     msg = f"{PrivatePath(file)}: {problem}"
     raise exc.VCSPullError(msg) from cause
 
@@ -1247,6 +1251,61 @@ def check_workspace_roots(
         except exc.UnknownHomeError as error:
             msg = f"{PrivatePath(file)}: {error}"
             raise exc.VCSPullError(msg) from error
+
+
+def root_entries(file: pathlib.Path, label: str, section: object) -> dict[str, object]:
+    """Return the repositories that the workspace root *label* of *file* holds.
+
+    Examples
+    --------
+    >>> root_entries(pathlib.Path("/repos.yaml"), "/code/", None)
+    {}
+    >>> root_entries(pathlib.Path("/repos.yaml"), "/code/", ["flask"])
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: '/code/': expected repositories by name,
+    not a list
+    """
+    if section is None:
+        return {}
+    if not isinstance(section, dict):
+        msg = (
+            f"{PrivatePath(file)}: {label!r}: expected repositories by name, not "
+            f"{kind_of(section)}"
+        )
+        raise exc.VCSPullError(msg)
+    entries: dict[str, object] = section
+    return entries
+
+
+def check_target_sections(
+    file: pathlib.Path,
+    sections: Iterable[tuple[str, object]],
+    workspaces: Collection[pathlib.Path],
+    *,
+    cwd: pathlib.Path,
+) -> None:
+    """Raise if *file* cannot take a repository under one of the *workspaces*.
+
+    *sections* are the pairs at the top of the file, checked with
+    :func:`check_workspace_roots` before.
+
+    Examples
+    --------
+    >>> code = pathlib.Path("/code")
+    >>> sections = [("/code/", ["flask"]), ("/study/", None)]
+    >>> check_target_sections(
+    ...     pathlib.Path("/repos.yaml"), sections, {pathlib.Path("/study")}, cwd=code
+    ... )
+    >>> check_target_sections(pathlib.Path("/repos.yaml"), sections, {code}, cwd=code)
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: '/code/': expected repositories by name,
+    not a list
+    """
+    for label, section in sections:
+        if canonicalize_workspace_path(label, cwd=cwd) in workspaces:
+            root_entries(file, label, section)
 
 
 def _shape_problem(config: Mapping[str, object]) -> str:
@@ -4843,6 +4902,8 @@ def merge_duplicate_workspace_root_entries(
     conflicts: list[str] = []
     change_count = max(len(occurrences) - 1, 0)
 
+    # An empty root has no entries to merge.
+    occurrences = [entry for entry in occurrences if entry is not None]
     if not occurrences:
         return {}, conflicts, change_count
 

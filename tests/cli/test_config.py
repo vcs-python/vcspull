@@ -968,6 +968,11 @@ _CREATORS = [
 _REWRITERS = ["fmt", "fmt --write", "migrate", "migrate --write"]
 
 
+def _disk_full(*args: object, **kwargs: object) -> None:
+    """Stand in for a write to a full disk."""
+    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
 @pytest.fixture
 def unreadable_files(scoped_cli: pathlib.Path) -> dict[str, bytes]:
     """Write files that no command can use, and a checkout to discover."""
@@ -1129,6 +1134,22 @@ def test_file_argument_that_nothing_could_read_is_not_created(
     assert not (scoped_cli / "new.txt").exists()
 
 
+@pytest.mark.parametrize("command", _CREATORS)
+def test_missing_folder_is_named_before_asking(
+    command: str,
+    unreadable_files: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Vcspull creates a file and not its folder, so it promises neither."""
+    status = _exit_status([*command.split(), "--file", "~/missing/repos.yaml"])
+
+    captured = capsys.readouterr()
+    assert (status, captured.out) == (1, "")
+    assert captured.err == (
+        "vcspull: ~/missing/repos.yaml: the folder ~/missing does not exist\n"
+    )
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -1141,15 +1162,18 @@ def test_file_argument_that_nothing_could_read_is_not_created(
 def test_failed_save_is_an_error(
     command: str,
     unreadable_files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A script can tell that the repository was not written down."""
-    status = _exit_status([*command.split(), "--file", "~/missing/repos.yaml"])
+    monkeypatch.setattr("vcspull.config._atomic_write", _disk_full)
+
+    status = _exit_status([*command.split(), "--file", "~/repos.yaml"])
 
     captured = capsys.readouterr()
     assert status == 1
     assert captured.err.endswith(
-        "vcspull: ~/missing/repos.yaml: could not be saved: No such file or directory\n"
+        "vcspull: ~/repos.yaml: could not be saved: No space left on device\n"
     )
     assert "Successfully" not in captured.out + captured.err
 
@@ -1168,11 +1192,8 @@ def test_failed_rewrite_is_an_error(
         "    rev: main\n",
     )
     before = file.read_bytes()
+    monkeypatch.setattr("vcspull.config._atomic_write", _disk_full)
 
-    def fail(*args: object, **kwargs: object) -> None:
-        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-
-    monkeypatch.setattr("vcspull.config._atomic_write", fail)
     status = _exit_status([*command.split(), "--file", "repos.yaml"])
 
     assert status == 1
@@ -1182,24 +1203,68 @@ def test_failed_rewrite_is_an_error(
     assert file.read_bytes() == before
 
 
-@pytest.mark.parametrize("option", [[], ["--no-merge"]], ids=["merge", "no-merge"])
-def test_add_under_a_root_without_entries_by_name_is_an_error(
-    option: list[str],
+_ADD_AND_DISCOVER = [
+    f"add {_CLICK} -w ~/code/",
+    f"add {_CLICK} -w ~/code/ --no-merge",
+    "discover ~/code",
+    "discover ~/code --no-merge",
+]
+
+
+@pytest.mark.parametrize("command", _ADD_AND_DISCOVER)
+def test_root_without_repositories_by_name_is_an_error(
+    command: str,
+    unreadable_files: dict[str, bytes],
     scoped_cli: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The repository cannot be added, so the command does not report success."""
-    file = write_config(scoped_cli / "repos.yaml", "~/code/: [flask]\n")
+    """Nothing can be added there, so neither command asks or reports success."""
+    content = "~/study/: {}\n~/code: [flask]\n"
+    file = write_config(scoped_cli / "repos.yaml", content)
 
-    command = ["add", _CLICK, "-w", "~/code/", "--yes", *option, "--file", "repos.yaml"]
-    status = _exit_status(command)
+    status = _exit_status([*command.split(), "--file", "repos.yaml"])
 
+    captured = capsys.readouterr()
     assert status == 1
-    assert capsys.readouterr().err.endswith(
-        "repos.yaml: '~/code/' does not hold repositories by name, so none can be "
-        "added\n"
+    assert "?" not in captured.out
+    assert captured.err == (
+        "vcspull: ~/work/proj/repos.yaml: '~/code': expected repositories by name, "
+        "not a list\n"
     )
-    assert file.read_text(encoding="utf-8") == "~/code/: [flask]\n"
+    assert file.read_text(encoding="utf-8") == content
+
+
+@pytest.mark.parametrize("command", [*_ADD_AND_DISCOVER, "fmt --write"])
+def test_empty_repeat_of_a_root_deletes_nothing(
+    command: str,
+    unreadable_files: dict[str, bytes],
+    scoped_cli: pathlib.Path,
+) -> None:
+    """The entries of the other section stay when the two are merged."""
+    kept = "~/code/:\n  kept: git+https://example.com/kept.git\n"
+    file = write_config(scoped_cli / "repos.yaml", f"{kept}~/code/:\n")
+    argv = [*command.split(), "--file", "repos.yaml"]
+
+    assert _exit_status(argv if "fmt" in command else [*argv, "--yes"]) == 0
+
+    sections = [section for _, section in DuplicateAwareConfigReader.load_items(file)]
+    assert any("kept" in entries for entries in sections if isinstance(entries, dict))
+
+
+@pytest.mark.parametrize("command", _ADD_AND_DISCOVER)
+def test_empty_root_takes_a_repository(
+    command: str,
+    unreadable_files: dict[str, bytes],
+    scoped_cli: pathlib.Path,
+) -> None:
+    """A root is left empty when its last entry is deleted by hand."""
+    file = write_config(scoped_cli / "repos.yaml", "~/code/:\n~/study/: {}\n")
+
+    assert _exit_status([*command.split(), "--yes", "--file", "repos.yaml"]) == 0
+
+    content = DuplicateAwareConfigReader.from_file(file).content
+    assert sorted(content) == ["~/code/", "~/study/"]
+    assert len(content["~/code/"]) == 1
 
 
 @pytest.mark.parametrize(

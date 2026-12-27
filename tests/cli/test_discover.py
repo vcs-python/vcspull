@@ -340,23 +340,6 @@ DISCOVER_NORMALIZATION_FIXTURES: list[DiscoverNormalizationFixture] = [
 ]
 
 
-class DiscoverInvalidWorkspaceFixture(t.NamedTuple):
-    """Fixture describing non-dict workspace entries."""
-
-    test_id: str
-    workspace_section: list[str]
-    expected_warning: str
-
-
-DISCOVER_INVALID_WORKSPACE_FIXTURES: list[DiscoverInvalidWorkspaceFixture] = [
-    DiscoverInvalidWorkspaceFixture(
-        test_id="non-dict-workspace-entry",
-        workspace_section=[],
-        expected_warning="Workspace root",
-    ),
-]
-
-
 class DiscoverExistingSummaryFixture(t.NamedTuple):
     """Fixture asserting existing repository summary messaging."""
 
@@ -1177,59 +1160,6 @@ def test_discover_project_config_retains_relative_workspace_label(
     assert config_data is not None
     assert "./" in config_data
     assert set(config_data["./"]) == {"repo-a", "repo-b"}
-
-
-@pytest.mark.parametrize(
-    list(DiscoverInvalidWorkspaceFixture._fields),
-    DISCOVER_INVALID_WORKSPACE_FIXTURES,
-    ids=[fixture.test_id for fixture in DISCOVER_INVALID_WORKSPACE_FIXTURES],
-)
-def test_discover_skips_non_dict_workspace(
-    test_id: str,
-    workspace_section: list[str],
-    expected_warning: str,
-    tmp_path: pathlib.Path,
-    monkeypatch: MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Repos targeting non-dict workspaces should be skipped without saving."""
-    import logging
-
-    import yaml
-
-    caplog.set_level(logging.INFO)
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.chdir(tmp_path)
-
-    scan_dir = tmp_path / "code"
-    scan_dir.mkdir()
-
-    repo_path = scan_dir / "new-repo"
-    init_git_repo(repo_path, "git+https://example.com/new.git")
-
-    config_file = tmp_path / ".vcspull.yaml"
-    config_file.write_text(
-        yaml.dump({"~/code/": workspace_section}),
-        encoding="utf-8",
-    )
-
-    def _fail_save(path: pathlib.Path, data: dict[str, object]) -> None:
-        error_message = "save_config should not be called when skipping repo"
-        raise AssertionError(error_message)
-
-    monkeypatch.setattr("vcspull.cli.discover.save_config", _fail_save)
-
-    discover_repos(
-        scan_dir_str=str(scan_dir),
-        config_file_path_str=str(config_file),
-        recursive=False,
-        workspace_root_override=None,
-        yes=True,
-        dry_run=False,
-    )
-
-    assert expected_warning in caplog.text
 
 
 # ---------------------------------------------------------------------------

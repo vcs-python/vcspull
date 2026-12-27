@@ -18,6 +18,7 @@ from vcspull.config import (
     build_repo_entry,
     canonicalize_workspace_path,
     check_alias_conflict,
+    check_target_sections,
     check_workspace_roots,
     conditional_checkouts,
     expand_dir,
@@ -33,6 +34,7 @@ from vcspull.config import (
     project_handle_warning,
     read_config,
     resolve_clone_depth,
+    root_entries,
     save_config,
     save_config_yaml_with_items,
     warn_repeated_keys,
@@ -455,11 +457,10 @@ def discover_repos(
     raw_config: dict[str, object] = reader.content
     duplicate_root_occurrences = reader.duplicate_sections
     top_level_items = reader.top_level_items
+    declared = top_level_items or list(raw_config.items())
     if config_file_path.exists():
         warn_repeated_keys(config_file_path)
-        check_workspace_roots(
-            config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
-        )
+        check_workspace_roots(config_file_path, declared, cwd=cwd)
     else:
         log.info(
             "%s Config file %s not found. A new one will be created.",
@@ -736,6 +737,13 @@ def discover_repos(
                 log.warning("Adding '%s': %s", name, project_warning)
             repos_to_add.append(found)
 
+    check_target_sections(
+        config_file_path,
+        declared,
+        {found.workspace_path for found in repos_to_add},
+        cwd=cwd,
+    )
+
     if existing_repos:
         # Show summary only when there are many existing repos
         if len(existing_repos) > 5:
@@ -875,19 +883,10 @@ def discover_repos(
             )
             workspace_map[workspace_path] = workspace_label
 
-        section = raw_config.get(workspace_label)
-        if section is None:
-            section = {}
-            raw_config[workspace_label] = section
-        elif not isinstance(section, dict):
-            log.warning(
-                "Workspace root '%s' in config is not a dictionary. Skipping repo %s.",
-                workspace_label,
-                repo_name,
-            )
-            continue
-
-        workspace_section = t.cast("dict[str, object]", raw_config[workspace_label])
+        workspace_section = root_entries(
+            config_file_path, workspace_label, raw_config.get(workspace_label)
+        )
+        raw_config[workspace_label] = workspace_section
         if repo_name not in workspace_section:
             try:
                 new_entry = build_repo_entry(
