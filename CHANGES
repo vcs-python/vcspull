@@ -106,6 +106,48 @@ except VCSPullError:
     repos = []
 ```
 
+#### `worktree prune` asks before it removes anything
+
+{ref}`cli-worktree-prune` removed every worktree that the configuration does not
+name, at once, including those made by hand. It now lists them and asks. Without a
+terminal, or with `--json` or `--ndjson`, it needs `--yes`. It keeps a worktree with
+uncommitted changes, with a lock, or with commits that no branch or tag holds, and
+then exits 1.
+
+```console
+# Before
+$ vcspull worktree prune '*'
+
+# After, in a script
+$ vcspull worktree prune --yes '*'
+```
+
+#### More mistakes exit with an error
+
+- {ref}`cli-add` exits 1 if the path does not exist, if the entry is refused, or if
+  a repository is already listed without what you asked to record, such as `--pin`.
+- `vcspull sync --offline` without `--dry-run` exits 2. It used to go online.
+- `vcspull sync --dry-run -x` exits 1 if the sync would fail.
+- {ref}`cli-search` exits 1 if the pattern is not a valid regular expression, which
+  used to print a warning into the JSON output (#655).
+- {ref}`cli-status` `--max-concurrent` below 1 and an unknown `--log-level` exit 2.
+
+#### `~/.vcspull.yml` is a home file
+
+Every command now reads `~/.vcspull.yml`, as they do `.vcspull.yml` in a project. If
+you have it beside `~/.vcspull.yaml` or `~/.vcspull.json`, they name both files and
+stop. Merge them into one.
+
+#### `ahead` and `behind` count from what `sync` checks out
+
+In the JSON of {ref}`cli-status`, both numbers now compare with `target_position`,
+not with the upstream branch, and are there without `--detailed`.
+
+#### `filter_repos()` returns each repository once
+
+{func}`~vcspull.config.filter_repos` returned a repository twice if it matched both
+`path` and `name`.
+
 ### What's new
 
 #### Repository groups (#644)
@@ -135,7 +177,35 @@ vcspull 1.69.0 through 1.74.0 refuse to load a configuration that uses `if:`.
 Older releases ignore the key and sync the entry everywhere. Upgrade every
 machine that shares the file before adding it.
 
+#### `status` says where each checkout is
+
+{ref}`cli-status` called a checkout `up to date` even if it was behind. It now
+compares it with what {ref}`cli-sync` would check out: `behind by 2`, `ahead by 1`,
+`diverged (ahead 1, behind 2)`, or `on topic; config wants main`. The plan of
+`vcspull sync --dry-run` uses the same words, and says if it only compared with the
+last fetch.
+
+#### Names, paths, and URLs select in every command
+
+{ref}`cli-list`, {ref}`cli-status`, and {ref}`cli-worktree` now take the same terms
+as {ref}`cli-sync`, such as `~/code/*` and `git+https://github.com/pallets/*`. A term
+that selects nothing is named on standard error, and so is a missing configuration
+file. `sync httpx` finds a repository whose name starts with `http`, `git`, `hg`, or
+`svn` (#328, #559).
+
+#### `add` takes Mercurial and Subversion URLs (#565)
+
+`vcspull add hg+https://…` and `vcspull add svn+https://…` record the entry. They used
+to look for a folder of that name.
+
 ### Fixes
+
+#### `sync` no longer imports Python files from the current folder
+
+{ref}`cli-sync` and {ref}`cli-worktree` `sync` started Python with the current folder
+on its import path. A file there named like a standard module, such as `json.py`,
+ran during the sync. Running vcspull inside a repository that you do not trust could
+run code from it. Releases 1.69.0 through 1.74.0 are affected.
 
 #### `vcspull migrate` keeps `worktrees:` and other lists (#628)
 
@@ -309,6 +379,49 @@ repositories no longer scrolls the command header off-screen. The bound covers
 and {ref}`cli-migrate` warnings, and {ref}`cli-sync` timeout rerun recipes.
 {ref}`cli-fmt` and {ref}`cli-migrate` `--all` report multiple home
 configuration files as an error instead of a traceback.
+
+#### `sync` and `discover` handle more URLs
+
+- `svn+https://`, `svn+http://`, and `svn+file://` URLs sync (#652).
+- {ref}`cli-discover` and {ref}`cli-add` write `git+ssh://` for an `ssh://` origin and
+  `git+file://` for a plain path, which `sync` could not place before. They record the
+  origin as it is written, without your `url.<base>.insteadOf` rules.
+
+#### `fmt --write` keeps the definition in use (#654)
+
+If a file names one workspace root in two ways, such as `~/code` and `~/code/`, the
+last definition of a repository counts. {ref}`cli-fmt` `--write` could keep the first,
+and `sync` then used another URL.
+
+#### `sync` names commits that it leaves behind
+
+If {ref}`cli-sync` moves a checkout off commits that no branch or tag holds, it prints
+them with a command that keeps them. A sync that stops because of uncommitted changes,
+diverged branches, or a folder in the way says what to do next. If a revision is
+missing from a clone with `git.depth`, it says how to fetch the rest.
+
+#### A stopped `sync` leaves nothing running
+
+If vcspull was killed or its terminal closed, a sync went on in the background and
+held a lock on the repository. It now stops with vcspull. Ctrl-C ends every command,
+also at a question, without a traceback.
+
+#### Clean output in pipes and JSON
+
+- `--json` and `--ndjson` write only JSON to standard output. Log lines go to standard
+  error.
+- Piped {ref}`cli-sync` output has each line of Git's progress once, without cursor
+  codes.
+- {ref}`cli-fmt` and {ref}`cli-migrate` honor `NO_COLOR` and print no color codes into
+  a pipe (#610).
+- Messages print `~` in place of your home directory (#608).
+- The debug log of a failed sync has the traceback.
+
+#### Repositories named `2048` or `yes`
+
+YAML reads such a name as a number or a boolean, and most commands ended in a
+traceback. They now give the line and say to quote the name. Commands that rewrite a
+file keep letters such as `é` as they are.
 
 #### Ctrl-C ends a `sync` and reports what it did
 

@@ -45,6 +45,27 @@ Both also exit 1, where they exited 0, if the configuration file cannot be read 
 saved, or if the workspace root holds a list instead of repositories by name. A
 script that stops at the first error, such as one with `set -e`, now stops there.
 
+### `worktree prune` in scripts
+
+{ref}`vcspull worktree prune <cli-worktree-prune>` now lists what it would remove and
+asks. In a script, or with `--json` or `--ndjson`, it removes nothing and exits 1
+unless you pass `--yes`.
+
+Before:
+
+```console
+$ vcspull worktree prune '*'
+```
+
+After:
+
+```console
+$ vcspull worktree prune --yes '*'
+```
+
+It also exits 1 if it kept a worktree because of uncommitted changes, a lock, or
+commits that no branch or tag holds.
+
 ### Names that `if:` uses
 
 `if`, `env`, `hostname`, `username`, and `unix_group` are the names of
@@ -78,8 +99,14 @@ project's file, name it:
 $ vcspull fmt --file .vcspull.yaml --write
 ```
 
-If you have both home files, every command stops and names them. Merge them into
-one and delete the other.
+vcspull now also reads `~/.vcspull.yml`. If you have more than one home file, every
+command stops and names them. Merge them into one and delete the others.
+
+### `ahead` and `behind` in `status --json`
+
+Both numbers now compare the checkout with `target_position`, which is what
+{ref}`vcspull sync <cli-sync>` checks out, and no longer with the upstream branch. The
+two differ only if `working_copy:` names another branch, tag, or commit.
 
 ### Errors from `load_configs()`
 
