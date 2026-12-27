@@ -7,6 +7,7 @@ import errno
 import json
 import os
 import pathlib
+import re
 import subprocess
 import textwrap
 import typing as t
@@ -932,20 +933,20 @@ def test_unknown_home_in_an_argument_is_one_line(
 def test_file_argument_is_expanded_by_every_command(
     command: str,
     argument: str,
+    unreadable_files: dict[str, bytes],
     scoped_cli: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A shell leaves ``~`` and a quoted ``$DOTFILES`` for vcspull to expand."""
     home = pathlib.Path.home()
-    (home / "code").mkdir()
     monkeypatch.setenv("DOTFILES", str(home))
-    write_config(
-        home / "repos.yaml",
-        "~/code/:\n  flask:\n    repo: git+https://github.com/pallets/flask.git\n",
-    )
+    content = "~/code/:\n  flask:\n    repo: git+https://github.com/pallets/flask.git\n"
+    file = write_config(home / "repos.yaml", content)
 
     assert _exit_status([*command.split(), f"--file={argument}"]) == 0
     assert not any(scoped_cli.glob("[$~]*"))
+    adds = command.startswith(("add", "discover"))
+    assert (file.read_text(encoding="utf-8") != content) is adds
 
 
 _READERS = [
@@ -1176,6 +1177,175 @@ def test_failed_save_is_an_error(
         "vcspull: ~/repos.yaml: could not be saved: No space left on device\n"
     )
     assert "Successfully" not in captured.out + captured.err
+
+
+_PINNED = "{repo: git+https://example.com/fork.git, options: {pin: true}}"
+
+
+@pytest.mark.parametrize(
+    ("command", "content"),
+    [
+        (
+            f"add {_CLICK} -w ~/code/",
+            f"~/code/: {{a: b}}\n~/code/: {{click: {_CLICK}}}",
+        ),
+        (
+            f"add {_CLICK} -w ~/code/",
+            f"~/code/: {{a: b}}\n~/code/: {{click: {_PINNED}}}",
+        ),
+        (f"add {_CLICK} -w ./ --no-merge", f"~/work/proj/: {{click: {_CLICK}}}"),
+        (f"add {_CLICK} -w ./ --no-merge", f"~/work/proj/: {{click: {_PINNED}}}"),
+        (
+            "add ~/code/jq --alias tool",
+            "~/code/: {jq: https://github.com/jqlang/jq.git}",
+        ),
+        (
+            "discover ~/code",
+            "~/code/: {a: b}\n~/code/: {jq: https://github.com/jqlang/jq.git}",
+        ),
+    ],
+    ids=["present", "pinned", "relabelled", "relabelled-pinned", "alias", "discover"],
+)
+def test_failed_save_of_an_adjusted_file_is_an_error(
+    command: str,
+    content: str,
+    unreadable_files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """These save a merged root, a new label, or an alias, and add no entry."""
+    file = write_config(pathlib.Path.home() / "repos.yaml", f"{content}\n")
+    monkeypatch.setattr("vcspull.config._atomic_write", _disk_full)
+
+    status = _exit_status([*command.split(), "--yes", "--file", str(file)])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert captured.err.endswith(
+        "vcspull: ~/repos.yaml: could not be saved: No space left on device\n"
+    )
+    printed = captured.out + captured.err
+    assert not re.search("Successfully|adjustments saved|Attached", printed)
+
+
+def test_alias_is_added_next_to_the_entries_of_a_repeated_root(
+    scoped_cli: pathlib.Path,
+) -> None:
+    """The file read for the question is the one that is merged and saved."""
+    file = write_config(
+        scoped_cli / "repos.yaml",
+        "~/code/:\n  first: git+https://example.com/a.git\n"
+        "~/code/:\n  second: git+https://example.com/b.git\n",
+    )
+    options = ["-w", "~/code/", "--alias", "tool", "--yes", "--file", "repos.yaml"]
+
+    assert _exit_status(["add", _CLICK, *options]) == 0
+
+    content = DuplicateAwareConfigReader.from_file(file).content
+    assert sorted(content["~/code/"]) == ["click", "first", "second"]
+
+
+def test_alias_for_a_missing_checkout_fails_if_the_config_does_not_load(
+    capsys: pytest.CaptureFixture[str],
+    scoped_cli: pathlib.Path,
+) -> None:
+    """The entry may be in the file that vcspull could not read."""
+    write_config(pathlib.Path.home() / ".vcspull.yaml", "~/code/: {flask: [\n")
+
+    assert _exit_status(["add", "~/gone", "--alias", "foo", "--yes"]) == 1
+
+    printed = capsys.readouterr()
+    assert "the config does not load" in printed.out + printed.err
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (
+            "~/code/: {x: {rev: main}}\n",
+            "expected workspace mappings with repository URLs or entries",
+        ),
+        (
+            "~/code/: {x: {repo: u, rev: 1.5}}\n",
+            "'~/code/' -> 'x'.repository.rev: 'rev' must be a string",
+        ),
+        (
+            "~/code/: {x: git+u}\n~/code/: {x: {rev: main}}\n",
+            "expected workspace mappings with repository URLs or entries",
+        ),
+        (
+            "~/code/: {x: git+u}\n~/code/: {x: {repo: git+u, rev: 1.5}}\n",
+            "'~/code/' -> 'x'.repository.rev: 'rev' must be a string",
+        ),
+        (
+            "~/code/: {x: {repo: git+https://example.com/x.git, path: ~nobody-x/x}}\n",
+            "'~/code/' -> 'x' -> path: no home directory for '~nobody-x/x'",
+        ),
+    ],
+    ids=["shape", "field", "repeated-shape", "repeated-field", "home"],
+)
+def test_error_shortens_the_path_of_the_file(
+    content: str,
+    message: str,
+    scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The file is named where it is, with ``~`` for the home directory."""
+    monkeypatch.setenv("DOTFILES", str(pathlib.Path.home()))
+    write_config(pathlib.Path.home() / "repos.yaml", content)
+
+    assert _exit_status(["sync", "--all", "--file=$DOTFILES/repos.yaml"]) == 1
+
+    assert f"~/repos.yaml: {message}\n" in capsys.readouterr().err
+
+
+def test_add_goes_on_if_another_config_is_nested_too_deeply(
+    unreadable_files: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only the conditions of the other file are not checked."""
+    folder = pathlib.Path.home() / ".config" / "vcspull"
+    folder.mkdir(parents=True)
+    (folder / "deep.json").write_bytes(unreadable_files["deep.json"])
+
+    assert _exit_status(["add", "~/code/jq", "--yes"]) == 0
+
+    printed = capsys.readouterr()
+    assert "deep.json could not be read" in printed.out + printed.err
+
+
+@pytest.mark.parametrize("command", [f"add {_CLICK} -w ~/code/", "discover ~/code"])
+def test_only_a_new_file_is_announced(
+    command: str,
+    unreadable_files: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Vcspull says that it creates a file, and is silent when it adds to one."""
+    argv = [*command.split(), "--dry-run", "--file", "~/repos.yaml"]
+    for exists in (False, True):
+        if exists:
+            write_config(pathlib.Path.home() / "repos.yaml", "~/code/: {}\n")
+        assert _exit_status(argv) == 0
+        printed = capsys.readouterr()
+        created = "A new one will be created" in printed.out + printed.err
+        assert created is not exists
+
+
+def test_config_that_is_not_checked_is_named_once(
+    unreadable_files: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The warning about another file does not repeat its path in the reason."""
+    write_config(pathlib.Path.home() / ".vcspull.yaml", "- flask\n")
+
+    assert _exit_status(["discover", "~/code", "--yes", "--file=~/repos.yaml"]) == 0
+
+    printed = capsys.readouterr()
+    assert (
+        "~/.vcspull.yaml could not be read (expected workspace roots such as "
+        "'~/code/' at the top, not a list); handles in it were not checked"
+    ) in printed.out + printed.err
 
 
 @pytest.mark.parametrize("command", ["fmt --write", "migrate --write"])
