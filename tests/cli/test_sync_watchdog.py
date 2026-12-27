@@ -10,6 +10,7 @@ import signal
 import socket
 import sys
 import textwrap
+import threading
 import time
 import types
 import typing as t
@@ -109,7 +110,7 @@ else:
         monkeypatch.setattr(
             sync_process,
             "_worker_command",
-            lambda fd: [sys.executable, "-u", "-c", source, str(fd)],
+            lambda fd, _: [sys.executable, "-u", "-c", source, str(fd)],
         )
 
     return install
@@ -577,7 +578,7 @@ def test_watchdog_inspection_tolerates_slow_worker_startup(
         "    protocol.flush()\n"
     )
 
-    def launch_worker(control_fd: int) -> list[str]:
+    def launch_worker(control_fd: int, lifeline_fd: int) -> list[str]:
         nonlocal launches, offset
         launches += 1
         if launches == 1:
@@ -1570,6 +1571,43 @@ def test_parallel_worktree_failure_and_interrupt(
     with pytest.raises(SystemExit) as excinfo:
         _run_sync_all(include_worktrees=True, jobs=2)
     assert excinfo.value.code == 130
+
+
+def test_parallel_sync_includes_worktrees(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """``--jobs`` covers worktrees: two repositories update theirs at once."""
+    from libvcs import SyncResult
+
+    from vcspull._internal.worktree_sync import WorktreeSyncResult
+
+    repos = [
+        {
+            "name": name,
+            "path": str(tmp_path / name),
+            "url": f"git+https://example.com/{name}.git",
+            "workspace_root": str(tmp_path),
+            "worktrees": [{"dir": f"{name}-main", "branch": "main"}],
+        }
+        for name in ("flask", "django")
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+    monkeypatch.setattr(
+        sync_module,
+        "_sync_repo_with_watchdog",
+        lambda *_a, **_kw: sync_process.SyncOutcome(
+            status="synced", result=SyncResult()
+        ),
+    )
+    both = threading.Barrier(2, timeout=10)
+
+    def update(*_args: object, **_kwargs: object) -> WorktreeSyncResult:
+        both.wait()
+        return WorktreeSyncResult(entries=[], updated=1)
+
+    monkeypatch.setattr(sync_module, "sync_all_worktrees", update)
+    _run_sync_all(include_worktrees=True, jobs=2)
+    assert not both.broken
 
 
 def test_rerun_recipe_bounds_large_timeout_batches(

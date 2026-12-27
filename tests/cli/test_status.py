@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+import time
 import typing as t
 
 import pytest
@@ -14,11 +16,9 @@ from libvcs.sync.hg import HgSync
 from vcspull.cli import cli
 from vcspull.cli._output import PlanAction
 from vcspull.cli.status import (
-    StatusCheckConfig,
-    StatusResult,
-    _check_repos_status_async,
     _run_git_command,
     check_repo_status,
+    map_in_threads,
     status_repos,
 )
 from vcspull.cli.sync import SyncPlanConfig, _build_plan_entry
@@ -840,122 +840,29 @@ def test_status_repos_detailed_metrics(
     assert entry["behind"] == expected_behind
 
 
-# Async Tests
+def test_map_in_threads_keeps_order_and_limit() -> None:
+    """Results follow the config, and no more than ``limit`` checks overlap."""
+    repos = t.cast("list[ConfigDict]", [{"name": f"repo{i}"} for i in range(10)])
+    lock = threading.Lock()
+    running = 0
+    peak = 0
 
+    def check(repo: ConfigDict) -> str:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.02 if repo["name"] == "repo0" else 0.005)
+        with lock:
+            running -= 1
+        return repo["name"]
 
-async def test_check_repos_status_async_basic(
-    tmp_path: pathlib.Path,
-) -> None:
-    """Test basic async concurrent status checking."""
-    # Create test repos
-    repo1_path = tmp_path / "repo1"
-    repo2_path = tmp_path / "repo2"
-    repo3_path = tmp_path / "repo3"
+    seen: list[str] = []
+    results = map_in_threads(check, repos, limit=3, on_result=seen.append)
 
-    init_git_repo(repo1_path)
-    init_git_repo(repo2_path)
-    # repo3 intentionally not created (missing)
-
-    repos = t.cast(
-        "list[ConfigDict]",
-        [
-            {"name": "repo1", "path": str(repo1_path)},
-            {"name": "repo2", "path": str(repo2_path)},
-            {"name": "repo3", "path": str(repo3_path)},
-        ],
-    )
-
-    config = StatusCheckConfig(max_concurrent=5, detailed=False)
-    results = await _check_repos_status_async(repos, config=config, progress=None)
-
-    # Verify all results returned
-    assert len(results) == 3
-
-    # Verify status for each repo
-    result_by_name = {r["name"]: r for r in results}
-    assert result_by_name["repo1"]["exists"] is True
-    assert result_by_name["repo1"]["is_git"] is True
-    assert result_by_name["repo2"]["exists"] is True
-    assert result_by_name["repo2"]["is_git"] is True
-    assert result_by_name["repo3"]["exists"] is False
-    assert result_by_name["repo3"]["is_git"] is False
-
-
-async def test_check_repos_status_async_with_detailed(
-    tmp_path: pathlib.Path,
-) -> None:
-    """Test async status checking with detailed mode."""
-    repo_path, _remote_path = setup_repo_with_remote(tmp_path)
-
-    repos = t.cast(
-        "list[ConfigDict]",
-        [
-            {"name": "project", "path": str(repo_path)},
-        ],
-    )
-
-    config = StatusCheckConfig(max_concurrent=1, detailed=True)
-    results = await _check_repos_status_async(repos, config=config, progress=None)
-
-    assert len(results) == 1
-    status = results[0]
-    assert status["name"] == "project"
-    assert status["exists"] is True
-    assert status["is_git"] is True
-    assert status["branch"] == "main"
-    assert status["ahead"] is not None
-    assert status["behind"] is not None
-
-
-async def test_check_repos_status_async_concurrency_limit(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Test that semaphore limits concurrent operations."""
-    # Create multiple repos
-    repos_list: list[ConfigDict] = []
-    for i in range(10):
-        repo_path = tmp_path / f"repo{i}"
-        init_git_repo(repo_path)
-        repos_list.append(
-            {
-                "vcs": None,
-                "name": f"repo{i}",
-                "path": repo_path,
-                "url": str(repo_path),
-                "workspace_root": str(tmp_path),
-            },
-        )
-
-    repos = repos_list
-
-    # Track concurrent calls
-    concurrent_calls = []
-    max_concurrent_seen = 0
-
-    original_check = check_repo_status
-
-    def tracked_check(repo: ConfigDict, detailed: bool = False) -> StatusResult:
-        concurrent_calls.append(1)
-        nonlocal max_concurrent_seen
-        current = len(concurrent_calls)
-        max_concurrent_seen = max(max_concurrent_seen, current)
-        try:
-            return original_check(repo, detailed)
-        finally:
-            concurrent_calls.pop()
-
-    monkeypatch.setattr("vcspull.cli.status.check_repo_status", tracked_check)
-
-    config = StatusCheckConfig(max_concurrent=3, detailed=False)
-    results = await _check_repos_status_async(repos, config=config, progress=None)
-
-    # All repos should be checked
-    assert len(results) == 10
-
-    # Should not exceed concurrency limit significantly
-    # Note: Due to asyncio.to_thread, this is approximate
-    assert max_concurrent_seen <= 5  # Allow some variance
+    assert results == [repo["name"] for repo in repos]
+    assert sorted(seen) == sorted(results)
+    assert peak == 3
 
 
 def test_status_repos_concurrent_mode(

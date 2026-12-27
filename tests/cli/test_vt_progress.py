@@ -25,7 +25,7 @@ from vcspull.cli._progress import (
     SyncStatusIndicator,
     _SlotState,
 )
-from vcspull.cli.status import StatusProgressPrinter
+from vcspull.cli.status import StatusProgressPrinter, StatusResult
 from vcspull.cli.sync import PlanProgressPrinter
 from vcspull.config import save_config_yaml
 
@@ -788,20 +788,25 @@ def test_progress_printers_carriage_return_overwrite_padding(
             PlanSummary(clone=100, update=250, unchanged=300, blocked=45, errors=12),
             processed=120,
         )
-        wide_len = plan_printer._last_render_len
+        end = wide_len = plan_printer._last_render_len
         plan_printer.update(
             PlanSummary(clone=1, update=2, unchanged=3, blocked=0, errors=0),
             processed=6,
         )
-        plan_printer.finish()
+        finish = plan_printer.finish
         expected_row = "Progress: 6/120 +:1 ~:2 ✓:3 ⚠:0 ✗:0"
     else:
         status_printer = StatusProgressPrinter(total=120, colors=colors, enabled=True)
-        status_printer.update(processed=120, exists=105, missing=15)
+        status_printer._counts.update(exists=104, missing=15)
+        present = {"exists": True, "skip_reason": None}
+        status_printer.update(t.cast("StatusResult", present))
         wide_len = status_printer._last_render_len
-        status_printer.update(processed=4, exists=3, missing=1)
-        status_printer.finish()
-        expected_row = "Progress: 4/120 ✓:3 ✗:1"
+        status_printer._counts.clear()
+        for changes in ({}, {}, {"exists": False}, {"skip_reason": "not here"}):
+            status_printer.update(t.cast("StatusResult", {**present, **changes}))
+        finish = status_printer.finish
+        expected_row = "Progress: 4/120 ✓:2 ✗:1 -:1"
+        end = len(expected_row)
 
     term = vt_factory(rows=3, cols=80, recorder=vt_recorder)
     term.feed(b"\x1b[20h" + stream.getvalue().encode("utf-8"))
@@ -819,8 +824,13 @@ def test_progress_printers_carriage_return_overwrite_padding(
         │{"":<80}│
         └{"─" * 80}┘
         """,
-        cursor=(1, 0),
+        cursor=(0, end),
     )
+
+    finish()
+    term = vt_factory(rows=3, cols=80, recorder=vt_recorder)
+    term.feed(stream.getvalue().encode("utf-8"))
+    assert [line.rstrip() for line in term.frame.lines] == ["", "", ""]
 
 
 def test_sync_indicator_cursor_visibility_warm_grace_and_lifecycle(

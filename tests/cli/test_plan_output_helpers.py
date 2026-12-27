@@ -213,7 +213,7 @@ def test_output_formatter_json_mode_finalises_buffer() -> None:
 
 
 def test_plan_progress_printer_updates_and_finishes() -> None:
-    """Progress printer should render a single line and terminate cleanly."""
+    """Progress printer should render a single line and clear it at the end."""
     colors = Colors(mode=ColorMode.NEVER)
     printer = PlanProgressPrinter(total=3, colors=colors, enabled=True)
     buffer = io.StringIO()
@@ -224,4 +224,4 @@ def test_plan_progress_printer_updates_and_finishes() -> None:
     assert "Progress: 1/3" in buffer.getvalue()
 
     printer.finish()
-    assert buffer.getvalue().endswith("\n")
+    assert buffer.getvalue().endswith("\r" + " " * printer._last_render_len + "\r")

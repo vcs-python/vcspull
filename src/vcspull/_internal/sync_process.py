@@ -68,15 +68,19 @@ class CancelFlag:
     """
 
     def __init__(self) -> None:
-        self._cancelled = False
+        self._requests = 0
 
     def is_set(self) -> bool:
         """Return whether a stop was requested."""
-        return self._cancelled
+        return self._requests > 0
+
+    def is_urgent(self) -> bool:
+        """Return whether a stop was requested again, to skip the clean-up."""
+        return self._requests > 1
 
     def set(self) -> None:
         """Request a stop."""
-        self._cancelled = True
+        self._requests += 1
 
 
 @contextlib.contextmanager
@@ -104,9 +108,9 @@ def defer_sigint(cancel_event: CancelFlag) -> collections.abc.Generator[None]:
         return
 
     def on_sigint(signum: int, frame: types.FrameType | None) -> None:
-        if cancel_event.is_set():
-            signal.default_int_handler(signum, frame)
         cancel_event.set()
+        if cancel_event.is_urgent():
+            signal.default_int_handler(signum, frame)
 
     signal.signal(signal.SIGINT, on_sigint)
     try:
@@ -158,7 +162,7 @@ def _result_data(result: SyncResult) -> dict[str, t.Any]:
     return {"ok": result.ok, **sync_result_data(result)}
 
 
-def _worker_command(control_fd: int) -> list[str]:
+def _worker_command(control_fd: int, lifeline_fd: int) -> list[str]:
     return [
         sys.executable,
         # Without -P, -c imports a json.py from the folder the user is in.
@@ -171,6 +175,7 @@ def _worker_command(control_fd: int) -> list[str]:
         ),
         str(pathlib.Path(__file__).resolve().parents[2]),
         str(control_fd),
+        str(lifeline_fd),
     ]
 
 
@@ -209,10 +214,12 @@ def _exchange(
     timeout: float,
     progress_callback: collections.abc.Callable[[str, dt.datetime], None],
     is_human: bool,
-    cancel_event: CancelFlag | None = None,
+    cancelled: collections.abc.Callable[[], bool] | None = None,
 ) -> _Exchange:
     payload = memoryview(json.dumps(request, default=_json_default).encode())
     read_fd, write_fd = os.pipe()
+    # Nothing is written here: it closes with this process, however that ends.
+    lifeline_read_fd, lifeline_write_fd = os.pipe()
     control = bytearray()
     captured: list[str] = []
     terminal: dict[str, t.Any] | None = None
@@ -223,18 +230,20 @@ def _exchange(
     deadline = time.monotonic() + timeout
     try:
         process = subprocess.Popen(
-            _worker_command(write_fd),
+            _worker_command(write_fd, lifeline_read_fd),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
-            pass_fds=(write_fd,),
+            pass_fds=(write_fd, lifeline_read_fd),
         )
     except BaseException:
         os.close(read_fd)
+        os.close(lifeline_write_fd)
         raise
     finally:
         os.close(write_fd)
+        os.close(lifeline_read_fd)
     assert process.stdin is not None
     assert process.stdout is not None
     assert process.stderr is not None
@@ -295,7 +304,7 @@ def _exchange(
                     name,
                 )
             while selector.get_map():
-                if cancel_event is not None and cancel_event.is_set():
+                if cancelled is not None and cancelled():
                     interrupted = True
                     break
                 remaining = deadline - time.monotonic()
@@ -310,9 +319,7 @@ def _exchange(
                     stopped = True
                     deadline = time.monotonic() + 0.2
                     remaining = 0.2
-                wait_time = (
-                    min(remaining, 0.05) if cancel_event is not None else remaining
-                )
+                wait_time = min(remaining, 0.05) if cancelled is not None else remaining
                 for key, _ in selector.select(wait_time):
                     name = key.data
                     if name == "request":
@@ -365,6 +372,7 @@ def _exchange(
                 _stop_process(process)
         finally:
             os.close(read_fd)
+            os.close(lifeline_write_fd)
             with contextlib.suppress(BrokenPipeError, OSError):
                 process.stdin.close()
             with contextlib.suppress(BrokenPipeError, OSError):
@@ -409,6 +417,7 @@ def run_sync_process(
         Optional single linked worktree entry when running a worktree sync.
     cancel_event : CancelFlag | None
         Optional cooperative cancellation flag polled every 50 ms on ``SIGINT``.
+        Set twice, it also stops the inspection of retained records.
 
     Returns
     -------
@@ -436,7 +445,7 @@ def run_sync_process(
         timeout=timeout,
         progress_callback=progress_callback,
         is_human=is_human,
-        cancel_event=cancel_event,
+        cancelled=cancel_event.is_set if cancel_event is not None else None,
     )
     terminal = exchange.terminal or {}
     interrupted = exchange.interrupted or terminal.get("event") == "interrupted"
@@ -484,6 +493,7 @@ def run_sync_process(
             timeout=_INSPECTION_TIMEOUT_SECONDS,
             progress_callback=lambda *args: None,
             is_human=False,
+            cancelled=cancel_event.is_urgent if cancel_event is not None else None,
         )
         report = inspection.terminal or {}
         interrupted = (
@@ -532,9 +542,22 @@ def run_sync_process(
     return outcome
 
 
+def _stop_with_parent(lifeline_fd: int) -> None:
+    """Wait until vcspull is gone, then stop this worker and what it started.
+
+    A signal or a closed terminal ends vcspull without its clean-up. The worker
+    has its own session, so without this it would go on past its deadline and hold
+    the repository's lock.
+    """
+    os.read(lifeline_fd, 1)
+    os.killpg(0, signal.SIGTERM)
+
+
 def _main() -> None:
-    descriptor = int(sys.argv[1])
+    descriptor, lifeline = int(sys.argv[1]), int(sys.argv[2])
     os.set_inheritable(descriptor, False)
+    os.set_inheritable(lifeline, False)
+    threading.Thread(target=_stop_with_parent, args=(lifeline,), daemon=True).start()
     with os.fdopen(descriptor, "w", encoding="utf-8") as protocol:
 
         def send(data: dict[str, t.Any]) -> None:

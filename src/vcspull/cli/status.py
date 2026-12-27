@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
+import collections
+import collections.abc
 import dataclasses
+import functools
 import logging
 import os
 import pathlib
@@ -13,6 +15,7 @@ import subprocess
 import sys
 import time
 import typing as t
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from libvcs import exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
@@ -34,6 +37,8 @@ from ._output import JsonObject, OutputFormatter, get_output_mode, repo_label
 from ._workspaces import add_group_argument, filter_by_workspace
 
 log = logging.getLogger(__name__)
+
+ResultT = t.TypeVar("ResultT")
 
 DEFAULT_STATUS_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -87,25 +92,6 @@ class StatusResult(t.TypedDict):
     skip_reason: str | None
 
 
-@dataclasses.dataclass
-class StatusCheckConfig:
-    """Configuration options for status checking.
-
-    Attributes
-    ----------
-    max_concurrent : int
-        Ceiling on repositories inspected at once (``--max-concurrent``),
-        bounding the semaphore that guards the async checks.
-    detailed : bool
-        Collect the current branch and ahead/behind counts on top of the
-        existence, VCS, and cleanliness checks (``--detailed``). Each extra
-        field costs another git invocation per repository.
-    """
-
-    max_concurrent: int
-    detailed: bool
-
-
 def _visible_length(text: str) -> int:
     """Return the printable length of string stripped of ANSI codes."""
     return len(ANSI_ESCAPE_RE.sub("", text))
@@ -131,29 +117,29 @@ class StatusProgressPrinter:
         self._enabled = enabled and total > 0
         self._stream = sys.stdout
         self._last_render_len = 0
+        self._counts: collections.Counter[str] = collections.Counter()
 
-    def update(self, processed: int, exists: int, missing: int) -> None:
-        """Update the progress line with the latest counts.
-
-        Parameters
-        ----------
-        processed : int
-            Number of repositories processed so far
-        exists : int
-            Number of repositories that exist
-        missing : int
-            Number of repositories that are missing
-        """
+    def update(self, status: StatusResult) -> None:
+        """Count one more checked repository on the progress line."""
+        kind = (
+            "skipped"
+            if status["skip_reason"]
+            else "exists"
+            if status["exists"]
+            else "missing"
+        )
+        self._counts[kind] += 1
         if not self._enabled:
             return
 
-        line = " ".join(
-            (
-                f"Progress: {processed}/{self.total}",
-                self._colors.success(f"✓:{exists}"),
-                self._colors.error(f"✗:{missing}"),
-            ),
-        )
+        parts = [
+            f"Progress: {self._counts.total()}/{self.total}",
+            self._colors.success(f"✓:{self._counts['exists']}"),
+            self._colors.error(f"✗:{self._counts['missing']}"),
+        ]
+        if self._counts["skipped"]:
+            parts.append(self._colors.muted(f"-:{self._counts['skipped']}"))
+        line = " ".join(parts)
         clean_len = _visible_length(line)
         padding = max(self._last_render_len - clean_len, 0)
         self._stream.write("\r" + line + " " * padding)
@@ -161,10 +147,10 @@ class StatusProgressPrinter:
         self._last_render_len = clean_len
 
     def finish(self) -> None:
-        """Ensure the progress line is terminated with a newline."""
+        """Clear the progress line, which the results replace."""
         if not self._enabled:
             return
-        self._stream.write("\n")
+        self._stream.write("\r" + " " * self._last_render_len + "\r")
         self._stream.flush()
 
 
@@ -245,60 +231,40 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
     )
 
 
-async def _check_repos_status_async(
-    repos: list[ConfigDict],
+def map_in_threads(
+    function: t.Callable[[ConfigDict], ResultT],
+    repos: collections.abc.Sequence[ConfigDict],
     *,
-    config: StatusCheckConfig,
-    progress: StatusProgressPrinter | None,
-) -> list[StatusResult]:
-    """Check repository status concurrently using asyncio.
+    limit: int,
+    on_result: t.Callable[[ResultT], None],
+) -> list[ResultT]:
+    """Call *function* on up to *limit* repositories at once.
 
-    Parameters
-    ----------
-    repos : list[ConfigDict]
-        List of repository configurations to check
-    config : StatusCheckConfig
-        Configuration for status checking
-    progress : StatusProgressPrinter | None
-        Optional progress printer for live updates
+    Each check waits for git, so threads are enough. *on_result* gets the results
+    as they come, for a progress line. Ctrl-C does not wait for running checks.
 
     Returns
     -------
-    list[StatusResult]
-        List of status dictionaries in completion order
+    list[ResultT]
+        One result per repository, in the order of *repos*.
+
+    Examples
+    --------
+    >>> repos = [{"name": "flask"}, {"name": "django"}]
+    >>> seen = []
+    >>> map_in_threads(lambda repo: repo["name"], repos, limit=2, on_result=seen.append)
+    ['flask', 'django']
+    >>> sorted(seen)
+    ['django', 'flask']
     """
-    if not repos:
-        return []
-
-    semaphore = asyncio.Semaphore(min(config.max_concurrent, len(repos)))
-    results: list[StatusResult] = []
-    exists_count = 0
-    missing_count = 0
-
-    async def check_with_limit(repo: ConfigDict) -> StatusResult:
-        async with semaphore:
-            return await asyncio.to_thread(
-                check_repo_status,
-                repo,
-                detailed=config.detailed,
-            )
-
-    tasks = [asyncio.create_task(check_with_limit(repo)) for repo in repos]
-
-    for index, task in enumerate(asyncio.as_completed(tasks), start=1):
-        status = await task
-        results.append(status)
-
-        # Update counts for progress
-        if status["exists"]:
-            exists_count += 1
-        else:
-            missing_count += 1
-
-        if progress is not None:
-            progress.update(index, exists_count, missing_count)
-
-    return results
+    executor = ThreadPoolExecutor(max_workers=limit)
+    try:
+        futures = [executor.submit(function, repo) for repo in repos]
+        for future in as_completed(futures):
+            on_result(future.result())
+        return [future.result() for future in futures]
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def _run_git_command(
@@ -532,37 +498,23 @@ def status_repos(
 
     # Check status of repositories (concurrent or sequential)
     if concurrent:
-        # Concurrent mode using asyncio
-        actual_max_concurrent = (
-            max_concurrent if max_concurrent is not None else DEFAULT_STATUS_CONCURRENCY
-        )
-        check_config = StatusCheckConfig(
-            max_concurrent=actual_max_concurrent,
-            detailed=detailed,
-        )
-
         # Enable progress for TTY human output
         from ._output import OutputMode
 
-        progress_enabled = formatter.mode == OutputMode.HUMAN and sys.stdout.isatty()
-        progress_printer = StatusProgressPrinter(
+        progress = StatusProgressPrinter(
             len(found_repos),
             colors,
-            progress_enabled,
+            formatter.mode == OutputMode.HUMAN and sys.stdout.isatty(),
         )
-
         start_time = time.perf_counter()
-        status_results = asyncio.run(
-            _check_repos_status_async(
-                found_repos,
-                config=check_config,
-                progress=progress_printer if progress_enabled else None,
-            ),
+        status_results = map_in_threads(
+            functools.partial(check_repo_status, detailed=detailed),
+            found_repos,
+            limit=max_concurrent or DEFAULT_STATUS_CONCURRENCY,
+            on_result=progress.update,
         )
         duration_ms = int((time.perf_counter() - start_time) * 1000)
-
-        if progress_enabled:
-            progress_printer.finish()
+        progress.finish()
     else:
         # Sequential mode (original behavior)
         status_results = []

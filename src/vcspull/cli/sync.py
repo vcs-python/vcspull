@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import collections.abc
 import contextlib
 import copy
 import dataclasses
 import datetime as dt
 import functools
+import itertools
 import logging
 import os
 import pathlib
@@ -48,6 +48,7 @@ from vcspull._internal.sync_process import (
 )
 from vcspull._internal.worktree_sync import (
     WorktreeInterrupted,
+    WorktreeSyncResult,
     plan_worktree_sync,
     require_worktree_authorization,
     sync_all_worktrees,
@@ -83,7 +84,7 @@ from ._output import (
 )
 from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
 from ._workspaces import add_group_argument, drop_skipped, filter_by_workspace
-from .status import StatusResult, check_repo_status
+from .status import StatusResult, _exists, check_repo_status, map_in_threads
 from .worktree import _emit_worktree_entry
 
 log = logging.getLogger(__name__)
@@ -129,10 +130,13 @@ class SyncPlanConfig:
     offline : bool
         Plan without touching the network (``--offline``). Repositories whose
         remote state cannot be compared are planned as updates.
+    fetch_timeout : int
+        Seconds that each ``git fetch`` may take (``--timeout``).
     """
 
     fetch: bool
     offline: bool
+    fetch_timeout: int = 10
 
 
 def _visible_length(text: str) -> int:
@@ -172,10 +176,10 @@ class PlanProgressPrinter:
         self._last_render_len = clean_len
 
     def finish(self) -> None:
-        """Ensure the progress line is terminated with a newline."""
+        """Clear the progress line, which the plan replaces."""
         if not self._enabled:
             return
-        self._stream.write("\n")
+        self._stream.write("\r" + " " * self._last_render_len + "\r")
         self._stream.flush()
 
 
@@ -207,8 +211,6 @@ EXIT_ON_ERROR_MSG = "Exiting via error (--exit-on-error passed)"
 NO_REPOS_FOR_TERM_MSG = 'No repo found in config(s) for "{name}"'
 
 
-_FETCH_TIMEOUT_SECONDS = 120
-
 #: Default wall-clock deadline for each repository in ``vcspull sync``.
 #:
 #: Kept aggressive on purpose -- a healthy fetch/pull against a warm remote is
@@ -237,7 +239,7 @@ def _maybe_fetch(
     """Optionally fetch remote refs to provide accurate status."""
     if config.offline or not config.fetch:
         return True, None
-    if not (repo_path / ".git").exists():
+    if not _exists(repo_path / ".git"):
         return True, None
 
     try:
@@ -247,11 +249,11 @@ def _maybe_fetch(
             capture_output=True,
             text=True,
             check=False,
-            timeout=_FETCH_TIMEOUT_SECONDS,
+            timeout=config.fetch_timeout,
             env=_get_no_prompt_env(),
         )
     except subprocess.TimeoutExpired:
-        return False, f"git fetch timed out after {_FETCH_TIMEOUT_SECONDS}s"
+        return False, f"git fetch timed out after {config.fetch_timeout}s"
     except FileNotFoundError:
         return False, "git executable not found"
     except OSError as exc:
@@ -407,7 +409,7 @@ def _build_plan_entry(
     fetch_error: str | None = None
     # A URL that sync replaces may be dead, and its refs say nothing of the new one.
     replaced = any(change.old and not change.push for change in changes)
-    if (repo_path / ".git").exists() and not replaced:
+    if _exists(repo_path / ".git") and not replaced:
         fetch_ok, fetch_error = _maybe_fetch(repo_path, config=config)
 
     status = check_repo_status(repo, detailed=True)
@@ -443,33 +445,26 @@ def _build_plan_entry(
     )
 
 
-async def _build_plan_result_async(
+def _build_plan_result(
     repos: list[ConfigDict],
     *,
     config: SyncPlanConfig,
-    progress: PlanProgressPrinter | None,
+    progress: PlanProgressPrinter,
 ) -> PlanResult:
-    """Build a plan asynchronously while updating progress output."""
-    if not repos:
-        return PlanResult(entries=[], summary=PlanSummary())
-
-    semaphore = asyncio.Semaphore(min(DEFAULT_PLAN_CONCURRENCY, len(repos)))
-    entries: list[PlanEntry] = []
+    """Build a plan while updating progress output."""
     summary = PlanSummary()
+    processed = itertools.count(1)
 
-    async def evaluate(repo: ConfigDict) -> PlanEntry:
-        async with semaphore:
-            return await asyncio.to_thread(_build_plan_entry, repo=repo, config=config)
-
-    tasks = [asyncio.create_task(evaluate(repo)) for repo in repos]
-
-    for index, task in enumerate(asyncio.as_completed(tasks), start=1):
-        entry = await task
-        entries.append(entry)
+    def count(entry: PlanEntry) -> None:
         _update_summary(summary, entry.action)
-        if progress is not None:
-            progress.update(summary, index)
+        progress.update(summary, next(processed))
 
+    entries = map_in_threads(
+        functools.partial(_build_plan_entry, config=config),
+        repos,
+        limit=DEFAULT_PLAN_CONCURRENCY,
+        on_result=count,
+    )
     return PlanResult(entries=entries, summary=summary)
 
 
@@ -1685,7 +1680,11 @@ def _sync_impl(
         verbosity=verbosity_level,
         relative_paths=relative_paths,
     )
-    plan_config = SyncPlanConfig(fetch=bool(fetch and not offline), offline=offline)
+    plan_config = SyncPlanConfig(
+        fetch=bool(fetch and not offline),
+        offline=offline,
+        fetch_timeout=repo_timeout,
+    )
 
     name_terms = (
         ()
@@ -1781,17 +1780,12 @@ def _sync_impl(
         progress_enabled = formatter.mode == OutputMode.HUMAN and sys.stdout.isatty()
         progress_printer = PlanProgressPrinter(total_repos, colors, progress_enabled)
         start_time = time.perf_counter()
-        plan_result = asyncio.run(
-            _build_plan_result_async(
-                found_repos,
-                config=plan_config,
-                progress=progress_printer if progress_enabled else None,
-            ),
+        plan_result = _build_plan_result(
+            found_repos, config=plan_config, progress=progress_printer
         )
         plan_result.summary.skipped = skipped
         plan_result.summary.duration_ms = int((time.perf_counter() - start_time) * 1000)
-        if progress_enabled:
-            progress_printer.finish()
+        progress_printer.finish()
         _emit_plan_output(
             formatter=formatter,
             colors=colors,
@@ -1922,7 +1916,6 @@ def _sync_impl(
                     repo_timeout=repo_timeout,
                     exit_on_error=exit_on_error,
                     include_worktrees=include_worktrees,
-                    dry_run=dry_run,
                     parser=parser,
                     log_file_path=log_file_path,
                     indicator=indicator,
@@ -1941,7 +1934,6 @@ def _sync_impl(
                     repo_timeout=repo_timeout,
                     exit_on_error=exit_on_error,
                     include_worktrees=include_worktrees,
-                    dry_run=dry_run,
                     indicator=indicator,
                     plain_write=_locked_stdout_write if is_human else None,
                     cancel_event=cancel_event,
@@ -2020,6 +2012,8 @@ class _WorkerDone:
         Repository entry that completed or was interrupted.
     outcome : _SyncOutcome | None
         Watchdog synchronization outcome.
+    worktrees : WorktreeSyncResult | None
+        What happened to the worktrees that were reached, if any are configured.
     interrupted : bool
         Whether execution stopped on ``SIGINT`` or cancellation.
     fatal_exc : BaseException | None
@@ -2029,6 +2023,7 @@ class _WorkerDone:
     slot_id: int
     repo: ConfigDict
     outcome: _SyncOutcome | None = None
+    worktrees: WorktreeSyncResult | None = None
     interrupted: bool = False
     fatal_exc: BaseException | None = None
 
@@ -2053,6 +2048,7 @@ def _make_sync_event(
 def _record_interrupted_repo(
     *,
     formatter: OutputFormatter,
+    colors: Colors,
     summary: dict[str, int],
     event: dict[str, JsonValue],
     outcome: _SyncOutcome,
@@ -2065,6 +2061,11 @@ def _record_interrupted_repo(
         sync_result_data(result) for result in outcome.retained_recoveries
     ]
     formatter.emit(event)
+    label = repo_label(str(event["name"]), t.cast("str | None", event["alias"]))
+    formatter.emit_text(
+        f"{colors.warning('-')} Interrupted {colors.info(label)} "
+        f"{colors.muted('→')} {event['path']}"
+    )
     _emit_recoveries(formatter, outcome)
 
 
@@ -2168,55 +2169,53 @@ def _record_repo_outcome(
 
 
 def _sync_repo_worktrees(
-    *,
     repo: ConfigDict,
-    repo_path: str,
-    workspace_label: str,
+    *,
+    yes: bool,
+    repo_timeout: int,
+    cancel_event: CancelFlag,
+) -> tuple[WorktreeSyncResult | None, bool]:
+    """Synchronize a repository's worktrees; return ``(result, interrupted)``."""
+    worktrees_config = repo.get("worktrees")
+    if not worktrees_config:
+        return None, False
+    try:
+        return (
+            sync_all_worktrees(
+                pathlib.Path(repo["path"]),
+                worktrees_config,
+                expand_dir(pathlib.Path(str(repo.get("workspace_root", "")))),
+                allow_discard=yes,
+                repo_config=repo,
+                timeout=repo_timeout,
+                cancel_event=cancel_event,
+            ),
+            False,
+        )
+    except WorktreeInterrupted as error:
+        return error.result, True
+
+
+def _record_worktrees(
+    result: WorktreeSyncResult | None,
+    *,
     formatter: OutputFormatter,
     colors: Colors,
     summary: dict[str, int],
-    dry_run: bool,
-    yes: bool,
-    repo_timeout: int,
-    cancel_event: CancelFlag | None = None,
-) -> tuple[bool, bool]:
-    """Synchronize a repository's worktrees; return ``(failed, interrupted)``."""
-    worktrees_config = repo.get("worktrees")
-    if not worktrees_config:
-        return False, False
-
-    workspace_path = expand_dir(pathlib.Path(workspace_label))
-    repo_path_obj = pathlib.Path(repo_path)
-
-    interrupted = False
-    try:
-        wt_result = sync_all_worktrees(
-            repo_path_obj,
-            worktrees_config,
-            workspace_path,
-            dry_run=dry_run,
-            allow_discard=yes,
-            repo_config=repo,
-            timeout=repo_timeout,
-            cancel_event=cancel_event,
-        )
-    except WorktreeInterrupted as error:
-        wt_result = error.result
-        interrupted = True
-
-    for entry in wt_result.entries:
+) -> bool:
+    """Emit a repository's worktrees; return ``True`` if one failed."""
+    if result is None:
+        return False
+    for entry in result.entries:
         _emit_worktree_entry(entry, formatter, colors)
-
-    summary["worktree_created"] = summary.get("worktree_created", 0) + wt_result.created
-    summary["worktree_updated"] = summary.get("worktree_updated", 0) + wt_result.updated
-    summary["worktree_failed"] = (
-        summary.get("worktree_failed", 0) + wt_result.errors + wt_result.blocked
-    )
-    summary["failed"] += wt_result.errors + wt_result.blocked
-
-    if interrupted:
-        summary["interrupted"] = summary.get("interrupted", 0) + 1
-    return bool(wt_result.errors or wt_result.blocked), interrupted
+    failed = result.errors + result.blocked
+    if interrupted := sum(entry.status == "interrupted" for entry in result.entries):
+        summary["interrupted"] = summary.get("interrupted", 0) + interrupted
+    summary["worktree_created"] = summary.get("worktree_created", 0) + result.created
+    summary["worktree_updated"] = summary.get("worktree_updated", 0) + result.updated
+    summary["worktree_failed"] = summary.get("worktree_failed", 0) + failed
+    summary["failed"] += failed
+    return failed > 0
 
 
 def _run_sync_loop(
@@ -2231,7 +2230,6 @@ def _run_sync_loop(
     repo_timeout: int,
     exit_on_error: bool,
     include_worktrees: bool,
-    dry_run: bool,
     parser: argparse.ArgumentParser | None,
     log_file_path: pathlib.Path | None,
     indicator: SyncStatusIndicator,
@@ -2263,6 +2261,7 @@ def _run_sync_loop(
             indicator.stop_repo()
             _record_interrupted_repo(
                 formatter=formatter,
+                colors=colors,
                 summary=summary,
                 event=event,
                 outcome=error.outcome,
@@ -2313,17 +2312,14 @@ def _run_sync_loop(
             continue
 
         if include_worktrees:
-            wt_failed, wt_interrupted = _sync_repo_worktrees(
-                repo=repo,
-                repo_path=repo_path,
-                workspace_label=workspace_label,
-                formatter=formatter,
-                colors=colors,
-                summary=summary,
-                dry_run=dry_run,
+            worktrees, wt_interrupted = _sync_repo_worktrees(
+                repo,
                 yes=yes,
                 repo_timeout=repo_timeout,
                 cancel_event=cancel_event,
+            )
+            wt_failed = _record_worktrees(
+                worktrees, formatter=formatter, colors=colors, summary=summary
             )
             if wt_interrupted or cancel_event.is_set():
                 raise KeyboardInterrupt
@@ -2347,7 +2343,6 @@ def _run_sync_parallel(
     repo_timeout: int,
     exit_on_error: bool,
     include_worktrees: bool,
-    dry_run: bool,
     indicator: SyncStatusIndicator,
     plain_write: collections.abc.Callable[[str], None] | None,
     cancel_event: CancelFlag,
@@ -2415,6 +2410,16 @@ def _run_sync_parallel(
                     yes=yes,
                     cancel_event=cancel_event,
                 )
+                worktrees = None
+                if include_worktrees and outcome.status == "synced" and not stopping:
+                    worktrees, wt_interrupted = _sync_repo_worktrees(
+                        repo,
+                        yes=yes,
+                        repo_timeout=repo_timeout,
+                        cancel_event=cancel_event,
+                    )
+                    if wt_interrupted and not cancel_event.is_set():
+                        cancel_event.set()
             except SyncInterrupted as err:
                 _finish(
                     _WorkerDone(
@@ -2446,6 +2451,7 @@ def _run_sync_parallel(
                         slot_id=slot_id,
                         repo=repo,
                         outcome=outcome,
+                        worktrees=worktrees,
                     )
                 )
 
@@ -2463,7 +2469,7 @@ def _run_sync_parallel(
     repo_iter = iter(found_repos)
     dispatched = 0
     handled = 0
-    stop_dispatch = False
+    stopping = False
 
     def _dispatch_next(slot_id: int) -> bool:
         nonlocal dispatched
@@ -2516,6 +2522,7 @@ def _run_sync_parallel(
                 indicator.finish_slot(done.slot_id)
                 _record_interrupted_repo(
                     formatter=formatter,
+                    colors=colors,
                     summary=summary,
                     event=event,
                     outcome=done.outcome,
@@ -2538,44 +2545,25 @@ def _run_sync_parallel(
                 is_human=is_human,
                 finish_indicator=functools.partial(indicator.finish_slot, done.slot_id),
             )
-            if repo_failed and exit_on_error:
-                stop_dispatch = True
+            wt_failed = _record_worktrees(
+                done.worktrees, formatter=formatter, colors=colors, summary=summary
+            )
+            if exit_on_error and (repo_failed or wt_failed):
+                stopping = True
 
-            if (
-                not repo_failed
-                and include_worktrees
-                and not (exit_on_error and stop_dispatch)
-            ):
-                wt_failed, wt_interrupted = _sync_repo_worktrees(
-                    repo=done.repo,
-                    repo_path=repo_path,
-                    workspace_label=workspace_label,
-                    formatter=formatter,
-                    colors=colors,
-                    summary=summary,
-                    dry_run=dry_run,
-                    yes=yes,
-                    repo_timeout=repo_timeout,
-                    cancel_event=cancel_event,
-                )
-                if wt_interrupted:
-                    interrupted = True
-                    break
-                if wt_failed and exit_on_error:
-                    stop_dispatch = True
-
-            if not stop_dispatch and not cancel_event.is_set():
+            if not stopping and not cancel_event.is_set():
                 _dispatch_next(done.slot_id)
     except KeyboardInterrupt:
         interrupted = True
     finally:
-        stopping = interrupted or pending_fatal is not None
-        if stopping:
-            cancel_event.set()
+        draining = interrupted or pending_fatal is not None
+        if draining:
+            if not cancel_event.is_set():
+                cancel_event.set()
             indicator.close()
         for _ in threads:
             task_queue.put(None)
-        if stopping:
+        if draining:
             while True:
                 # Read before ``finished``: a worker adds its result, then ends.
                 running = any(thread.is_alive() for thread in threads)
@@ -2602,6 +2590,7 @@ def _run_sync_parallel(
                 if done.interrupted:
                     _record_interrupted_repo(
                         formatter=formatter,
+                        colors=colors,
                         summary=summary,
                         event=event,
                         outcome=done.outcome,
@@ -2621,6 +2610,12 @@ def _run_sync_parallel(
                         timed_out_repos=timed_out_repos,
                         is_human=is_human,
                         finish_indicator=lambda _line: False,
+                    )
+                    _record_worktrees(
+                        done.worktrees,
+                        formatter=formatter,
+                        colors=colors,
+                        summary=summary,
                     )
         for thread in threads:
             thread.join(timeout=1.0)
@@ -2666,6 +2661,8 @@ def _emit_summary(
             parts.append(
                 f", {colors.warning(str(timed_out))} timed out",
             )
+        if interrupted := summary.get("interrupted", 0):
+            parts.append(f", {colors.warning(str(interrupted))} interrupted")
         if previewed > 0:
             parts.append(
                 f", {colors.warning(str(previewed))} previewed",

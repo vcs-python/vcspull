@@ -338,6 +338,108 @@ def test_interrupted_worktree_sync_reports_finished_worktrees(
     assert (tmp_path / "one").is_dir()
 
 
+def _sync_with_slow_hook(
+    git_repo: GitSync, tmp_path: pathlib.Path, *arguments: str
+) -> subprocess.Popen[bytes]:
+    """Start a sync whose checkout hook records its process and then waits."""
+    git_repo.run(["tag", "v1"])
+    git_repo.run(["commit", "--allow-empty", "-m", "advance"])
+    hook = git_repo.path / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\necho $$ > {tmp_path / 'hook'}\nexec sleep 60\n")
+    hook.chmod(0o700)
+    entry = {"repo": f"git+{git_repo.url}", "working_copy": {"tag": "v1"}}
+    config = tmp_path / "repos.json"
+    config.write_text(
+        json.dumps({str(git_repo.path.parent): {git_repo.path.name: entry}})
+    )
+    process = subprocess.Popen(
+        [
+            *(sys.executable, "-c", "from vcspull.cli import cli; cli()"),
+            *("sync", "--all", "--no-log-file", "--timeout", "30"),
+            *("--file", str(config), *arguments),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    _wait_until(lambda: (tmp_path / "hook").exists() and _hook_pid(tmp_path) > 0)
+    return process
+
+
+def _hook_pid(tmp_path: pathlib.Path) -> int:
+    """Return the process that the slow hook recorded, or 0 before it did."""
+    return int((tmp_path / "hook").read_text().strip() or 0)
+
+
+def _is_running(pid: int) -> bool:
+    """Return whether a process exists."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_until(condition: t.Callable[[], bool]) -> None:
+    """Wait for a condition, and fail if it does not come true in time."""
+    deadline = time.monotonic() + _CLI_EXIT_TIMEOUT_SECONDS
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+@pytest.mark.parametrize(
+    "signum",
+    [signal.SIGTERM, signal.SIGHUP, signal.SIGKILL],
+    ids=lambda value: value.name,
+)
+def test_worker_stops_when_vcspull_is_killed(
+    git_repo: GitSync, tmp_path: pathlib.Path, signum: signal.Signals
+) -> None:
+    """A kill or a closed terminal leaves no sync running in the background."""
+    process = _sync_with_slow_hook(git_repo, tmp_path)
+    hook = _hook_pid(tmp_path)
+    try:
+        process.send_signal(signum)
+        process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
+        assert process.returncode == -signum
+        _wait_until(lambda: not _is_running(hook))
+    finally:
+        if _is_running(hook):
+            os.killpg(os.getpgid(hook), signal.SIGKILL)
+
+    (git_repo.path / ".git" / "hooks" / "post-checkout").unlink()
+    again = subprocess.run(
+        [
+            *(sys.executable, "-c", "from vcspull.cli import cli; cli()"),
+            *("sync", "--all", "--no-log-file", "--exit-on-error"),
+            *("--file", str(tmp_path / "repos.json")),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert again.returncode == 0, again.stdout + again.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+@pytest.mark.parametrize("jobs", ["1", "2"])
+def test_interrupted_sync_names_the_repository(
+    git_repo: GitSync, tmp_path: pathlib.Path, jobs: str
+) -> None:
+    """The text output says which repository Ctrl-C stopped, and counts it."""
+    process = _sync_with_slow_hook(git_repo, tmp_path, "--jobs", jobs)
+    process.send_signal(signal.SIGINT)
+    output, error = process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
+
+    assert process.returncode == -signal.SIGINT, (output, error)
+    lines = output.decode().splitlines()
+    name = git_repo.path.name
+    assert [line for line in lines if line.startswith(f"- Interrupted {name} → ")]
+    assert "Summary: 1 repos, 0 synced, 0 failed, 1 interrupted" in lines
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX signal exit status")
 @pytest.mark.parametrize("command", ["status", "list", "search flask"])
 def test_interrupted_command_says_so(command: str) -> None:
