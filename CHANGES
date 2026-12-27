@@ -381,7 +381,9 @@ that they could not read or save, but did not say why. They now give the reason.
 {ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
 {ref}`cli-worktree` ended in a traceback if the configuration file held a list
 instead of workspace roots, a key such as `[a]`, or a date that does not exist,
-such as `rev: 2024-13-01`. They now name the file and the reason, and exit 1.
+such as `rev: 2024-13-01`. They now name the file, the entry, and the reason, and
+exit 1. {func}`~vcspull.config.extract_repos` raises {exc}`~vcspull.exc.VCSPullError`
+for them.
 
 #### An empty repeat of a workspace root deletes no entries (#666)
 

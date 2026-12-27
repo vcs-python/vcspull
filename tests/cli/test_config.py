@@ -1548,7 +1548,7 @@ def test_alias_for_a_missing_checkout_fails_if_the_config_does_not_load(
     [
         (
             "~/code/: {x: {rev: main}}\n",
-            "expected workspace mappings with repository URLs or entries",
+            "'~/code/' -> 'x': expected a 'repo' key",
         ),
         (
             "~/code/: {x: {repo: u, rev: 1.5}}\n",
@@ -1556,7 +1556,7 @@ def test_alias_for_a_missing_checkout_fails_if_the_config_does_not_load(
         ),
         (
             "~/code/: {x: git+u}\n~/code/: {x: {rev: main}}\n",
-            "expected workspace mappings with repository URLs or entries",
+            "'~/code/' -> 'x': expected a 'repo' key",
         ),
         (
             "~/code/: {x: git+u}\n~/code/: {x: {repo: git+u, rev: 1.5}}\n",

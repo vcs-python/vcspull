@@ -1,8 +1,8 @@
 # Config
 
 {mod}`vcspull.config` finds, loads, and filters vcspull configuration from
-Python — the same functions the CLI uses to locate configuration files,
-expand workspace roots, and extract repository entries. See
+Python. {func}`~vcspull.config.load_scoped_configs` returns what the commands work
+with: every file that applies in a directory, merged. See
 {ref}`configuration` for the file format itself.
 
 ```{eval-rst}

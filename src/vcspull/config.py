@@ -428,7 +428,8 @@ def extract_repos(
     cwd = _resolve_cwd(cwd)
 
     for directory, repos in config.items():
-        assert isinstance(repos, dict)
+        if not isinstance(repos, Mapping):
+            raise exc.VCSPullError(_shape_problem({directory: repos}))
         for repo, repo_data in repos.items():
             """
             repo_name: http://myrepo.com/repo.git
@@ -440,11 +441,12 @@ def extract_repos(
             also assures the repo is a :py:class:`dict`.
             """
 
-            entry = (
-                {"url": repo_data}
-                if isinstance(repo_data, str)
-                else copy.deepcopy(repo_data)
-            )
+            if isinstance(repo_data, Mapping):
+                entry = copy.deepcopy(dict(repo_data))
+            elif isinstance(repo_data, (str, pathlib.Path)):
+                entry = {"url": str(repo_data)}
+            else:
+                raise exc.VCSPullError(_shape_problem({directory: {repo: repo_data}}))
 
             location = f"{directory!r} -> {repo!r}"
             try:
@@ -1351,21 +1353,29 @@ def _shape_problem(config: Mapping[str, object]) -> str:
     Without a misplaced ``groups``, the message does not mention them:
 
     >>> _shape_problem({"groups": {"flask": flask}, "~/code/": ["flask"]})
-    'expected workspace mappings with repository URLs or entries'
+    "'~/code/': expected repositories by name, not a list"
     >>> _shape_problem({"~/code/": {"flask": {"rev": "main"}}})
-    'expected workspace mappings with repository URLs or entries'
+    "'~/code/' -> 'flask': expected a 'repo' key"
+    >>> _shape_problem({"~/code/": {"flask": 3}})
+    "'~/code/' -> 'flask': expected a URL or an entry with 'repo', not a single value"
     """
     advice = "groups go on each entry, next to 'repo'"
     for root, entries in config.items():
         if root == "groups" and not is_valid_config({root: entries}):
             return f"'groups': {advice}"
-        for name, entry in entries.items() if isinstance(entries, dict) else ():
+        if not isinstance(entries, dict):
+            kind = kind_of(entries)
+            return f"{root!r}: expected repositories by name, not {kind}"
+        for name, entry in entries.items():
             if is_valid_config({root: {name: entry}}):
                 continue
             if name == "groups":
                 return f"{root!r} -> 'groups': {advice}"
-            if isinstance(entry, dict) and "groups" in entry:
-                return f"{root!r} -> {name!r}: expected a 'repo' key next to 'groups'"
+            place = f"{root!r} -> {name!r}: expected a"
+            if isinstance(entry, dict):
+                beside = " next to 'groups'" if "groups" in entry else ""
+                return f"{place} 'repo' key{beside}"
+            return f"{place} URL or an entry with 'repo', not {kind_of(entry)}"
     return "expected workspace mappings with repository URLs or entries"
 
 

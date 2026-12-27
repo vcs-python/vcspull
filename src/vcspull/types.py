@@ -517,7 +517,7 @@ class _ConfigDictOptional(_IfDict, total=False):
     shallow: bool | None
     depth: int | None
     remotes: GitSyncRemoteDict | None
-    shell_command_after: list[str] | None
+    shell_command_after: str | list[str] | None
     worktrees: list[WorktreeConfigDict] | None
     options: RepoOptionsDict
     working_copy: WorkingCopyConfigDict

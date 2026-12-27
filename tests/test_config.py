@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import pathlib
+import re
 import subprocess
 import textwrap
+import types
 import typing as t
 
 import pytest
@@ -27,8 +30,6 @@ from vcspull.validator import is_valid_config
 from .helpers import write_config
 
 if t.TYPE_CHECKING:
-    import pathlib
-
     from libvcs.pytest_plugin import CreateRepoFn
 
     from vcspull.types import ConfigDict
@@ -309,6 +310,31 @@ def test_relative_root_in_a_symlinked_directory(tmp_path: pathlib.Path) -> None:
     )
 
     assert repo["path"] == link / "vendor" / "flask"
+
+
+def test_extract_repos_takes_every_kind_of_mapping() -> None:
+    """The signature accepts read-only mappings and paths, and so does the code."""
+    entry = types.MappingProxyType({"repo": "git+https://example.com/b.git"})
+    section = types.MappingProxyType({"a": pathlib.Path("/srv/a.git"), "b": entry})
+    repos = config.extract_repos({"~/code/": section})
+    assert [repo["url"] for repo in repos] == [
+        "/srv/a.git",
+        "git+https://example.com/b.git",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        (None, "'~/code/': expected repositories by name, not a single value"),
+        (["a"], "'~/code/': expected repositories by name, not a list"),
+        ({"a": 3}, "'~/code/' -> 'a': expected a URL or an entry with 'repo'"),
+    ],
+)
+def test_extract_repos_names_what_it_cannot_read(section: t.Any, message: str) -> None:
+    """These ended in an ``AssertionError`` or an ``AttributeError``."""
+    with pytest.raises(VCSPullError, match=re.escape(message)):
+        config.extract_repos({"~/code/": section})
 
 
 @pytest.mark.parametrize(
