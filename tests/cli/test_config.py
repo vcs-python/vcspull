@@ -702,6 +702,7 @@ def _exit_status(args: list[str]) -> object:
     return 0
 
 
+_CLICK = "git+https://github.com/pallets/click.git"
 _UNKNOWN_HOME = """\
 ~nosuchuser/code/:
   flask: git+https://github.com/pallets/flask.git
@@ -911,21 +912,38 @@ def test_unknown_home_in_an_argument_is_one_line(
     )
 
 
+@pytest.mark.parametrize("argument", ["~/repos.yaml", "$DOTFILES/repos.yaml"])
 @pytest.mark.parametrize(
     "command",
-    ["list", "status", "search flask", "sync --all --dry-run", "worktree list"],
+    [
+        "list",
+        "status",
+        "search flask",
+        "sync --all --dry-run",
+        "worktree list",
+        f"add {_CLICK} -w ~/code/ --yes",
+        "discover ~/code --yes",
+        "fmt",
+        "migrate",
+    ],
 )
-def test_file_argument_expands_the_home_directory(
+def test_file_argument_is_expanded_by_every_command(
     command: str,
+    argument: str,
     scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A shell leaves the ``~`` in ``--file=~/repos.yaml`` for vcspull to expand."""
+    """A shell leaves ``~`` and a quoted ``$DOTFILES`` for vcspull to expand."""
+    home = pathlib.Path.home()
+    (home / "code").mkdir()
+    monkeypatch.setenv("DOTFILES", str(home))
     write_config(
-        pathlib.Path.home() / "repos.yaml",
-        "~/code/:\n  flask: git+https://github.com/pallets/flask.git\n",
+        home / "repos.yaml",
+        "~/code/:\n  flask:\n    repo: git+https://github.com/pallets/flask.git\n",
     )
 
-    assert _exit_status([*command.split(), "--file=~/repos.yaml"]) == 0
+    assert _exit_status([*command.split(), f"--file={argument}"]) == 0
+    assert not any(scoped_cli.glob("[$~]*"))
 
 
 @pytest.mark.parametrize(

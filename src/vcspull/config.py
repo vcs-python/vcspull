@@ -205,6 +205,23 @@ def expand_single_entry(
         return None
 
 
+def expand_config_path(path: pathlib.Path) -> pathlib.Path:
+    """Return the *path* given to ``--file`` with ``$VAR`` and ``~`` expanded.
+
+    A relative path stays relative, so messages show it as it was typed.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("DOTFILES", "/dotfiles")
+    ...     expand_config_path(pathlib.Path("$DOTFILES/vcspull.yaml"))
+    PosixPath('/dotfiles/vcspull.yaml')
+    >>> expand_config_path(pathlib.Path("vcspull.yaml"))
+    PosixPath('vcspull.yaml')
+    """
+    return expand_user(pathlib.Path(os.path.expandvars(str(path))))
+
+
 def normalize_config_file_path(
     path: pathlib.Path,
     cwd: pathlib.Path | Callable[[], pathlib.Path] = pathlib.Path.cwd,
@@ -238,7 +255,7 @@ def normalize_config_file_path(
     ... )  # doctest: +ELLIPSIS
     PosixPath('.../configs/vcspull.yaml')
     """
-    path = expand_user(pathlib.Path(os.path.expandvars(str(path))))
+    path = expand_config_path(path)
     cwd = _resolve_cwd(cwd)
 
     if not path.is_absolute():
@@ -2299,8 +2316,8 @@ def load_scoped_configs(
     Parameters
     ----------
     config_path : pathlib.Path, optional
-        Explicit configuration file from ``-f``/``--file``. A leading ``~`` is
-        expanded.
+        Explicit configuration file from ``-f``/``--file``. ``$VAR`` and a leading
+        ``~`` are expanded.
     cwd : pathlib.Path, optional
         Working directory the project walk starts from.
     include_project : bool
@@ -2323,7 +2340,7 @@ def load_scoped_configs(
     cwd = cwd or pathlib.Path.cwd()
 
     if config_path is not None:
-        config_path = expand_user(config_path)
+        config_path = expand_config_path(config_path)
         return load_configs(
             [config_path],
             cwd=cwd,
@@ -3041,7 +3058,7 @@ def check_entry_homes(
             try:
                 expand_user(pathlib.Path(directory))
             except exc.UnknownHomeError as error:
-                file = config_path
+                file = expand_config_path(config_path) if config_path else None
                 if file is None:
                     cwd = cwd or pathlib.Path.cwd()
                     stack = active_scope_files(cwd=cwd, include_project=include_project)
