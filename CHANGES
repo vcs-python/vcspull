@@ -181,9 +181,16 @@ machine that shares the file before adding it.
 
 {ref}`cli-status` called a checkout `up to date` even if it was behind. It now
 compares it with what {ref}`cli-sync` would check out: `behind by 2`, `ahead by 1`,
-`diverged (ahead 1, behind 2)`, or `on topic; config wants main`. The plan of
-`vcspull sync --dry-run` uses the same words, and says if it only compared with the
-last fetch.
+`diverged (ahead 1, behind 2)`, or `on topic; config wants main`. It also names a
+remote URL that `sync` will change. The plan of `vcspull sync --dry-run` uses the same
+words, and says if it only compared with the last fetch.
+
+#### `sync` says what it did
+
+`✓ Synced flask → ~/code/flask` now ends in `(cloned)`, `(up to date)`, or the old and
+the new commit, `(1f0c9d2a → 3b8a1f2c)`. If the checkout did not move, it says why:
+`(not on a branch, so left at 3b8a1f2c)` or `(left as it was, drift: keep)`. The JSON
+has `previous_revision` and `revision`.
 
 #### Names, paths, and URLs select in every command
 
@@ -282,6 +289,27 @@ while {ref}`cli-sync` rewrote its `origin`. The plan is now an update that shows
 the old and the new URL, in text and in JSON. It also names remotes that
 `remotes:` adds or changes. `drift: keep` and `drift: warn` still plan nothing,
 because `sync` leaves the remotes alone there.
+
+#### One bad checkout no longer hides the others
+
+A file where a repository belongs, or a folder that can't be read, ended
+`vcspull sync --dry-run` in a traceback. {ref}`cli-status` and the dry run waited
+forever for a git command that hung. Both now report that repository and go on.
+`status --timeout` sets the limit, 60 seconds by default, and `sync --dry-run` uses
+its own `--timeout` and `--jobs`.
+
+#### `sync --dry-run` for Mercurial and Subversion
+
+- `--fetch` asks the Mercurial server. It skipped it, and every checkout looked up to
+  date.
+- The plan blocks a Subversion checkout with local changes, as `sync` does, and names
+  a switch to another URL.
+
+#### `worktree sync` after its folder was deleted
+
+Git keeps a record of the deleted worktree, and creating it again failed. It now works,
+and names commits that only the old worktree had. The plan also says if the branch is
+checked out elsewhere.
 
 #### A `--file` that does not exist is named (#573)
 
@@ -419,8 +447,9 @@ and `sync` then used another URL.
 
 If {ref}`cli-sync` moves a checkout off commits that no branch or tag holds, it prints
 them with a command that keeps them. A sync that stops because of uncommitted changes,
-diverged branches, or a folder in the way says what to do next. If a revision is
-missing from a clone with `git.depth`, it says how to fetch the rest.
+diverged branches, a conflict, or a folder in the way says what to do next, with the
+commands of git, Mercurial, or Subversion. If a revision is missing from a clone with
+`git.depth`, it says how to fetch the rest. An empty repository is named as one.
 
 #### `sync` says why a checkout cannot be updated
 
