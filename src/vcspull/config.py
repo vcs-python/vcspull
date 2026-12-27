@@ -1386,7 +1386,7 @@ def _load_file_repos(
         ) = merge_duplicate_workspace_roots(config_content, duplicate_roots)
 
         for conflict in merge_conflicts:
-            warn("%s: %s", file, conflict)
+            warn("%s: %s", PrivatePath(file), conflict)
 
         for root_label, occurrence_count in merge_details:
             duplicate_count = max(occurrence_count - 1, 0)
@@ -1395,7 +1395,7 @@ def _load_file_repos(
             plural = "entry" if duplicate_count == 1 else "entries"
             info(
                 "%s: merged %d duplicate %s for workspace root '%s'",
-                file,
+                PrivatePath(file),
                 duplicate_count,
                 plural,
                 root_label,
@@ -1422,7 +1422,7 @@ def _load_file_repos(
                 "%s: legacy option locations are deprecated; move targets to "
                 "working_copy and backend options to git/hg/svn "
                 "(run 'vcspull migrate'). Affected: %s",
-                file,
+                PrivatePath(file),
                 affected,
                 extra={
                     "vcspull_config_path": str(file),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import typing as t
 
@@ -31,6 +32,23 @@ def snapshot_json(snapshot: SnapshotAssertion) -> SnapshotAssertion:
 def snapshot_yaml(snapshot: SnapshotAssertion) -> SnapshotAssertion:
     """YAML-formatted snapshot assertions."""
     return snapshot.with_defaults(extension_class=YamlSnapshotExtension)
+
+
+@pytest.fixture(autouse=True)
+def _restore_loggers() -> t.Iterator[None]:
+    """Undo what a command did to the loggers, so tests can run in any order."""
+    names = [
+        name
+        for name in logging.root.manager.loggerDict
+        if name.partition(".")[0] in {"vcspull", "libvcs"}
+    ]
+    loggers = [logging.root, *map(logging.getLogger, names)]
+    before = [(log.level, log.propagate, list(log.handlers)) for log in loggers]
+    yield
+    for log, (level, propagate, handlers) in zip(loggers, before, strict=True):
+        log.setLevel(level)
+        log.propagate = propagate
+        log.handlers[:] = handlers
 
 
 @pytest.fixture(autouse=True)

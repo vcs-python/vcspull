@@ -555,6 +555,21 @@ def test_recovery_inspection_finds_svn_after_source_loss(svn_repo: SvnSync) -> N
     assert not svn_repo.path.exists()
 
 
+@pytest.mark.parametrize("vcs", ["git", "hg"])
+def test_recovery_inspection_of_an_unfinished_clone_finds_nothing(
+    vcs: str, tmp_path: pathlib.Path
+) -> None:
+    """Ctrl-C before a clone has begun is not followed by an error about it."""
+    repo = {"vcs": vcs, "path": str(tmp_path / "clone"), "url": f"{vcs}+file:///x"}
+    exchange = sync_process._exchange(
+        {"operation": "inspect", "repo": repo},
+        timeout=5,
+        progress_callback=_noop_progress,
+        is_human=False,
+    )
+    assert exchange.terminal == {"event": "result", "ok": True, "recoveries": []}
+
+
 def test_watchdog_inspection_tolerates_slow_worker_startup(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

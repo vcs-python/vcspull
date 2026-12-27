@@ -45,9 +45,13 @@ def create_sync_project(
     progress_callback: collections.abc.Callable[[str, dt.datetime], None] | None = None,
 ) -> BaseSync:
     """Construct a typed backend without accessing or changing its checkout."""
+    url = str(repo.get("url", repo.get("pip_url", repo["path"])))
+    if vcs == "svn":
+        # vcspull's prefix names the VCS; to svn it is a tunnel, as in svn+ssh.
+        url = re.sub(r"^svn\+(?=(?:https?|file|svn)://)", "", url)
     options_type = {"git": GitOptions, "hg": HgOptions, "svn": SvnOptions}[vcs]
     arguments: dict[str, t.Any] = {
-        "url": repo.get("url", repo.get("pip_url", str(repo["path"]))),
+        "url": url,
         "path": repo["path"],
         "options": options_type(**repo.get(vcs, {})),
         "progress_callback": progress_callback,

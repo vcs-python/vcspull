@@ -402,7 +402,8 @@ def migrate_config_file(
                 config_file_path = local_config
             else:
                 log.error(
-                    "%s✗%s No configuration file found. Create .vcspull.yaml first.",
+                    "%s✗%s No configuration file found at ~/.vcspull.yaml or "
+                    "./.vcspull.yaml. Name one with --file.",
                     Fore.RED,
                     Style.RESET_ALL,
                 )

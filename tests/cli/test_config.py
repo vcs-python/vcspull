@@ -1318,6 +1318,23 @@ def test_piped_sync_writes_whole_lines(
         assert "" not in lines[:-4]
 
 
+def test_messages_about_files_hide_the_home_directory(
+    cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Output that someone pastes into an issue does not name their account."""
+    write_config(
+        pathlib.Path.home() / ".vcspull.yaml",
+        "~/code/: {gone: {repo: git+https://e.com/x, rev: v1, path: ~/file/gone}}\n",
+    )
+    (pathlib.Path.home() / "file").touch()
+    cli(["sync", "gone", "--log-file", "~/debug.log"])
+
+    output = capsys.readouterr().out
+    assert "~/.vcspull.yaml: legacy option locations are deprecated" in output
+    assert "Full debug log: ~/debug.log" in output
+    assert str(pathlib.Path.home()) not in output
+
+
 def test_debug_log_has_the_traceback_of_a_failed_sync(
     cloned: str, tmp_path: pathlib.Path
 ) -> None:

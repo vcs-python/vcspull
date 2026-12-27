@@ -634,7 +634,11 @@ def _main() -> None:
                 if vcs is None:
                     matches = match_vcs_url(repo.get("url", repo.get("pip_url", "")))
                     vcs = matches[0] if len(matches) == 1 else None
-                if vcs is None:
+                checkout = pathlib.Path(repo["path"])
+                if vcs is None or (
+                    vcs in {"git", "hg"} and not (checkout / f".{vcs}").exists()
+                ):
+                    # These keep changes in the checkout, which is not there yet.
                     recoveries: tuple[SyncResult, ...] = ()
                 else:
                     recoveries = create_sync_project(repo, vcs=vcs).list_recoveries()

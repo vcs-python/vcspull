@@ -412,13 +412,12 @@ def test_update_repo_svn(
     svn_remote = create_svn_remote_repo(
         remote_repo_post_init=svn_remote_repo_single_commit_post_init,
     )
-    # Use bare file:// URL with explicit vcs since svn binary doesn't understand
-    # the svn+ prefix that vcspull uses for VCS detection.
+    # svn takes "svn+file" for a tunnel, so the prefix has to be gone by then.
     repo_dict: ConfigDict = {
         "vcs": "svn",
         "name": "my_svn_repo",
         "path": tmp_path / "checkout" / "my_svn_repo",
-        "url": f"file://{svn_remote}",
+        "url": f"svn+file://{svn_remote}",
         "workspace_root": str(tmp_path / "checkout/"),
     }
 

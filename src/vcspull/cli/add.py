@@ -178,7 +178,7 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         "--pin",
         dest="pin",
         metavar="REF",
-        help="Record a fixed commit, tag, or branch as the repository 'rev'",
+        help="Record a fixed commit, tag, or branch as 'working_copy.rev'",
     )
     parser.add_argument(
         "--shallow",

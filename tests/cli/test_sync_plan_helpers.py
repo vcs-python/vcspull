@@ -402,6 +402,23 @@ def test_failed_sync_says_what_to_do(
     assert hint.replace("CHECKOUT", str(checkout)) in output
 
 
+def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With ``git.depth``, an older tag exists on the server and not here."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    shutil.rmtree(checkout)
+    with config.open("a", encoding="utf-8") as file:
+        file.write("    git: {depth: 1}\n    working_copy: {rev: v1}\n")
+
+    cli(["sync", "--all", "--file", str(config)])
+
+    output = capsys.readouterr().out
+    assert "Revision v1 could not be checked out" in output
+    assert f"git -C {checkout} fetch --unshallow --tags" in output
+    assert "Select a branch" not in output
+
+
 def test_sync_that_leaves_commits_behind_names_them(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
