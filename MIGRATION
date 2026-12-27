@@ -23,8 +23,6 @@ well.
 
 <!-- Maintainers, insert changes / features for the next release here -->
 
-## vcspull 1.75.0 (2026-12-27)
-
 ### `add` and `discover` in scripts
 
 {ref}`vcspull add <cli-add>` and {ref}`vcspull discover <cli-discover>` now ask
