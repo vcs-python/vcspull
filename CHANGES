@@ -248,13 +248,6 @@ to look for a folder of that name.
 
 ### Fixes
 
-#### `sync` no longer imports Python files from the current folder
-
-{ref}`cli-sync` and {ref}`cli-worktree` `sync` started Python with the current folder
-on its import path. A file there named like a standard module, such as `json.py`,
-ran during the sync. Running vcspull inside a repository that you do not trust could
-run code from it. Releases 1.69.0 through 1.74.0 are affected.
-
 #### A cloned symbolic link cannot lead out of a project
 
 A project's configuration may only write below its own folder. A repository that it
@@ -665,6 +658,20 @@ the cursor's row alone when they close an idle spinner.
 timeout have the same columns with and without color. {ref}`cli-add` and
 {ref}`cli-discover` now honor `NO_COLOR` and accept
 `--color {auto,always,never}`.
+
+## vcspull v1.74.1 (2026-12-27)
+
+vcspull v1.74.1 stops a sync from running Python files that are in the current folder.
+Upgrade if you run vcspull inside repositories that you do not trust.
+
+### Fixes
+
+#### `sync` no longer imports Python files from the current folder
+
+{ref}`cli-sync` and {ref}`cli-worktree` `sync` started Python with the current folder
+on its import path. A file there named like a standard module, such as `json.py`,
+ran during the sync. Running vcspull inside a repository that you do not trust could
+run code from it. Releases 1.69.0 through 1.74.0 are affected.
 
 ## vcspull v1.74.0 (2026-12-06)
 
