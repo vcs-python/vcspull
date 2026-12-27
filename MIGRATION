@@ -66,6 +66,28 @@ $ vcspull worktree prune --yes '*'
 It also exits 1 if it kept a worktree because of uncommitted changes, a lock, or
 commits that no branch or tag holds.
 
+### `import` in scripts
+
+{ref}`vcspull import <cli-import>` with `--json` or `--ndjson` now writes only with
+`--yes`, as it already did without them in a script. Otherwise it prints the plan and
+exits 1.
+
+Before:
+
+```console
+$ vcspull import gh myorg --mode org --workspace ~/code/ --sync --json
+```
+
+After:
+
+```console
+$ vcspull import gh myorg --mode org --workspace ~/code/ --sync --json --yes
+```
+
+### Warnings on standard error
+
+Warnings and errors went to standard output. If a script reads them there, add `2>&1`.
+
 ### Names that `if:` uses
 
 `if`, `env`, `hostname`, `username`, and `unix_group` are the names of

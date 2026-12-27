@@ -122,8 +122,27 @@ $ vcspull worktree prune '*'
 $ vcspull worktree prune --yes '*'
 ```
 
+#### `import` shows its changes, then asks once
+
+{ref}`cli-import` used to ask "Import 3 repositories?" and then also change URLs and
+remove entries. It now lists every entry it would add, update, or remove and asks one
+question with the counts. If nothing changes, it does not ask.
+
+With `--json` or `--ndjson` it wrote without asking. It now writes nothing and exits 1
+unless you pass `--yes` or `--dry-run`. Each object has the `action` and the
+`workspace_root`, and entries to prune are included.
+
+#### Warnings and errors go to standard error
+
+They were on standard output, among the results. JSON output has not changed.
+
 #### More mistakes exit with an error
 
+- Commands exit 1 if no workspace root matches `--workspace`, and list the ones you
+  have. They used to do nothing and exit 0.
+- `--fetch`, `--summary-only`, `--long`, `--show-unchanged`, and `--relative-paths`
+  need `sync --dry-run`, and `--json` needs a selection. {ref}`cli-sync` exits 2
+  without them.
 - {ref}`cli-add` exits 1 if the path does not exist, if the entry is refused, or if
   a repository is already listed without what you asked to record, such as `--pin`.
 - `vcspull sync --offline` without `--dry-run` exits 2. It used to go online.
@@ -191,6 +210,17 @@ words, and says if it only compared with the last fetch.
 the new commit, `(1f0c9d2a → 3b8a1f2c)`. If the checkout did not move, it says why:
 `(not on a branch, so left at 3b8a1f2c)` or `(left as it was, drift: keep)`. The JSON
 has `previous_revision` and `revision`.
+
+#### `./` selects from the current directory
+
+`vcspull sync ./flask` is the checkout at that path, and `vcspull status .` is what is
+configured in the current directory. Every command takes them.
+
+#### Worktree JSON names the repository
+
+Each object of `worktree list`, `sync`, and `prune` has the `name`, `alias`, `path`, and
+`workspace_root` of its repository. The summary of `sync --dry-run --json` counts
+patterns that selected nothing as `unmatched`.
 
 #### Names, paths, and URLs select in every command
 
