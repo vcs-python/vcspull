@@ -1080,6 +1080,20 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
         log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
 
 
+def _root_problem(root: object) -> str | None:
+    """Return what is wrong with a workspace *root* that is not text.
+
+    Examples
+    --------
+    >>> _root_problem(2026)
+    'workspace root 2026 is not read as text; put it in quotes'
+    >>> _root_problem("~/code/")
+    """
+    if isinstance(root, (str, pathlib.Path)):
+        return None
+    return f"workspace root {root!r} is not read as text; put it in quotes"
+
+
 def check_workspace_roots(
     file: pathlib.Path,
     sections: Sequence[tuple[str, object]],
@@ -1088,9 +1102,9 @@ def check_workspace_roots(
 ) -> None:
     """Raise if a command must not write to *file* because of a workspace root.
 
-    That is a condition in the place of one, or a root in the home of an unknown
-    user. *sections* are the pairs at the top of the file, with any repeated root
-    in it as often as the file has it.
+    That is a condition in the place of one, a root that is not text, or one in the
+    home of an unknown user. *sections* are the pairs at the top of the file, with
+    any repeated root in it as often as the file has it.
 
     Examples
     --------
@@ -1105,6 +1119,9 @@ def check_workspace_roots(
         misplaced_message = f"{PrivatePath(file)}: {problem}"
         raise exc.VCSPullError(misplaced_message)
     for label, _section in sections:
+        if problem := _root_problem(label):
+            root_message = f"{PrivatePath(file)}: {problem}"
+            raise exc.VCSPullError(root_message)
         try:
             canonicalize_workspace_path(label, cwd=cwd)
         except exc.UnknownHomeError as error:
@@ -1134,6 +1151,8 @@ def _shape_problem(config: Mapping[str, object]) -> str:
     """
     advice = "groups go on each entry, next to 'repo'"
     for root, entries in config.items():
+        if problem := _root_problem(root):
+            return problem
         if root == "groups" and not is_valid_config({root: entries}):
             return f"'groups': {advice}"
         for name, entry in entries.items() if isinstance(entries, dict) else ():

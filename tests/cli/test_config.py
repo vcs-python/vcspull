@@ -963,3 +963,24 @@ def test_two_home_dotfiles_are_both_named(
         "vcspull: found both ~/.vcspull.yaml and ~/.vcspull.json; "
         "merge them into one, or pass one with --file\n"
     )
+
+
+@pytest.mark.parametrize("command", ["list", "fmt"])
+def test_workspace_root_that_is_not_text_is_named(
+    command: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A root YAML reads as a number is named instead of ending in a traceback."""
+    config_file = write_config(
+        tmp_path / "repos.yaml", "2026:\n  flask: git+https://e.com/flask\n"
+    )
+
+    with pytest.raises(SystemExit) as error:
+        cli([command, "--file", str(config_file)])
+
+    assert error.value.code == 1
+    printed = capsys.readouterr()
+    assert "repos.yaml: workspace root 2026 is not read as text; put it in quotes" in (
+        printed.out + printed.err
+    )

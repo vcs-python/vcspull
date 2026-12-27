@@ -693,6 +693,14 @@ def test_legacy_mismatch_reports_legacy_key_instead_of_git(
     assert "options.git" not in str(shallow_exc.value)
 
 
+@pytest.mark.parametrize(
+    "example", sorted((ROOT / "examples").glob("*.yaml")), ids=lambda path: path.stem
+)
+def test_every_example_file_loads(example: pathlib.Path) -> None:
+    """The configurations the documentation shows are ones vcspull reads."""
+    assert load_configs([example], warn_legacy_options=False)
+
+
 def test_aliases_example_validates_with_schema_and_loader(
     validator: jsonschema.Draft202012Validator,
 ) -> None:

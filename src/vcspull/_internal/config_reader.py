@@ -331,6 +331,9 @@ def _duplicate_tracking_construct_mapping(
 
         # Only track keys that are direct children of the root mapping
         if node is loader._root_mapping_node:
+            if key is None and key_node.value == "~":
+                # YAML reads a bare ``~`` as null; here it is the home directory.
+                key = "~"
             # Copied once loading ends: PyYAML fills nested lists last, and a
             # copy made here would keep them empty.
             loader.top_level_key_values.setdefault(key, []).append(value)
