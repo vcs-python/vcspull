@@ -24,6 +24,7 @@ from vcspull._internal.sync import (
     checkout_settings,
     create_sync_project,
     require_discard_authorization,
+    settle_remotes,
 )
 from vcspull.types import WorktreeConfigDict
 from vcspull.util import expand_user
@@ -890,6 +891,9 @@ def sync_worktree(
         validate_worktree_config(wt_config)
         target, policy = checkout_settings(wt_config, worktree=True)
         assert target is not None
+        if repo_config is not None:
+            repo_config = {**repo_config, "vcs": "git", "path": repo_path}
+            repo_config["remotes"] = settle_remotes(repo_config)
         path = _resolve_worktree_path(wt_config, workspace_root)
         exists = _worktree_exists(repo_path, path)
         if path.exists() and not exists:

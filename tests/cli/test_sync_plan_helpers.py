@@ -677,10 +677,7 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[["remote", "set-url", "origin", "file:///nonexistent"]],
         preview=["--fetch"],
         action="update",
-        detail=(
-            "change origin from file:///nonexistent to NEW; "
-            "change push URL of origin from OLD to NEW"
-        ),
+        detail="change origin from file:///nonexistent to NEW",
         changes_remotes=True,
     ),
     RemoteChangeFixture(
@@ -717,6 +714,24 @@ REMOTE_CHANGE_FIXTURES = [
         preview=[],
         action="update",
         detail="change push URL of origin from OLD to NEW",
+        changes_remotes=True,
+    ),
+    RemoteChangeFixture(
+        test_id="push-url-set-in-the-checkout",
+        entry="{repo: 'git+OLD'}",
+        prepare=[["remote", "set-url", "--push", "origin", "no_push"]],
+        preview=[],
+        action="unchanged",
+        detail="up to date",
+        changes_remotes=False,
+    ),
+    RemoteChangeFixture(
+        test_id="push-url-that-repeats-the-old-url",
+        entry="{repo: 'git+NEW'}",
+        prepare=[["config", "remote.origin.pushurl", "OLD"]],
+        preview=[],
+        action="update",
+        detail="change origin from OLD to NEW",
         changes_remotes=True,
     ),
     RemoteChangeFixture(
@@ -835,7 +850,7 @@ def test_dry_run_plans_the_remotes_that_sync_changes(
 
     cli(configure("{repo: 'git+OLD'}"))
     for args in prepare:
-        git(checkout, *args)
+        git(checkout, *map(with_urls, args))
     before = remote_urls()
     command = configure(entry)
     capsys.readouterr()
@@ -849,6 +864,58 @@ def test_dry_run_plans_the_remotes_that_sync_changes(
 
     cli(command)
     assert (remote_urls() != before) is changes_remotes
+    if "no_push" not in str(prepare) and "pushurl" in str(prepare):
+        assert set(remote_urls().values()) == {new.as_uri()}
+
+
+@pytest.mark.parametrize("command", ["sync", "worktree sync"])
+@pytest.mark.parametrize("url", ["the same", "another"])
+def test_sync_keeps_the_push_url_of_the_checkout(
+    command: str,
+    url: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Pushes went to the configured URL again, or around ``pushInsteadOf``."""
+    old, new = tmp_path / "old", tmp_path / "new"
+
+    def git(path: pathlib.Path, *args: str) -> str:
+        identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+        return subprocess.run(
+            ["git", "-C", str(path), *identity, *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    old.mkdir()
+    git(old, "init", "--quiet", "--initial-branch=main")
+    git(old, "commit", "--quiet", "--allow-empty", "--message", "first")
+    git(old, "tag", "v1")
+    git(tmp_path, "clone", "--quiet", old.as_uri(), str(new))
+    config = tmp_path / "repos.yaml"
+
+    def configure(remote: pathlib.Path) -> None:
+        config.write_text(
+            f"{tmp_path}/code/:\n"
+            f"  set: {{repo: 'git+{remote.as_uri()}',"
+            " worktrees: [{dir: set-v1, tag: v1}]}\n"
+            f"  rewritten: {{repo: 'git+{remote.as_uri()}',"
+            " worktrees: [{dir: rewritten-v1, tag: v1}]}\n",
+            encoding="utf-8",
+        )
+
+    configure(old)
+    cli(["sync", "--all", "--file", str(config)])
+    by_hand, rewritten = tmp_path / "code" / "set", tmp_path / "code" / "rewritten"
+    git(by_hand, "remote", "set-url", "--push", "origin", "no_push")
+    git(rewritten, "config", "url.ssh://git@host/.pushInsteadOf", "file:///")
+
+    configure(new if url == "another" else old)
+    cli([*command.split(), "*", "--file", str(config)])
+
+    assert git(by_hand, "remote", "get-url", "--push", "origin") == "no_push"
+    pushes_to = git(rewritten, "remote", "get-url", "--push", "origin")
+    assert pushes_to.startswith("ssh://git@host/")
 
 
 @skip_if_hg_missing
@@ -884,3 +951,8 @@ def test_dry_run_plans_a_new_mercurial_url(
     cli(command)
     cli([*command, "--dry-run"])
     assert "All repositories are up to date." in capsys.readouterr().out
+    checkout = str(tmp_path / "code" / "docs")
+    paths = subprocess.run(
+        ["hg", "-R", checkout, "paths"], check=True, capture_output=True, text=True
+    ).stdout
+    assert old.as_uri() not in paths, "pushes still go to the old URL"

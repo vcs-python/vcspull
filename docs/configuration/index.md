@@ -245,6 +245,9 @@ branch with `drift: follow` and `dirty: abort`.
         dirty: preserve
 ```
 
+`sync` writes these URLs to the checkout. It leaves a push URL that you set there
+alone unless `push_url` differs from `fetch_url`.
+
 Each `working_copy` mapping selects **one** target (`branch`, `tag`, `commit`,
 or `rev`), with optional `remote` (fetch alias, separate from push URLs) and
 `sync`:

@@ -114,6 +114,7 @@ def _clean_hg_url(url: str) -> str:
 def _git_urls(project: GitSync) -> dict[str, tuple[str, str]]:
     """Return the stored fetch and push URL of each remote in a Git checkout.
 
+    The push URL is empty for a remote without ``pushurl``.
     ``GitSync.get_remotes`` returns URLs after ``insteadOf`` rewrites. ``sync``
     does not store those, so a comparison with them would never settle.
     ``GIT_CONFIG`` would make ``git config`` read another file.
@@ -130,7 +131,65 @@ def _git_urls(project: GitSync) -> dict[str, tuple[str, str]]:
         r"^remote\.(.+?)\.(url|pushurl) (.*)$", listing, re.MULTILINE
     ):
         (fetch if key == "url" else push).setdefault(name, url)
-    return {name: (url, push.get(name, url)) for name, url in fetch.items()}
+    return {name: (url, push.get(name, "")) for name, url in fetch.items()}
+
+
+def _read_remotes(
+    repo: collections.abc.Mapping[str, t.Any],
+) -> tuple[VCSLiteral, dict[str, tuple[str, str]]] | None:
+    """Return the fetch and push URL of each remote in a Git or Mercurial checkout."""
+    path = pathlib.Path(repo["path"])
+    if (path / ".git").exists():
+        project = create_sync_project(repo, vcs="git")
+        assert isinstance(project, GitSync)
+        return "git", _git_urls(project)
+    if (path / ".hg").exists():
+        project = create_sync_project(repo, vcs="hg")
+        assert isinstance(project, HgSync)
+        return "hg", {
+            name: (remote.fetch_url, remote.push_url or "")
+            for name, remote in project.get_remotes().items()
+        }
+    return None
+
+
+def _clean_url(url: str, vcs: VCSLiteral) -> str:
+    """Drop the prefix that names the VCS in the configuration."""
+    return GitSync.chomp_protocol(url) if vcs == "git" else _clean_hg_url(url)
+
+
+def settle_remotes(
+    repo: collections.abc.Mapping[str, t.Any],
+) -> dict[str, GitRemote]:
+    """Return the remotes to write, leaving alone what only the checkout sets.
+
+    A remote whose configured push URL is its fetch URL asks for no separate one.
+    Its push URL is then empty, which keeps ``remote.origin.pushurl`` and
+    ``pushInsteadOf`` as the user set them. A push URL that only repeats the old
+    fetch URL is no choice of the user, so it moves along with a new one.
+    """
+    url = str(repo.get("url", repo.get("pip_url", repo["path"])))
+    vcs, stored = _read_remotes(repo) or (repo.get("vcs") or "git", {})
+    main = "default" if vcs == "hg" else "origin"
+    remotes = {main: GitRemote(main, url, url), **(repo.get("remotes") or {})}
+
+    settled: dict[str, GitRemote] = {}
+    for name, remote in remotes.items():
+        if isinstance(remote, str):
+            remote = GitRemote(name, remote, remote)
+        if isinstance(remote, GitRemote):
+            remote = dataclasses.asdict(remote)
+        fetch = _clean_url(remote["fetch_url"], vcs)
+        push = _clean_url(remote["push_url"] or remote["fetch_url"], vcs)
+        if push == fetch:
+            old_fetch, old_push = stored.get(name, (fetch, ""))
+            if old_push and old_push != old_fetch:
+                push = old_push
+            # Git needs a push URL only to replace one that repeats the old URL.
+            if vcs == "git" and (push != fetch or old_push in {"", fetch}):
+                push = ""
+        settled[name] = GitRemote(name, fetch, push)
+    return settled
 
 
 def remote_changes(repo: collections.abc.Mapping[str, t.Any]) -> list[RemoteChange]:
@@ -139,36 +198,17 @@ def remote_changes(repo: collections.abc.Mapping[str, t.Any]) -> list[RemoteChan
     The result is empty for a missing checkout and for Subversion. Whether
     ``sync`` gets as far as writing them depends on the checkout policy.
     """
-    path = pathlib.Path(repo["path"])
-    remotes: dict[str, GitRemote] = dict(repo.get("remotes") or {})
-    clean: collections.abc.Callable[[str], str]
-    if (path / ".git").exists():
-        project = create_sync_project(repo, vcs="git")
-        assert isinstance(project, GitSync)
-        clean = project.chomp_protocol
-        current = _git_urls(project)
-        remotes.setdefault("origin", GitRemote("origin", project.url, project.url))
-    elif (path / ".hg").exists():
-        project = create_sync_project(repo, vcs="hg")
-        assert isinstance(project, HgSync)
-        clean = _clean_hg_url
-        current = {
-            name: (remote.fetch_url, remote.push_url or remote.fetch_url)
-            for name, remote in project.get_remotes().items()
-        }
-        push_url = current.get("default", ("", ""))[1]
-        remotes.setdefault("default", GitRemote("default", project.url, push_url))
-    else:
+    current = _read_remotes(repo)
+    if current is None:
         return []
-
     changes = []
-    for name, remote in remotes.items():
-        fetch, push = clean(remote.fetch_url), clean(remote.push_url or "")
-        old_fetch, old_push = current.get(name, (None, None))
-        if fetch != old_fetch:
-            changes.append(RemoteChange(name, old_fetch, fetch))
-        separate_push = old_push != old_fetch or push != fetch
-        if old_push is not None and push not in {"", old_push} and separate_push:
+    for name, remote in settle_remotes(repo).items():
+        old_fetch, old_push = current[1].get(name, (None, None))
+        if remote.fetch_url != old_fetch:
+            changes.append(RemoteChange(name, old_fetch, remote.fetch_url))
+        push, old_push = remote.push_url, old_push or old_fetch
+        pushes_elsewhere = push != remote.fetch_url or old_push != old_fetch
+        if push and old_push not in {None, push} and pushes_elsewhere:
             changes.append(RemoteChange(name, old_push, push, push=True))
     return changes
 

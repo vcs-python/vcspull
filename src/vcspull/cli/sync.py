@@ -45,6 +45,7 @@ from vcspull._internal.sync import (
     format_recovery_lines,
     remote_changes,
     require_discard_authorization,
+    settle_remotes,
     sync_result_data,
     unfinished_git_command,
 )
@@ -2873,6 +2874,8 @@ def update_repo(
     if vcs is None:
         raise CouldNotGuessVCSFromURL(repo_url=url)
 
+    if vcs != "svn":
+        repo_dict["remotes"] = settle_remotes({**repo_dict, "vcs": vcs})
     r = create_sync_project(
         repo_dict, vcs=vcs, progress_callback=progress_callback or progress_cb
     )

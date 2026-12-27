@@ -380,6 +380,16 @@ several machines. `$HOME` and other variables in `path:` are still not expanded.
 If an earlier sync left a folder named `~` behind, delete it as `./~`; an
 unquoted `~` means your home directory.
 
+#### Push URLs stay as you set them
+
+{ref}`cli-sync` leaves alone a push URL that you set with
+`git remote set-url --push` or `url.<base>.pushInsteadOf`, unless `remotes:` gives a
+different `push_url`. It used to write the fetch URL over it. In a checkout from an
+earlier release, `git config --unset remote.origin.pushurl` lets `pushInsteadOf` work.
+
+After the URL of a Mercurial entry changes, `hg push` goes to the new one. It went on
+pushing to the old one: compare `hg paths` with the entry if you changed a URL before.
+
 #### Bounded CLI previews for large manifests (#601)
 
 Previews and warnings that listed every entry now stop after ten rows and
