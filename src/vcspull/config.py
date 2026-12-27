@@ -3570,10 +3570,12 @@ def filter_repos(
     vcs_url: str | None = None,
     name: str | None = None,
 ) -> list[ConfigDict]:
-    """Return a :py:obj:`list` list of repos from (expanded) config file.
+    """Return the repositories that match at least one of the given patterns.
 
     path, vcs_url and name all support fnmatch. ``name`` matches an entry's
-    name or its case-sensitive ``alias``.
+    name or its case-sensitive ``alias``. Each repository is returned once: first
+    those that match ``path``, then ``vcs_url``, then ``name``. Without a pattern,
+    none is returned.
 
     Parameters
     ----------
@@ -3625,7 +3627,7 @@ def filter_repos(
             ],
         )
 
-    return repo_list
+    return list({id(repo): repo for repo in repo_list}.values())
 
 
 def filter_by_group(
@@ -4007,10 +4009,9 @@ def detect_git_depth(repo_path: pathlib.Path) -> int | None:
     """Return the clone depth of a shallow git checkout, else ``None``.
 
     A full (non-shallow) checkout returns ``None``. A shallow checkout returns
-    the number of commits reachable from ``HEAD`` (``git rev-list --count
-    HEAD``), which equals the ``--depth`` used to clone a linear history. Any
-    error (missing binary, non-git path, unparsable output) is treated as
-    "cannot determine" and returns ``None``.
+    the number of commits on the first-parent line of ``HEAD``, which equals the
+    ``--depth`` it was cloned with. Any error (missing binary, non-git path,
+    unparsable output) is treated as "cannot determine" and returns ``None``.
 
     Parameters
     ----------
@@ -4059,7 +4060,15 @@ def detect_git_depth(repo_path: pathlib.Path) -> int | None:
 
     try:
         result = subprocess.run(
-            ["git", "-C", str(repo_path), "rev-list", "--count", "HEAD"],
+            [
+                "git",
+                "-C",
+                str(repo_path),
+                "rev-list",
+                "--count",
+                "--first-parent",
+                "HEAD",
+            ],
             check=True,
             capture_output=True,
             text=True,

@@ -176,6 +176,8 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
     parser : argparse.ArgumentParser
         The parser to configure
     """
+    from .sync import _positive_int_arg
+
     parser.add_argument(
         "-f",
         "--file",
@@ -234,7 +236,7 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--max-concurrent",
-        type=int,
+        type=_positive_int_arg,
         metavar="N",
         dest="max_concurrent",
         help=(

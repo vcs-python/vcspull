@@ -11,6 +11,7 @@ import yaml
 from libvcs.sync.git import GitSync
 from libvcs.sync.hg import HgSync
 
+from vcspull.cli import cli
 from vcspull.cli._output import PlanAction
 from vcspull.cli.status import (
     StatusCheckConfig,
@@ -1341,3 +1342,15 @@ def test_status_matches_alias_and_formats_human_and_json_rows(
     assert by_path["~/work/libtmux/docs"]["alias"] == "libtmux-docs"
     assert by_path["~/study/python/docs"]["name"] == "docs"
     assert by_path["~/study/python/docs"]["alias"] is None
+
+
+@pytest.mark.parametrize("value", ["0", "-3", "many"])
+def test_max_concurrent_must_be_positive(
+    value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Zero used to wait forever, and a negative number to end in a traceback."""
+    with pytest.raises(SystemExit) as error:
+        cli(["status", "--max-concurrent", value])
+
+    assert error.value.code == 2
+    assert "argument --max-concurrent: must be a" in capsys.readouterr().err

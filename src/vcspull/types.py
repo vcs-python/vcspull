@@ -490,7 +490,6 @@ RawConfig = dict[str, RawConfigDir]
 class _ConfigDictRequired(t.TypedDict):
     """Required fields for resolved vcspull configuration entries."""
 
-    vcs: VCSLiteral | None
     name: str
     path: pathlib.Path
     url: str
@@ -500,6 +499,8 @@ class _ConfigDictRequired(t.TypedDict):
 class _ConfigDictOptional(_IfDict, total=False):
     """Optional fields for resolved vcspull configuration entries."""
 
+    vcs: VCSLiteral | None
+    """The kind the entry states; absent when it is told from the URL."""
     alias: str
     groups: list[str]
     skip_reason: str

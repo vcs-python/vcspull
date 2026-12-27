@@ -444,7 +444,9 @@ def create_parser(
 
 
 @t.overload
-def create_parser(return_subparsers: t.Literal[False]) -> argparse.ArgumentParser: ...
+def create_parser(
+    return_subparsers: t.Literal[False] = False,
+) -> argparse.ArgumentParser: ...
 
 
 def create_parser(
@@ -469,7 +471,9 @@ def create_parser(
         "--log-level",
         metavar="level",
         action="store",
-        default="INFO",
+        type=str.lower,
+        choices=("debug", "info", "warning", "error", "critical"),
+        default="info",
         help="log level (debug, info, warning, error, critical)",
     )
     subparsers = parser.add_subparsers(dest="subparser_name")

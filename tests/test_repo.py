@@ -24,6 +24,15 @@ def test_filter_dir() -> None:
         assert r["name"] == "kaptan"
 
 
+def test_filter_returns_each_repo_once() -> None:
+    """A repository that matches two patterns is not returned twice."""
+    [repo] = filter_repos(fixtures.config_dict_expanded, path="*github_project*")
+
+    assert filter_repos(
+        fixtures.config_dict_expanded, path="*github_project*", name=repo["name"]
+    ) == [repo]
+
+
 def test_filter_dir_exact_repo_path() -> None:
     """`filter_repos` filter by exact full repo path (e.g. after zsh glob expansion)."""
     repo_list = filter_repos(

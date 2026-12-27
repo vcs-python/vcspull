@@ -742,6 +742,29 @@ def test_detect_git_depth(
     assert detect_git_depth(shallow) == 3
 
 
+def test_detect_git_depth_of_merged_history(
+    tmp_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """Commits a merge brought in do not count towards the depth."""
+    remote = create_git_remote_repo()
+    _seed_commits(remote, 2)
+    for command in (
+        ["checkout", "-q", "-b", "topic", "HEAD~1"],
+        ["commit", "-q", "--allow-empty", "-m", "topic"],
+        ["checkout", "-q", "-"],
+        ["merge", "-q", "--no-ff", "-m", "merge", "topic"],
+    ):
+        subprocess.run(["git", "-C", str(remote), *command], check=True)
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "2", f"file://{remote}", str(shallow)],
+        check=True,
+    )
+
+    assert detect_git_depth(shallow) == 2
+
+
 class MigrateEntryFixture(t.NamedTuple):
     """Legacy entries and their canonical checkout/backend settings."""
 
