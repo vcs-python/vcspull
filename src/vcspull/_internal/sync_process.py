@@ -105,6 +105,8 @@ def _result_data(result: SyncResult) -> dict[str, t.Any]:
 def _worker_command(control_fd: int) -> list[str]:
     return [
         sys.executable,
+        # Without -P, -c imports a json.py from the folder the user is in.
+        "-P",
         "-u",
         "-c",
         (
