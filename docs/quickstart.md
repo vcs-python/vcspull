@@ -65,11 +65,16 @@ YAML? Create a `~/.vcspull.yaml` file:
   "flask": "git+https://github.com/mitsuhiko/flask.git"
 ```
 
-Already have repositories cloned locally? Use
-{ref}`vcspull discover <cli-discover>` with `~/code --recursive` to detect
-existing Git checkouts and append them to your configuration. See
-{ref}`cli-discover` for more details and options such as `--workspace-root`
-and `--yes` for unattended runs. After editing or discovering repositories,
+Already have repositories cloned locally? {ref}`vcspull discover <cli-discover>` finds
+Git checkouts and adds them to your configuration:
+
+```console
+$ vcspull discover ~/code \
+    --recursive \
+    --file ~/.vcspull.yaml
+```
+
+See {ref}`cli-discover` for options such as `--workspace` and `--yes`. After editing or discovering repositories,
 run {ref}`vcspull fmt <cli-fmt>` with `--write` to normalize keys and keep
 your configuration tidy.
 
@@ -122,7 +127,7 @@ suffixes like `a1`, `b1`, and `rc1`. `1.10.0b4` would mean the fourth beta of
       'vcspull'
   ```
 
-  The suffixed command is then available as `vcspull@next sync [config]`.
+  The suffixed command is then available as `vcspull@next sync --all`.
 
 - [uv tool install][uv-tools]\:
 
@@ -201,8 +206,7 @@ $ vcspull sync "django*"
 
 Filter by VCS URL:
 
-Any repo term beginning with `http`, `https`, or `git` looks up
-repositories by their VCS URL.
+Terms that start with `http`, `git`, `svn`, or `hg` match VCS URLs, besides names.
 
 Pull / update repositories you have with github in the repo url:
 

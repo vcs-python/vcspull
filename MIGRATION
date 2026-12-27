@@ -84,6 +84,22 @@ After:
 $ vcspull import gh myorg --mode org --workspace ~/code/ --sync --json --yes
 ```
 
+### Exit codes in scripts
+
+These exit 1, where they exited 0:
+
+- a `--workspace` that no workspace root matches
+- `vcspull search` with a pattern that is not a valid regular expression
+- `vcspull sync --dry-run --exit-on-error`, if the sync would fail
+- `vcspull add` with a path that does not exist, or with an option such as `--pin` for a
+  repository that is already listed without it
+
+These are usage errors and exit 2:
+
+- `vcspull sync` with `--fetch`, `--offline`, `--summary-only`, `--long`,
+  `--show-unchanged`, or `--relative-paths`, but without `--dry-run`
+- `vcspull sync --json` without a selection such as `--all`
+
 ### Warnings on standard error
 
 Warnings and errors went to standard output. If a script reads them there, add `2>&1`.

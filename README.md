@@ -57,7 +57,7 @@ You can test the unpublished version of vcspull before it's released.
   $ pipx install --suffix=@next 'vcspull' --pip-args '\--pre' --force
   ```
 
-  Then use `vcspull@next sync [config]...`.
+  Then use `vcspull@next sync --all`.
 
 - [uv](https://docs.astral.sh/uv/):
 
@@ -180,13 +180,15 @@ Have a directory tree full of cloned Git repositories? Scan and append them to
 your configuration:
 
 ```console
-$ vcspull discover ~/code --recursive
+$ vcspull discover ~/code \
+    --recursive \
+    --file ~/.vcspull.yaml
 ```
 
 The scan shows each repository before import unless you opt into `--yes`.
+`--file` is needed only until `~/.vcspull.yaml` exists, as for `add`.
 Each repository is added under the directory that holds it. Add
-`--workspace ~/code/` to put them all under one workspace root, or
-`-f/--file` to write somewhere other than the default, `~/.vcspull.yaml` or `~/.vcspull.json`.
+`--workspace ~/code/` to put them all under one workspace root.
 Duplicate workspace roots are merged by default; include `--no-merge` to
 keep them separate while you review the log.
 
@@ -321,10 +323,10 @@ Have a lot of repos? Choose to update only select repos through
 [fnmatch](http://pubs.opengroup.org/onlinepubs/009695399/functions/fnmatch.html)
 patterns. Add the repos to your `~/.vcspull.{json,yaml}` first.
 
-Patterns starting with `./`, `/`, `~`, or `$HOME` match the checkout path, patterns
-starting with `git`, `http`, `svn`, or `hg` the VCS URL, and all other patterns the
-repository `name` or case-sensitive `alias`. `list`, `status`, and `worktree` take the
-same patterns.
+Patterns starting with `./`, `/`, `~`, or `$HOME` match the checkout path. All others
+match the repository `name` or case-sensitive `alias`, and those starting with `git`,
+`http`, `svn`, or `hg` the VCS URL too. `list`, `status`, and `worktree` take the same
+patterns.
 
 Any repo starting with "fla":
 

@@ -180,9 +180,9 @@ is skipped with the reason, whichever way you select it. The summary counts it.
 
 Patterns starting with `./`, `../`, `/`, `~`, or `$HOME` match checkout directory
 paths (both parent workspace directories and full repository paths), and `.` is the
-current directory. Patterns starting with `http`, `git`, `svn`, or `hg` match
-configured VCS URLs. All other patterns match repository names and
-{ref}`aliases <config-aliases>`:
+current directory. All other patterns match repository names and
+{ref}`aliases <config-aliases>`, and those starting with `http`, `git`, `svn`, or `hg`
+match VCS URLs too:
 
 ```console
 $ vcspull sync 'django-*'

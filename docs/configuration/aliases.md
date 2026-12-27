@@ -145,10 +145,6 @@ docs (alias libtmux-docs) (~/work/libtmux/docs)
   + tag:v1.0.0           ~/work/docs-v1 (missing)
 ```
 
-`vcspull sync` classifies terms starting with `git`, `http`, `svn`, or `hg` as
-URL patterns, the same rule that applies to repository names. Choose an alias
-with another prefix when you want `vcspull sync` to match it as a handle.
-
 {ref}`vcspull search <cli-search>` includes `alias` in its default searched
 fields and accepts `alias:` prefixes as well as `--field alias`:
 
@@ -326,7 +322,8 @@ Found new repository to import:
 When `PATH` already resolves to a configured destination — regardless of its
 entry key or `path:` override — `vcspull add PATH --alias HANDLE` attaches the
 alias to the strongest definition of it in place, preserving section layout, key
-order, and all other fields. Before prompting, vcspull renders the updated file
+order, and all other fields, but {ref}`not every comment <config-comments>`. Before
+prompting, vcspull renders the updated file
 and reloads it through the configuration loader to verify that the target entry
 gains `alias` and every other entry stays unchanged:
 
@@ -404,7 +401,7 @@ Summary: 5 repositories, 1 exist, 4 missing
 
 ```vcspull-console
 $ vcspull sync --color never libtmux-docs
-✓ Synced docs (alias libtmux-docs) → ~/work/libtmux/docs
+✓ Synced docs (alias libtmux-docs) → ~/work/libtmux/docs (up to date)
 
 Summary: 1 repos, 1 synced, 0 failed
 ```

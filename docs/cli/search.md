@@ -25,6 +25,7 @@ with regex:
 ```vcspull-console
 $ vcspull search django
 • django → ~/code/django
+  url: git+https://github.com/django/django.git
 ```
 
 ## Field-scoped queries

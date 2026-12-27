@@ -78,7 +78,7 @@ $ vcspull migrate \
 Use `--all` to migrate every configuration file across the active
 {ref}`configuration scopes <config-scopes>`, weakest to strongest:
 `/etc/vcspull/*.{yaml,yml,json}`, your user configuration directory,
-`~/.vcspull.{yaml,json}`, and ancestor `.vcspull.{yaml,yml,json}` project
+`~/.vcspull.{yaml,yml,json}`, and ancestor `.vcspull.{yaml,yml,json}` project
 files:
 
 ```console
