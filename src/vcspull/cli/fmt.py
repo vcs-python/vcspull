@@ -8,13 +8,11 @@ import copy
 import enum
 import logging
 import pathlib
-import traceback
 import typing as t
 
 from colorama import Fore, Style
 
 from vcspull._internal import preview, scopes
-from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.config_style import apply_config_style
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
@@ -31,9 +29,11 @@ from vcspull.config import (
     normalize_config_file_path,
     normalize_workspace_roots,
     project_config_contained,
+    read_config,
     save_config,
     save_config_yaml_with_items,
     warn_repeated_keys,
+    writing_config,
 )
 from vcspull.exc import VCSPullError
 from vcspull.types import ConfigStyle
@@ -506,23 +506,13 @@ def format_single_config(
 
     # Load existing config
     try:
-        raw_config, duplicate_root_occurrences, top_level_items = (
-            DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
-        )
-    except TypeError:
-        log.exception(
-            "Config file %s is not a mapping",
-            PrivatePath(config_file_path),
-        )
+        reader = read_config(config_file_path)
+    except VCSPullError as error:
+        log.error("%s", error)  # noqa: TRY400
         return False
-    except Exception:
-        log.exception(
-            "Error loading config from %s",
-            PrivatePath(config_file_path),
-        )
-        if log.isEnabledFor(logging.DEBUG):
-            traceback.print_exc()
-        return False
+    raw_config = reader.content
+    duplicate_root_occurrences = reader.duplicate_sections
+    top_level_items = reader.top_level_items
     warn_repeated_keys(config_file_path)
 
     # Format the configuration
@@ -770,10 +760,11 @@ def format_single_config(
     if write:
         # Save formatted config
         try:
-            if repeated_sections:
-                save_config_yaml_with_items(config_file_path, formatted_sections)
-            else:
-                save_config(config_file_path, dict(formatted_sections))
+            with writing_config(config_file_path):
+                if repeated_sections:
+                    save_config_yaml_with_items(config_file_path, formatted_sections)
+                else:
+                    save_config(config_file_path, dict(formatted_sections))
             log.info(
                 "%s✓%s Successfully formatted %s%s%s",
                 Fore.GREEN,
@@ -782,13 +773,8 @@ def format_single_config(
                 display_config_path,
                 Style.RESET_ALL,
             )
-        except Exception:
-            log.exception(
-                "Error saving formatted config to %s",
-                PrivatePath(config_file_path),
-            )
-            if log.isEnabledFor(logging.DEBUG):
-                traceback.print_exc()
+        except VCSPullError as error:
+            log.error("%s", error)  # noqa: TRY400
             return False
     else:
         log.info(

@@ -983,7 +983,7 @@ def test_import_repos_config_load_error(
         config_path_str=str(config_file),
     )
 
-    assert "Error loading config" in caplog.text
+    assert "~/.vcspull.yaml: invalid YAML at line 1" in caplog.text
 
 
 def test_import_repos_duplicate_workspace_roots_preserved(
@@ -1687,7 +1687,7 @@ def test_import_repos_rejects_non_dict_config(
         config_path_str=str(config_file),
     )
 
-    assert "not a valid mapping" in caplog.text
+    assert "~/.vcspull.yaml: expected workspace roots at the top" in caplog.text
 
 
 def test_import_repos_non_mapping_workspace_returns_error(

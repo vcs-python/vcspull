@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
+import os
 import pathlib
 import subprocess
 import textwrap
@@ -963,6 +965,7 @@ _CREATORS = [
     "discover ~/code",
     "discover ~/code --dry-run",
 ]
+_REWRITERS = ["fmt", "fmt --write", "migrate", "migrate --write"]
 
 
 @pytest.fixture
@@ -988,7 +991,7 @@ def unreadable_files(scoped_cli: pathlib.Path) -> dict[str, bytes]:
     return files
 
 
-@pytest.mark.parametrize("command", [*_READERS, *_CREATORS])
+@pytest.mark.parametrize("command", [*_READERS, *_CREATORS, *_REWRITERS])
 @pytest.mark.parametrize(
     ("name", "reason"),
     [
@@ -1016,9 +1019,13 @@ def test_file_argument_that_cannot_be_read_is_an_error(
 
     captured = capsys.readouterr()
     assert status == 1
-    assert captured.out == ""
-    assert captured.err.startswith("vcspull: ")
-    assert f"{name}: {reason}" in captured.err
+    if command in _REWRITERS:
+        assert captured.out.startswith(f"~/work/proj/{name}: {reason}")
+        assert captured.err == ""
+    else:
+        assert captured.out == ""
+        assert captured.err.startswith("vcspull: ")
+        assert f"{name}: {reason}" in captured.err
     assert {
         name: (scoped_cli / name).read_bytes() for name in unreadable_files
     } == unreadable_files
@@ -1087,6 +1094,34 @@ def test_failed_save_is_an_error(
         "vcspull: ~/missing/repos.yaml: could not be saved: No such file or directory\n"
     )
     assert "Successfully" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("command", ["fmt --write", "migrate --write"])
+def test_failed_rewrite_is_an_error(
+    command: str,
+    scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The reason is shown, and the file keeps its content."""
+    file = write_config(
+        scoped_cli / "repos.yaml",
+        "~/code/:\n  flask:\n    url: git+https://github.com/pallets/flask.git\n"
+        "    rev: main\n",
+    )
+    before = file.read_bytes()
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr("vcspull.config._atomic_write", fail)
+    status = _exit_status([*command.split(), "--file", "repos.yaml"])
+
+    assert status == 1
+    assert capsys.readouterr().out.endswith(
+        "~/work/proj/repos.yaml: could not be saved: No space left on device\n"
+    )
+    assert file.read_bytes() == before
 
 
 @pytest.mark.parametrize("option", [[], ["--no-merge"]], ids=["merge", "no-merge"])

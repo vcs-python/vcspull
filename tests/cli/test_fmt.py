@@ -315,7 +315,7 @@ def test_format_config_file_invalid_yaml(
     with caplog.at_level(logging.ERROR):
         format_config_file(str(config_file), write=False, format_all=False)
 
-    assert "Error loading config" in caplog.text
+    assert f"{PrivatePath(config_file)}: invalid YAML at line 1" in caplog.text
 
 
 def test_format_config_file_missing_config(

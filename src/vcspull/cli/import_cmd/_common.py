@@ -48,11 +48,12 @@ from vcspull.config import (
     migrate_repo_entry,
     normalize_config_file_path,
     project_handle_warning,
+    read_config,
     save_config,
     warn_repeated_keys,
     workspace_root_label,
 )
-from vcspull.exc import MultipleConfigError
+from vcspull.exc import MultipleConfigError, VCSPullError
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user
 
@@ -1099,57 +1100,20 @@ def _run_import(
     top_level_items: list[tuple[str, object]] = []
     if config_file_path.exists():
         try:
-            raw_config, duplicate_roots, top_level_items = (
-                DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
+            reader = read_config(config_file_path)
+        except VCSPullError as error:
+            if not dry_run:
+                log.error("%s %s", colors.error("✗"), error)  # noqa: TRY400
+                return 1
+            log.warning(
+                "%s dry-run will preview against empty config: %s",
+                colors.warning("!"),
+                error,
             )
-            raw_config = raw_config or {}
-        except TypeError:
-            if dry_run:
-                log.warning(
-                    "%s Config file is not a valid mapping: %s "
-                    "(dry-run will preview against empty config)",
-                    colors.warning("!"),
-                    display_config_path,
-                )
-                raw_config = {}
-                duplicate_roots = {}
-            else:
-                log.error(  # noqa: TRY400
-                    "%s Config file is not a valid mapping: %s",
-                    colors.error("✗"),
-                    display_config_path,
-                )
-                return 1
-        except Exception:
-            if dry_run:
-                log.warning(
-                    "Error loading config file %s "
-                    "(dry-run will preview against empty config)",
-                    display_config_path,
-                )
-                raw_config = {}
-                duplicate_roots = {}
-            else:
-                log.exception("Error loading config file")
-                return 1
-
-        if not isinstance(raw_config, dict):
-            if dry_run:
-                log.warning(
-                    "%s Config file is not a valid mapping: %s "
-                    "(dry-run will preview against empty config)",
-                    colors.warning("!"),
-                    display_config_path,
-                )
-                raw_config = {}
-                duplicate_roots = {}
-            else:
-                log.error(
-                    "%s Config file is not a valid mapping: %s",
-                    colors.error("✗"),
-                    display_config_path,
-                )
-                return 1
+            reader = DuplicateAwareConfigReader({})
+        raw_config = reader.content
+        duplicate_roots = reader.duplicate_sections
+        top_level_items = reader.top_level_items
 
         if is_human:
             warn_repeated_keys(config_file_path)
