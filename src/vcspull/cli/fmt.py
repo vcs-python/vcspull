@@ -19,6 +19,7 @@ from vcspull.config import (
     ScopeLabel,
     canonicalize_workspace_path,
     check_workspace_roots,
+    detect_legacy_repo_options,
     duplicate_alias_drops,
     file_handle_notices,
     file_scope,
@@ -727,6 +728,21 @@ def format_single_config(
                     and not is_pinned_for_op(repo_data, "fmt")
                 ):
                     url_to_repo += 1
+
+    moved_options = sum(
+        not is_pinned_for_op(section[name], "fmt")
+        for label, section in sections
+        if isinstance(section, dict)
+        for _, name in detect_legacy_repo_options({label: section})
+    )
+    if moved_options > 0:
+        log.info(
+            "  %s•%s Options of %d %s move to 'working_copy', 'git', 'hg', or 'svn'",
+            Fore.BLUE,
+            Style.RESET_ALL,
+            moved_options,
+            "repository" if moved_options == 1 else "repositories",
+        )
 
     if compact_to_verbose > 0:
         log.info(

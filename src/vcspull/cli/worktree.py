@@ -57,13 +57,17 @@ WORKTREE_SYMBOLS: dict[WorktreeAction, str] = {
 }
 
 
-def create_worktree_subparser(parser: argparse.ArgumentParser) -> None:
+def create_worktree_subparser(
+    parser: argparse.ArgumentParser, scope_parent: argparse.ArgumentParser
+) -> None:
     """Create ``vcspull worktree`` argument subparser.
 
     Parameters
     ----------
     parser : argparse.ArgumentParser
         The parser to configure
+    scope_parent : argparse.ArgumentParser
+        Shared ``--no-project`` parent parser
     """
     from .sync import _DEFAULT_REPO_TIMEOUT_SECONDS, _positive_int_arg
 
@@ -73,6 +77,7 @@ def create_worktree_subparser(parser: argparse.ArgumentParser) -> None:
     list_parser = subparsers.add_parser(
         "list",
         help="list configured worktrees and their status",
+        parents=[scope_parent],
     )
     _add_common_args(list_parser)
 
@@ -80,6 +85,7 @@ def create_worktree_subparser(parser: argparse.ArgumentParser) -> None:
     sync_parser = subparsers.add_parser(
         "sync",
         help="create or update worktrees",
+        parents=[scope_parent],
     )
     _add_common_args(sync_parser)
     sync_parser.add_argument(
@@ -101,6 +107,7 @@ def create_worktree_subparser(parser: argparse.ArgumentParser) -> None:
 
     sync_parser.add_argument(
         "--yes",
+        "-y",
         action="store_true",
         help="authorize configured dirty: discard policies",
     )
@@ -109,6 +116,7 @@ def create_worktree_subparser(parser: argparse.ArgumentParser) -> None:
     prune_parser = subparsers.add_parser(
         "prune",
         help="remove worktrees not in configuration",
+        parents=[scope_parent],
     )
     _add_common_args(prune_parser)
     prune_parser.add_argument(

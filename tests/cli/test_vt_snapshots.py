@@ -438,6 +438,7 @@ def _run_cli_into_stream(
 
     stream: io.StringIO = _TtyStringIO() if is_tty else io.StringIO()
     monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "stderr", stream)
     cli(argv)
     return stream.getvalue().encode("utf-8")
 
@@ -1708,6 +1709,7 @@ def test_sync_indicator_target_drift_and_recovery_vt_snapshots(
 
     stream = _TtyStringIO()
     monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "stderr", stream)
     setup_logger(log=logging.getLogger("vcspull.cli.sync"), level="INFO", verbosity=0)
 
     colors = Colors(ColorMode.ALWAYS)

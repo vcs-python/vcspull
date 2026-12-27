@@ -587,7 +587,7 @@ def create_parser(
         description=WORKTREE_DESCRIPTION,
         parents=[scope_parent],
     )
-    create_worktree_subparser(worktree_parser)
+    create_worktree_subparser(worktree_parser, scope_parent)
 
     if return_subparsers:
         # Return all parsers needed by cli() function
@@ -661,7 +661,17 @@ def _run(_args: builtins.list[str] | None) -> None:
         _worktree_parser,
         config_parser,
     ) = subparsers
-    args = parser.parse_args(_args)
+    args, extra = parser.parse_known_args(_args)
+    # argparse only takes the terms that come before the first option.
+    terms = "query_terms" if hasattr(args, "query_terms") else "repo_patterns"
+    if extra and hasattr(args, terms) and not any(arg[:1] == "-" for arg in extra):
+        setattr(args, terms, [*getattr(args, terms), *extra])
+    elif extra:
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    if getattr(args, "workspace_root", None) == "":
+        parser.error("argument --workspace: expected a directory, got an empty text")
+    if args.subparser_name in {"fmt", "migrate"} and args.all and args.config:
+        parser.error("argument --file: not allowed with argument --all")
 
     # ``args.verbosity`` is only set by the sync subcommand; default 0
     # everywhere else. The sync ``-v`` ladder (0 → libvcs WARNING; 1 → INFO;

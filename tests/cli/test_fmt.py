@@ -351,6 +351,8 @@ def test_format_config_file_reports_changes(
   verbose2:
     url: url4
     pin: {fmt: true}
+  tagged1: {repo: url6, rev: v1}
+  tagged2: {repo: url6, rev: v1, pin: {fmt: true}}
 ~/aaa/:
   repo: url5
 """
@@ -362,6 +364,7 @@ def test_format_config_file_reports_changes(
     text = caplog.text
     assert "compact to verbose format" in text
     assert "1 repository from 'url' to 'repo' key" in text
+    assert "Options of 1 repository move to 'working_copy'" in text
     assert "Directories will be sorted alphabetically" in text
     assert "Run with --write to apply" in text
 

@@ -94,6 +94,17 @@ def _char_width(ch: str) -> int:
     return 1
 
 
+def strip_colors(text: str) -> str:
+    r"""Return *text* without its color codes.
+
+    Examples
+    --------
+    >>> strip_colors("\x1b[31m✗\x1b[0m Failed")
+    '✗ Failed'
+    """
+    return _ANSI_CSI_RE.sub("", text)
+
+
 def _display_width(text: str) -> int:
     r"""Return visible terminal cell width of ``text`` stripped of ANSI CSI codes.
 

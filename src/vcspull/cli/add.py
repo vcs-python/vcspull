@@ -283,6 +283,32 @@ def _resolve_workspace_path(
     return cwd
 
 
+def _no_url_text(repo_path: pathlib.Path) -> str:
+    """Return why ``add`` found no URL in the folder *repo_path*, and what to pass.
+
+    Examples
+    --------
+    >>> plain, hg = tmp_path / "plain", tmp_path / "hg"
+    >>> plain.mkdir()
+    >>> (hg / ".hg").mkdir(parents=True)
+    >>> _no_url_text(plain).rpartition("/")[2]
+    'plain is not a checkout. Pass the URL to clone it from: --url URL'
+    >>> _no_url_text(hg).rpartition("/")[2]
+    'hg is a Mercurial checkout. Pass the URL to clone it from: --url hg+URL'
+    """
+    kind, prefix = "not a checkout", ""
+    if (repo_path / ".git").exists():
+        kind = "a Git checkout without a remote named 'origin'"
+    elif (repo_path / ".hg").exists():
+        kind, prefix = "a Mercurial checkout", "hg+"
+    elif (repo_path / ".svn").exists():
+        kind, prefix = "a Subversion checkout", "svn+"
+    return (
+        f"{PrivatePath(repo_path)} is {kind}. Pass the URL to clone it from: "
+        f"--url {prefix}URL"
+    )
+
+
 def _read_origin_url(repo_path: pathlib.Path) -> str | None:
     """Return the URL of ``origin`` as the repository's own config has it.
 
@@ -2154,12 +2180,8 @@ def handle_add_command(args: argparse.Namespace) -> int:
             display_url, config_url = _normalize_detected_url(detected_remote)
 
         if not config_url:
-            display_url = str(PrivatePath(repo_path))
-            config_url = str(repo_path)
-            log.warning(
-                "Unable to determine git remote for %s; using local path in config.",
-                repo_path,
-            )
+            log.error("%s", _no_url_text(repo_path))
+            return 1
 
     workspace_root_arg = getattr(args, "workspace_root_path", None)
     workspace_candidates: list[str] = []

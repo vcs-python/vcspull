@@ -729,6 +729,9 @@ def status_repos(
         "skipped": 0,
     }
 
+    names = collections.Counter(
+        repo_label(status["name"], status.get("alias")) for status in status_results
+    )
     for status in status_results:
         summary["total"] += 1
 
@@ -754,7 +757,10 @@ def status_repos(
         formatter.emit(status_payload)
 
         # Human output
-        _format_status_line(status, formatter, colors, detailed)
+        name = repo_label(status["name"], status.get("alias"))
+        if names[name] > 1 and not detailed:
+            name += f" ({PrivatePath(status['path'])})"
+        _format_status_line(name, status, formatter, colors, detailed)
 
     # Emit summary
     summary_payload = t.cast(
@@ -779,6 +785,7 @@ def status_repos(
 
 
 def _format_status_line(
+    name: str,
     status: StatusResult,
     formatter: OutputFormatter,
     colors: Colors,
@@ -788,6 +795,8 @@ def _format_status_line(
 
     Parameters
     ----------
+    name : str
+        What to call the repository
     status : dict
         Repository status information
     formatter : OutputFormatter
@@ -797,8 +806,6 @@ def _format_status_line(
     detailed : bool
         Whether to show detailed information
     """
-    name = repo_label(status["name"], status.get("alias"))
-
     if status["skip_reason"]:
         symbol = colors.muted("-")
         left = " (its checkout is still here)" if status["exists"] else ""

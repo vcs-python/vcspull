@@ -1315,6 +1315,11 @@ def test_moving_root_of_a_project_file_is_reported(
         ("import gh me -w ~/c --limit -1", "argument --limit: must be 0 or more"),
         ("import gh me -w ~/c --min-stars -1", "argument --min-stars: must be 0 or"),
         ("import gh me", "the following arguments are required: -w/--workspace"),
+        ("fmt --all --file x.yaml", "argument --file: not allowed with argument --all"),
+        ("migrate --all -f x.yaml", "argument --file: not allowed with argument --all"),
+        ("list --workspace=", "argument --workspace: expected a directory"),
+        ("list one --bogus two", "unrecognized arguments: --bogus two"),
+        ("add ~/x --dry-run ~/y", "unrecognized arguments: ~/y"),
     ],
 )
 def test_impossible_value_is_a_usage_error(
@@ -1323,6 +1328,71 @@ def test_impossible_value_is_a_usage_error(
     """Every command exits 2 for these, as ``sync --jobs 0`` does."""
     assert _exit_status(command.split()) == 2
     assert f"error: {message}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "list one --json two",
+        "status one --json two",
+        "sync one --dry-run two --json",
+        "search ^one --any --json ^two",
+    ],
+)
+def test_terms_may_stand_between_options(
+    command: str, cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the terms before the first option were accepted."""
+    entries = ", ".join(f"{name}: {cloned}" for name in ("one", "two", "three"))
+    write_config(pathlib.Path.home() / ".vcspull.yaml", f"~/code/: {{{entries}}}\n")
+
+    cli(command.split())
+
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["name"] for row in rows if row.get("name")] == ["one", "two"]
+
+
+@pytest.mark.parametrize("command", ["list", "sync", "prune"])
+def test_worktree_commands_take_no_project(
+    command: str, scoped_cli: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The option is documented for every command."""
+    cli(["worktree", command, "--no-project"])
+    assert "worktrees" in capsys.readouterr().out
+
+
+def test_relative_paths_of_a_root_under_the_home_directory(
+    cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The option did nothing for a root that starts with ``~``."""
+    cli(["sync", "one", "--dry-run", "--relative-paths"])
+    assert "\n  + one  one  missing\n" in capsys.readouterr().out
+
+
+def test_discover_names_a_repository_passed_as_the_folder(
+    cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It said that there was no Git repository in it."""
+    cli(["discover", "~/server/one"])
+    output = capsys.readouterr().out
+    assert "is a repository itself. Add it with: vcspull add ~/server/one" in output
+
+
+def test_status_tells_repositories_of_one_name_apart(
+    cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two rows called ``one`` did not say which is which."""
+    write_config(
+        pathlib.Path.home() / ".vcspull.yaml",
+        f"~/code/: {{one: {cloned}, two: {cloned}}}\n~/study/: {{one: {cloned}}}\n",
+    )
+    cli(["status"])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:3] == [
+        "✗ one (~/code/one): missing",
+        "✗ two: missing",
+        "✗ one (~/study/one): missing",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1468,7 +1538,7 @@ def test_messages_about_files_hide_the_home_directory(
 
     output, warnings = capsys.readouterr()
     assert "~/.vcspull.yaml: legacy option locations are deprecated" in warnings
-    assert "Full debug log: ~/debug.log" in output
+    assert "Full debug log: ~/debug.log" in warnings
     assert str(pathlib.Path.home()) not in output + warnings
 
 

@@ -571,7 +571,7 @@
   │  + gamma  ~/code/gamma  missing                                                  │
   │  ~ beta   ~/code/beta  behind by 1                                               │
   │  ✓ alpha  ~/code/alpha  up to date                                               │
-  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │Tip: run without --dry-run to apply.                                              │
   │  + tag:v1.0.0           ~/wt-alpha-v1 (missing)                                  │
   │                                                                                  │
   │                                                                                  │
@@ -601,8 +601,8 @@
   style 6,4:9 fg=ansi:cyan bg=default
   style 6,11:23 fg=ansi:blue bg=default
   style 6,25:35 fg=ansi:blue bg=default
-  row 7 used=76 written=76
-  style 7,0:76 fg=ansi:blue bg=default
+  row 7 used=36 written=36
+  style 7,0:36 fg=ansi:blue bg=default
   row 8 used=48 written=48
   style 8,2:3 fg=ansi:green bg=default
   style 8,4:24 fg=ansi:cyan bg=default
@@ -625,7 +625,7 @@
   │  ✓ alpha  ~/code/alpha  up to date                                               │
   │    url: git+https://github.com/vcs-python/alpha.git                              │
   │    ahead/behind: 0/0                                                             │
-  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │Tip: run without --dry-run to apply.                                              │
   │                                                                                  │
   │                                                                                  │
   └──────────────────────────────────────────────────────────────────────────────────┘
@@ -663,8 +663,8 @@
   style 10,4:52 fg=ansi:blue bg=default
   row 11 used=21 written=21
   style 11,4:21 fg=ansi:blue bg=default
-  row 12 used=76 written=76
-  style 12,0:76 fg=ansi:blue bg=default
+  row 12 used=36 written=36
+  style 12,0:36 fg=ansi:blue bg=default
   cursor 13,0 block visible
 # ---
 # name: test_cli_sync_dry_run_flags_vt_snapshots[relative_paths]
@@ -674,10 +674,10 @@
   │)                                                                                 │
   │                                                                                  │
   │~/code/                                                                           │
-  │  + gamma  ~/code/gamma  missing                                                  │
-  │  ~ beta   ~/code/beta  behind by 1                                               │
-  │  ✓ alpha  ~/code/alpha  up to date                                               │
-  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │  + gamma  gamma  missing                                                         │
+  │  ~ beta   beta  behind by 1                                                      │
+  │  ✓ alpha  alpha  up to date                                                      │
+  │Tip: run without --dry-run to apply.                                              │
   │                                                                                  │
   │                                                                                  │
   └──────────────────────────────────────────────────────────────────────────────────┘
@@ -690,23 +690,23 @@
   row 1 used=1 written=1
   row 3 used=7 written=7
   style 3,0:7 fg=ansi:magenta bg=default
-  row 4 used=32 written=32
+  row 4 used=25 written=25
   style 4,2:3 fg=ansi:green bg=default
   style 4,4:9 fg=ansi:cyan bg=default
-  style 4,11:23 fg=ansi:blue bg=default
-  style 4,25:32 fg=ansi:green bg=default
-  row 5 used=35 written=35
+  style 4,11:16 fg=ansi:blue bg=default
+  style 4,18:25 fg=ansi:green bg=default
+  row 5 used=28 written=28
   style 5,2:3 fg=ansi:yellow bg=default
   style 5,4:9 fg=ansi:cyan bg=default
-  style 5,11:22 fg=ansi:blue bg=default
-  style 5,24:35 fg=ansi:yellow bg=default
-  row 6 used=35 written=35
+  style 5,11:15 fg=ansi:blue bg=default
+  style 5,17:28 fg=ansi:yellow bg=default
+  row 6 used=28 written=28
   style 6,2:3 fg=ansi:blue bg=default
   style 6,4:9 fg=ansi:cyan bg=default
-  style 6,11:23 fg=ansi:blue bg=default
-  style 6,25:35 fg=ansi:blue bg=default
-  row 7 used=76 written=76
-  style 7,0:76 fg=ansi:blue bg=default
+  style 6,11:16 fg=ansi:blue bg=default
+  style 6,18:28 fg=ansi:blue bg=default
+  row 7 used=36 written=36
+  style 7,0:36 fg=ansi:blue bg=default
   cursor 8,0 block visible
 # ---
 # name: test_cli_sync_dry_run_flags_vt_snapshots[show_unchanged]
@@ -719,7 +719,7 @@
   │  + gamma  ~/code/gamma  missing                                                  │
   │  ~ beta   ~/code/beta  behind by 1                                               │
   │  ✓ alpha  ~/code/alpha  up to date                                               │
-  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │Tip: run without --dry-run to apply.                                              │
   │                                                                                  │
   │                                                                                  │
   └──────────────────────────────────────────────────────────────────────────────────┘
@@ -747,8 +747,8 @@
   style 6,4:9 fg=ansi:cyan bg=default
   style 6,11:23 fg=ansi:blue bg=default
   style 6,25:35 fg=ansi:blue bg=default
-  row 7 used=76 written=76
-  style 7,0:76 fg=ansi:blue bg=default
+  row 7 used=36 written=36
+  style 7,0:36 fg=ansi:blue bg=default
   cursor 8,0 block visible
 # ---
 # name: test_cli_sync_dry_run_flags_vt_snapshots[summary_only]
@@ -756,7 +756,7 @@
   ┌──────────────────────────────────────────────────────────────────────────────────┐
   │Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 0 blocked (⚠), 0 errors (✗│↪
   │)                                                                                 │
-  │Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows.      │
+  │                                                                                  │
   │                                                                                  │
   │                                                                                  │
   └──────────────────────────────────────────────────────────────────────────────────┘
@@ -767,9 +767,7 @@
   style 0,56:57 fg=ansi:yellow bg=default
   style 0,71:72 fg=ansi:red bg=default
   row 1 used=1 written=1
-  row 2 used=76 written=76
-  style 2,0:76 fg=ansi:blue bg=default
-  cursor 3,0 block visible
+  cursor 2,0 block visible
 # ---
 # name: test_cli_sync_escaping_project_skipped_pty_vt_snapshots[escaping_project_pty_skipped_done]
   libvt-frame 2 23x80
@@ -1337,19 +1335,21 @@
   cursor 3,24 block hidden
 # ---
 # name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_delta]
-  cursor: 3,44 block hidden -> 15,0 block visible
+  cursor: 3,44 block hidden -> 17,0 block visible
   row 1 cols 0..81: "Cloning into 'hung-analytics-warehouse'...                                       " -> '- Timed out hung-analytics-warehouse after 5.0s → ~/code/hung-analytics-warehouse'
   row 2 cols 0..29: 'Receiving objects: 12% (6/50)' -> '                             '
   row 3 cols 0..49: '⠋ Syncing hung-analytics-warehouse ...  0.1s     ' -> 'Summary: 2 repos, 1 synced, 1 failed, 1 timed out'
   row 5 cols 0..36: '                                    ' -> 'Timed out: 1 repository exceeded 5s.'
   row 6 cols 2..86: '                                                                                    ' -> '- hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)'
   row 8 cols 0..61: '                                                             ' -> '→ Rerun just the affected repositories with a larger timeout:'
-  row 9 cols 4..74: '                                                                      ' -> 'vcspull sync --workspace ~/code --timeout 120 hung-analytics-warehouse'
-  row 10 cols 0..47: '                                               ' -> '→ Or with verbose logging to diagnose the hang:'
-  row 11 cols 4..78: '                                                                          ' -> 'vcspull sync --workspace ~/code --timeout 120 -vv hung-analytics-warehouse'
-  row 12 cols 0..68: '                                                                    ' -> '→ Probe each repository manually (these should return in under 10s):'
-  row 13 cols 4..91: '                                                                                       ' -> 'GIT_TERMINAL_PROMPT=0 timeout 10 git -C ~/code/hung-analytics-warehouse fetch --dry-run'
-  row 14 cols 0..45: '                                             ' -> '→ Full debug log: ~/.vcspull/logs/timeout.log'
+  row 9 cols 4..96: '                                                                                            ' -> 'vcspull sync --file ~/.vcspull.yaml --workspace ~/code --timeout 120 hung-analytics-warehous'
+  row 10 cols 0..1: ' ' -> 'e'
+  row 11 cols 0..47: '                                               ' -> '→ Or with verbose logging to diagnose the hang:'
+  row 12 cols 4..96: '                                                                                            ' -> 'vcspull sync --file ~/.vcspull.yaml --workspace ~/code --timeout 120 -vv hung-analytics-ware'
+  row 13 cols 0..5: '     ' -> 'house'
+  row 14 cols 0..68: '                                                                    ' -> '→ Probe each repository manually (these should return in under 10s):'
+  row 15 cols 4..91: '                                                                                       ' -> 'GIT_TERMINAL_PROMPT=0 timeout 10 git -C ~/code/hung-analytics-warehouse fetch --dry-run'
+  row 16 cols 0..45: '                                             ' -> '→ Full debug log: ~/.vcspull/logs/timeout.log'
   styles: r3[0..1]: fg=cyan, r3[10..34]: fg=cyan -> r1[0..1]: fg=yellow, r1[12..36]: fg=cyan, r1[43..47]: fg=yellow (+18 more)
     ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
     │✓ Synced fast-sdk → ~/code/fast-sdk (cloned)                                                    │
@@ -1374,14 +1374,20 @@
   + │→ Rerun just the affected repositories with a larger timeout:                                   │
     │^ ^^^^^ ^^^^ ^^^ ^^^^^^^^ ^^^^^^^^^^^^ ^^^^ ^ ^^^^^^ ^^^^^^^^                                   │
   - │                                                                                                │
-  + │    vcspull sync --workspace ~/code --timeout 120 hung-analytics-warehouse                      │
-    │    ^^^^^^^ ^^^^ ^^^^^^^^^^^ ^^^^^^ ^^^^^^^^^ ^^^ ^^^^^^^^^^^^^^^^^^^^^^^^                      │
+  + │    vcspull sync --file ~/.vcspull.yaml --workspace ~/code --timeout 120 hung-analytics-warehous│↪
+    │    ^^^^^^^ ^^^^ ^^^^^^ ^^^^^^^^^^^^^^^ ^^^^^^^^^^^ ^^^^^^ ^^^^^^^^^ ^^^ ^^^^^^^^^^^^^^^^^^^^^^^│
+  - │                                                                                                │
+  + │e                                                                                               │
+    │^                                                                                               │
   - │                                                                                                │
   + │→ Or with verbose logging to diagnose the hang:                                                 │
     │^ ^^ ^^^^ ^^^^^^^ ^^^^^^^ ^^ ^^^^^^^^ ^^^ ^^^^^                                                 │
   - │                                                                                                │
-  + │    vcspull sync --workspace ~/code --timeout 120 -vv hung-analytics-warehouse                  │
-    │    ^^^^^^^ ^^^^ ^^^^^^^^^^^ ^^^^^^ ^^^^^^^^^ ^^^ ^^^ ^^^^^^^^^^^^^^^^^^^^^^^^                  │
+  + │    vcspull sync --file ~/.vcspull.yaml --workspace ~/code --timeout 120 -vv hung-analytics-ware│↪
+    │    ^^^^^^^ ^^^^ ^^^^^^ ^^^^^^^^^^^^^^^ ^^^^^^^^^^^ ^^^^^^ ^^^^^^^^^ ^^^ ^^^ ^^^^^^^^^^^^^^^^^^^│
+  - │                                                                                                │
+  + │house                                                                                           │
+    │^^^^^                                                                                           │
   - │                                                                                                │
   + │→ Probe each repository manually (these should return in under 10s):                            │
     │^ ^^^^^ ^^^^ ^^^^^^^^^^ ^^^^^^^^ ^^^^^^ ^^^^^^ ^^^^^^ ^^ ^^^^^ ^^^^^                            │
@@ -1422,18 +1428,20 @@
   + style 6,73:85 fg=ansi:blue bg=default
   + row 8 used=61 written=61
   + style 8,0:1 fg=ansi:cyan bg=default
-  + row 9 used=74 written=74
-  + row 10 used=47 written=47
-  + style 10,0:1 fg=ansi:cyan bg=default
-  + row 11 used=78 written=78
-  + row 12 used=68 written=68
-  + style 12,0:1 fg=ansi:cyan bg=default
-  + style 12,34:66 fg=ansi:blue bg=default
-  + row 13 used=91 written=91
-  + row 14 used=45 written=45
+  + row 9 used=96 written=96
+  + row 10 used=1 written=1
+  + row 11 used=47 written=47
+  + style 11,0:1 fg=ansi:cyan bg=default
+  + row 12 used=96 written=96
+  + row 13 used=5 written=5
+  + row 14 used=68 written=68
   + style 14,0:1 fg=ansi:cyan bg=default
-  + style 14,18:45 fg=ansi:blue bg=default
-  + cursor 15,0 block visible
+  + style 14,34:66 fg=ansi:blue bg=default
+  + row 15 used=91 written=91
+  + row 16 used=45 written=45
+  + style 16,0:1 fg=ansi:cyan bg=default
+  + style 16,18:45 fg=ansi:blue bg=default
+  + cursor 17,0 block visible
 # ---
 # name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_done]
   libvt-frame 2 22x96
@@ -1447,14 +1455,14 @@
   │  - hung-analytics-warehouse         → ~/code/hung-analytics-warehouse  (5.0s elapsed)          │
   │                                                                                                │
   │→ Rerun just the affected repositories with a larger timeout:                                   │
-  │    vcspull sync --workspace ~/code --timeout 120 hung-analytics-warehouse                      │
+  │    vcspull sync --file ~/.vcspull.yaml --workspace ~/code --timeout 120 hung-analytics-warehous│↪
+  │e                                                                                               │
   │→ Or with verbose logging to diagnose the hang:                                                 │
-  │    vcspull sync --workspace ~/code --timeout 120 -vv hung-analytics-warehouse                  │
+  │    vcspull sync --file ~/.vcspull.yaml --workspace ~/code --timeout 120 -vv hung-analytics-ware│↪
+  │house                                                                                           │
   │→ Probe each repository manually (these should return in under 10s):                            │
   │    GIT_TERMINAL_PROMPT=0 timeout 10 git -C ~/code/hung-analytics-warehouse fetch --dry-run     │
   │→ Full debug log: ~/.vcspull/logs/timeout.log                                                   │
-  │                                                                                                │
-  │                                                                                                │
   │                                                                                                │
   │                                                                                                │
   │                                                                                                │
@@ -1487,18 +1495,20 @@
   style 6,73:85 fg=ansi:blue bg=default
   row 8 used=61 written=61
   style 8,0:1 fg=ansi:cyan bg=default
-  row 9 used=74 written=74
-  row 10 used=47 written=47
-  style 10,0:1 fg=ansi:cyan bg=default
-  row 11 used=78 written=78
-  row 12 used=68 written=68
-  style 12,0:1 fg=ansi:cyan bg=default
-  style 12,34:66 fg=ansi:blue bg=default
-  row 13 used=91 written=91
-  row 14 used=45 written=45
+  row 9 used=96 written=96
+  row 10 used=1 written=1
+  row 11 used=47 written=47
+  style 11,0:1 fg=ansi:cyan bg=default
+  row 12 used=96 written=96
+  row 13 used=5 written=5
+  row 14 used=68 written=68
   style 14,0:1 fg=ansi:cyan bg=default
-  style 14,18:45 fg=ansi:blue bg=default
-  cursor 15,0 block visible
+  style 14,34:66 fg=ansi:blue bg=default
+  row 15 used=91 written=91
+  row 16 used=45 written=45
+  style 16,0:1 fg=ansi:cyan bg=default
+  style 16,18:45 fg=ansi:blue bg=default
+  cursor 17,0 block visible
 # ---
 # name: test_cli_sync_watchdog_timeout_pty_vt_snapshots[timeout_pty_mid]
   libvt-frame 2 22x96

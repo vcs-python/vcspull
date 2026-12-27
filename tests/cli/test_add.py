@@ -606,7 +606,7 @@ class PathAddFixture(t.NamedTuple):
     prompt_response: str | None
     dry_run: bool
     expected_written: bool
-    expected_url_kind: str  # "remote", "path", or "explicit"
+    expected_url_kind: str  # "remote" or "explicit"
     override_name: str | None
     expected_warning: str | None
     merge_duplicates: bool
@@ -665,24 +665,6 @@ PATH_ADD_FIXTURES: list[PathAddFixture] = [
         expected_url_kind="remote",
         override_name=None,
         expected_warning=None,
-        merge_duplicates=True,
-        preexisting_yaml=None,
-        use_relative_repo_path=False,
-        workspace_override=None,
-        expected_workspace_label="~/study/python/",
-        preserve_config_path_in_log=False,
-    ),
-    PathAddFixture(
-        test_id="path-no-remote",
-        remote_url=None,
-        explicit_url=None,
-        assume_yes=True,
-        prompt_response=None,
-        dry_run=False,
-        expected_written=True,
-        expected_url_kind="path",
-        override_name=None,
-        expected_warning="Unable to determine git remote",
         merge_duplicates=True,
         preexisting_yaml=None,
         use_relative_repo_path=False,
@@ -955,7 +937,7 @@ def test_handle_add_command_path_mode(
                 else f"git+{cleaned_remote}"
             )
         else:
-            expected_url = str(repo_path)
+            pytest.fail(expected_url_kind)
 
         assert repo_entry == {"repo": expected_url}
     else:
@@ -997,6 +979,42 @@ def test_add_repo_dry_run_contracts_config_path(
     assert "~/.vcspull.yaml" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("folder", "problem"),
+    [
+        ("", "is not a checkout. Pass the URL to clone it from: --url URL"),
+        (".git", "is a Git checkout without a remote named 'origin'. Pass the URL"),
+        (".hg", "is a Mercurial checkout. Pass the URL to clone it from: --url hg+URL"),
+        (".svn", "is a Subversion checkout. Pass the URL to clone it from: --url svn+"),
+    ],
+    ids=["plain", "git", "hg", "svn"],
+)
+def test_add_refuses_a_folder_that_sync_cannot_clone(
+    folder: str,
+    problem: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It recorded the path as the URL, and every sync of the entry failed."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    checkout = tmp_path / "code" / "flask"
+    if folder == ".git":
+        init_git_repo(checkout, None)
+    else:
+        (checkout / folder).mkdir(parents=True)
+    command = ["add", str(checkout), "--yes", "--file", str(tmp_path / "repos.yaml")]
+
+    with pytest.raises(SystemExit) as error:
+        cli(command)
+    assert error.value.code == 1
+    assert f"~/code/flask {problem}" in capsys.readouterr().err
+    assert not (tmp_path / "repos.yaml").exists()
+
+    cli([*command, "--url", "git+https://github.com/pallets/flask.git"])
+    assert (tmp_path / "repos.yaml").exists()
+
+
 def test_handle_add_command_abort_uses_private_path(
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,
@@ -1012,7 +1030,7 @@ def test_handle_add_command_abort_uses_private_path(
     monkeypatch.setattr(pathlib.Path, "home", lambda: home)
 
     repo_path = home / "study/python/pytest-docker"
-    repo_path.mkdir(parents=True)
+    init_git_repo(repo_path, "https://github.com/avast/pytest-docker")
 
     args = argparse.Namespace(
         repo_path=str(repo_path),

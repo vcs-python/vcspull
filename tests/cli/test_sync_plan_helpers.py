@@ -20,6 +20,7 @@ from libvcs.pytest_plugin import (
     skip_if_svn_missing,
 )
 
+from tests.helpers import write_config
 from vcspull.cli import cli
 from vcspull.cli._output import PlanAction
 from vcspull.cli.sync import SyncPlanConfig, _build_plan_entry, _maybe_fetch, sync
@@ -387,9 +388,67 @@ def test_failed_sync_says_what_to_do(
 
     cli(["sync", "--all", "--file", str(config)])
 
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "✗ Failed syncing flask" in output
     assert hint.replace("CHECKOUT", str(checkout)) in output
+
+
+def test_failures_go_to_standard_error(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``vcspull sync --all > /dev/null`` in a cron job shows what went wrong."""
+    _, checkout, _ = _build_checkout(tmp_path)
+    config = write_config(
+        tmp_path / "both.yaml",
+        f"{checkout.parent}/:\n  flask: git+file://{tmp_path}/server\n"
+        f"  gone: git+file://{tmp_path}/gone\n  odd: {tmp_path}/odd\n",
+    )
+
+    cli(["sync", "--all", "--file", str(config)])
+    output, errors = capsys.readouterr()
+    assert "✓ Synced flask" in output
+    assert "Failed" not in output
+    assert "✗ Failed syncing gone" in errors
+    assert "✗ Failed syncing odd: cannot tell whether" in errors
+    assert "Synced" not in errors
+
+    cli(["sync", "odd", "nope", "--dry-run", "--file", str(config)])
+    output, errors = capsys.readouterr()
+    assert "✗ odd" in output
+    assert "1 errors (✗)" in output
+    assert 'No repo found in config(s) for "nope"' in errors
+
+
+@pytest.mark.parametrize("reports", [True, False], ids=["progress", "silence"])
+def test_a_clone_may_take_long_while_it_reports_progress(
+    reports: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The first sync of a large repository could never finish in ten seconds."""
+    _, checkout, _ = _build_checkout(tmp_path)
+    config = write_config(
+        tmp_path / "new.yaml",
+        f"{checkout.parent}/: {{new: 'git+file://{tmp_path}/server'}}\n",
+    )
+    slow = tmp_path / "bin" / "git"
+    slow.parent.mkdir()
+    progress = "echo receiving >&2" if reports else "true"
+    slow.write_text(
+        '#!/bin/sh\ncase "$*" in *clone*) for n in 1 2 3 4 5 6; do '
+        f"{progress}; sleep 0.7; done;; esac\n"
+        f'exec {shutil.which("git")} "$@"\n',
+        encoding="utf-8",
+    )
+    slow.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{slow.parent}{os.pathsep}{os.environ['PATH']}")
+
+    cli(["sync", "new", "--timeout", "3", "--file", str(config)])
+
+    output, errors = capsys.readouterr()
+    assert ("✓ Synced new" in output) is reports
+    assert ("- Timed out new" in errors) is not reports
 
 
 def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
@@ -403,7 +462,7 @@ def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
 
     cli(["sync", "--all", "--file", str(config)])
 
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "Revision v1 could not be checked out" in output
     assert f"git -C {checkout} fetch --unshallow --tags" in output
     assert "Select a branch" not in output
@@ -550,7 +609,7 @@ def test_repository_without_commits(
         f"{tmp_path}/code/:\n  new: git+{server.as_uri()}\n", encoding="utf-8"
     )
     cli(["sync", "--all", "--file", str(config)])
-    output = capsys.readouterr().out
+    output = capsys.readouterr().err
     assert "→ The repository has no commits yet." in output
     assert "remote branch" not in output
     for command in (["status"], ["sync", "--all", "--dry-run"]):
@@ -1066,7 +1125,7 @@ def test_preview_asks_the_mercurial_server(
     assert (json.loads(capsys.readouterr().out)[0]["status"] == "synced") is synced
     if not synced:
         cli(["sync", "--all", "--file", str(config)])
-        assert f"hg -R {checkout} merge" in capsys.readouterr().out
+        assert f"hg -R {checkout} merge" in capsys.readouterr().err
 
 
 @skip_if_svn_missing
@@ -1089,7 +1148,7 @@ def test_preview_of_a_subversion_checkout(
         config.write_text(f"{checkout.parent}/:\n  docs: svn+{url}\n", encoding="utf-8")
         capsys.readouterr()
         cli([*args, "--file", str(config)])
-        return capsys.readouterr().out
+        return "".join(capsys.readouterr())
 
     run(trunk, "sync", "--all")
     assert run(trunk, "status").startswith("✓ docs: r2; server not checked")

@@ -64,16 +64,18 @@ prints whole lines and no cursor escapes: `Syncing <name>` when a repository
 starts, each line of Git's progress once, as it ended up, and
 `... still syncing <name>` every 30 seconds until it finishes. With `--json` or
 `--ndjson`, only JSON goes to stdout, and log lines go to stderr. Warnings and
-errors always go to stderr.
+errors always go to stderr, so `vcspull sync --all > /dev/null` prints only what went
+wrong.
 
 ## Timeouts, interruption, and debug logs
 
 `--timeout` (`VCSPULL_SYNC_TIMEOUT_SECONDS`, default `10` seconds) bounds each
 main checkout and each included worktree separately. In parallel runs, each
 worker starts its own independent per-repository timer only when that
-repository begins executing. When a repository exceeds the deadline, vcspull
-stops that worker's process group, records a timeout, and continues with the
-rest of the batch; at the end of the run, vcspull prints a targeted
+repository begins executing. While it clones a repository for the first time, the limit
+starts again with each output, so a large repository may take longer. When a
+repository exceeds the deadline, vcspull stops that worker's process group, records a
+timeout, and continues with the rest of the batch; at the end of the run, vcspull prints a targeted
 `vcspull sync --timeout …` rerun command for any timed-out repositories:
 
 ```console

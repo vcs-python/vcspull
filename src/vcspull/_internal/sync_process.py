@@ -253,6 +253,7 @@ def _exchange(
     progress_callback: collections.abc.Callable[[str, dt.datetime], None],
     is_human: bool,
     cancelled: collections.abc.Callable[[], bool] | None = None,
+    cloning: bool = False,
 ) -> _Exchange:
     payload = memoryview(json.dumps(request, default=_json_default).encode())
     read_fd, write_fd = os.pipe()
@@ -374,6 +375,10 @@ def _exchange(
                     chunk = os.read(key.fd, 65536)
                     if not chunk:
                         selector.unregister(key.fileobj)
+                    elif cloning and not stopped:
+                        # How long a clone takes depends on the size of the
+                        # repository; it hangs if it stops reporting progress.
+                        deadline = time.monotonic() + timeout
                     if name == "control":
                         control.extend(chunk)
                         while b"\n" in control:
@@ -427,6 +432,23 @@ def _exchange(
     )
 
 
+def _is_checkout(path: pathlib.Path) -> bool:
+    """Return whether *path* is a checkout, as far as the current user may see.
+
+    Examples
+    --------
+    >>> _is_checkout(tmp_path)
+    False
+    >>> (tmp_path / ".hg").mkdir()
+    >>> _is_checkout(tmp_path)
+    True
+    """
+    try:
+        return any((path / name).exists() for name in (".git", ".hg", ".svn"))
+    except OSError:
+        return False
+
+
 def run_sync_process(
     repo: collections.abc.Mapping[str, t.Any],
     *,
@@ -446,7 +468,8 @@ def run_sync_process(
     progress_callback : collections.abc.Callable[[str, datetime.datetime], None]
         Callback receiving streamed subprocess output chunks.
     timeout : float
-        Wall-clock deadline in seconds for this process group.
+        Wall-clock deadline in seconds for this process group. For a first clone, it
+        starts again with each output.
     is_human : bool
         Whether human-facing log and progress routing is active.
     yes : bool
@@ -484,6 +507,8 @@ def run_sync_process(
         progress_callback=progress_callback,
         is_human=is_human,
         cancelled=cancel_event.is_set if cancel_event is not None else None,
+        cloning=worktree is None
+        and not _is_checkout(pathlib.Path(str(repo.get("path", "")))),
     )
     terminal = exchange.terminal or {}
     interrupted = exchange.interrupted or terminal.get("event") == "interrupted"
@@ -500,7 +525,7 @@ def run_sync_process(
         diagnostics.append(f"sync worker exited with status {exchange.returncode}")
     if terminal.get("error"):
         diagnostics.append(str(terminal["error"]))
-    if result is None:
+    if result is None and not terminal.get("error"):
         diagnostics.append("sync worker did not report a complete result")
     successful = (
         not interrupted

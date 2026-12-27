@@ -1081,7 +1081,7 @@ def test_sync_cli_retains_recovery_outcome(
         ]
     )
 
-    captured = capsys.readouterr().out
+    captured = "".join(capsys.readouterr())
     if human:
         assert "Recovery retained (git): retained-operation" in captured
         assert "Update: completed" in captured

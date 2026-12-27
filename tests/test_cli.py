@@ -786,7 +786,7 @@ def test_sync_errored_repo(
         cli(["sync", *sync_args])
 
     result = capsys.readouterr()
-    out = "".join(list(result.out))
+    out = result.out + result.err
     err = "".join(list(result.err))
 
     if expected_in_out is not None:
@@ -912,7 +912,7 @@ def test_sync_rev_branch_mismatch(
         cli(["sync", *sync_args])
 
     result = capsys.readouterr()
-    out = "".join(list(result.out))
+    out = result.out + result.err
     err = "".join(list(result.err))
 
     if expected_in_out is not None:
@@ -1125,7 +1125,7 @@ def test_sync_errored_svn_repo(
         cli(["sync", *sync_args])
 
     result = capsys.readouterr()
-    out = "".join(list(result.out))
+    out = result.out + result.err
     err = "".join(list(result.err))
 
     if expected_in_out is not None:
@@ -1242,7 +1242,7 @@ def test_sync_errored_hg_repo(
         cli(["sync", *sync_args])
 
     result = capsys.readouterr()
-    out = "".join(list(result.out))
+    out = result.out + result.err
     err = "".join(list(result.err))
 
     if expected_in_out is not None:
@@ -1383,7 +1383,7 @@ def test_sync_all_repos_fail(
         cli(["sync", *sync_args])
 
     result = capsys.readouterr()
-    out = "".join(list(result.out))
+    out = result.out + result.err
     err = "".join(list(result.err))
 
     if expected_in_out is not None:
@@ -1525,7 +1525,7 @@ def test_sync_cross_vcs_mixed_failure(
         cli(["sync", *sync_args])
 
     result = capsys.readouterr()
-    out = "".join(list(result.out))
+    out = result.out + result.err
     err = "".join(list(result.err))
 
     if expected_in_out is not None:
@@ -1661,8 +1661,8 @@ DRY_RUN_PLAN_FIXTURES: list[DryRunPlanFixture] = [
     DryRunPlanFixture(
         test_id="summary-only",
         cli_args=["sync", "--dry-run", "--summary-only", "my_git_repo"],
-        expected_contains=["Plan: 1 to clone (+)", "Tip: run without --dry-run"],
-        expected_not_contains=["~/github_projects/"],
+        expected_contains=["Plan: 1 to clone (+)"],
+        expected_not_contains=["~/github_projects/", "Tip:"],
     ),
     DryRunPlanFixture(
         test_id="unchanged-show",
@@ -2304,7 +2304,7 @@ def test_sync_unmatched_pattern_no_duplicate_log(
         cli(["sync", "my_git_project", "not_in_config"])
 
     result = capsys.readouterr()
-    out = result.out
+    out = result.out + result.err
 
     # Strip ANSI codes for counting
     plain = re.sub(r"\x1b\[[0-9;]*m", "", out)

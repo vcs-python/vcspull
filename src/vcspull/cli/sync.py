@@ -95,7 +95,12 @@ from ._output import (
     get_output_mode,
     repo_label,
 )
-from ._progress import PlainProgress, SyncStatusIndicator, build_indicator
+from ._progress import (
+    PlainProgress,
+    SyncStatusIndicator,
+    build_indicator,
+    strip_colors,
+)
 from ._workspaces import (
     TERMS_HELP,
     add_group_argument,
@@ -103,7 +108,6 @@ from ._workspaces import (
     explain_selection,
     is_path_term,
     select_repos,
-    unmatched_term_text,
 )
 from .status import (
     PositionDict,
@@ -561,6 +565,9 @@ def _build_plan_entry(
     config: SyncPlanConfig,
 ) -> PlanEntry:
     """Construct a plan entry for a repository configuration."""
+    url = str(repo.get("url") or repo.get("pip_url") or "")
+    if not repo.get("vcs") and guess_vcs(url) is None:
+        return _failed_plan_entry(repo, str(CouldNotGuessVCSFromURL(url)))
     repo_path = _get_repo_path(repo)
     workspace_root = str(repo.get("workspace_root", ""))
 
@@ -582,10 +589,11 @@ def _build_plan_entry(
         detail = fetch_error or "failed to refresh remotes"
     else:
         action, detail = _determine_plan_action(status, config=config)
-        if not status["exists"] and repo_path.is_dir():
-            action, detail = PlanAction.CLONE, "empty folder"
-        if status["exists"] and status["vcs"] is None and not repo_path.is_dir():
-            action, detail = PlanAction.BLOCKED, "a file is in the way"
+        if status["vcs"] is None and _exists(repo_path):
+            if not repo_path.is_dir():
+                action, detail = PlanAction.BLOCKED, "a file is in the way"
+            elif not any(repo_path.iterdir()):
+                action, detail = PlanAction.CLONE, "empty folder"
         if status["vcs"] == "hg" and config.fetch:
             action, detail = _compare_with_server(
                 repo, status, action, detail, config=config
@@ -719,20 +727,18 @@ def _render_plan(
         formatter.emit_text(colors.warning("No repositories matched the criteria."))
         return
 
+    if render_options.summary_only:
+        return
+
     tip = (
         PLAN_TIP_MESSAGE_FILTERED
-        if render_options.has_explicit_patterns
+        if render_options.has_explicit_patterns or render_options.show_unchanged
         else PLAN_TIP_MESSAGE
     )
     if not render_options.fetched and any(
         entry.action is not PlanAction.CLONE for entry in plan.entries
     ):
         tip += f"\n{PLAN_FETCH_MESSAGE}"
-
-    if render_options.summary_only:
-        if dry_run:
-            formatter.emit_text(colors.muted(tip))
-        return
 
     display_entries = _filter_entries_for_display(
         sorted(
@@ -783,7 +789,9 @@ def _render_plan(
             if render_options.relative_paths and entry.workspace_root:
                 workspace_path = expand_user(pathlib.Path(entry.workspace_root))
                 try:
-                    rel_path = pathlib.Path(entry.path).relative_to(workspace_path)
+                    rel_path = expand_user(pathlib.Path(entry.path)).relative_to(
+                        workspace_path
+                    )
                     display_path = str(rel_path)
                 except ValueError:
                     display_path = entry.path
@@ -898,6 +906,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
     )
     parser.add_argument(
         "--yes",
+        "-y",
         action="store_true",
         help="authorize configured dirty: discard policies",
     )
@@ -2050,12 +2059,6 @@ def _sync_impl(
         configs, repo_patterns, groups=groups, workspace_root=workspace_root
     )
     unmatched_count = len(unmatched)
-    if output_mode == OutputMode.HUMAN and not summary_only:
-        for term in unmatched:
-            formatter.emit_text(
-                unmatched_term_text(term, colors, groups, workspace_root)
-            )
-        unmatched = []
     explain_selection(
         configs,
         unmatched,
@@ -2310,21 +2313,22 @@ def _sync_impl(
         rerun_options += " --no-project"
     if include_worktrees:
         rerun_options += " --include-worktrees"
-    _emit_rerun_recipe(
-        formatter,
-        colors,
-        timed_out_repos=timed_out_repos,
-        timeout=repo_timeout,
-        options=rerun_options,
-    )
-
-    # Surface the debug log path once, only when something went wrong, so the
-    # user has a single post-mortem trail regardless of the failure mode.
-    if summary.get("failed", 0) > 0 and log_file_path is not None:
-        formatter.emit_text(
-            f"{colors.info('→')} Full debug log: "
-            f"{colors.muted(str(PrivatePath(log_file_path)))}",
+    with _on_stderr(formatter, colors):
+        _emit_rerun_recipe(
+            formatter,
+            colors,
+            timed_out_repos=timed_out_repos,
+            timeout=repo_timeout,
+            options=rerun_options,
         )
+
+        # Surface the debug log path once, only when something went wrong, so the
+        # user has a single post-mortem trail regardless of the failure mode.
+        if summary.get("failed", 0) > 0 and log_file_path is not None:
+            formatter.emit_text(
+                f"{colors.info('→')} Full debug log: "
+                f"{colors.muted(str(PrivatePath(log_file_path)))}",
+            )
 
     if exit_on_error and (unmatched_count > 0 or summary.get("failed", 0) > 0):
         formatter.finalize()
@@ -2482,11 +2486,14 @@ def _record_repo_outcome(
             f"after {colors.warning(f'{outcome.duration:.1f}s')} "
             f"{colors.muted('→')} {display_repo_path}"
         )
-        wrote_final = finish_indicator(permanent if is_human else None)
+        wrote_final = finish_indicator(
+            permanent if is_human and _one_terminal() else None
+        )
         formatter.emit(event)
-        if not wrote_final:
-            formatter.emit_text(permanent)
-        _emit_recoveries(formatter, outcome)
+        with _on_stderr(formatter, colors):
+            if not wrote_final:
+                formatter.emit_text(permanent)
+            _emit_recoveries(formatter, outcome)
         return True
 
     if outcome.status == "failed":
@@ -2502,24 +2509,27 @@ def _record_repo_outcome(
             f"{colors.error('✗')} Failed syncing {colors.info(label)}: "
             f"{colors.error(err_msg)}"
         )
-        wrote_final = finish_indicator(permanent if is_human else None)
+        wrote_final = finish_indicator(
+            permanent if is_human and _one_terminal() else None
+        )
         formatter.emit(event)
         if is_human:
             log.debug("Failed syncing %s", repo_name)
         if log.isEnabledFor(logging.DEBUG) and err is not None:
             write_stderr(hide_private("".join(traceback.format_exception(err))))
-        if not wrote_final:
-            formatter.emit_text(permanent)
-        _emit_recoveries(formatter, outcome)
-        if is_human:
-            _emit_branch_error_guidance(
-                formatter,
-                colors,
-                repo=repo,
-                err_msg=err_msg,
-            )
-            if hint := _failure_hint(repo, err_msg):
-                formatter.emit_text(f"{colors.info('→')} {hint}")
+        with _on_stderr(formatter, colors):
+            if not wrote_final:
+                formatter.emit_text(permanent)
+            _emit_recoveries(formatter, outcome)
+            if is_human:
+                _emit_branch_error_guidance(
+                    formatter,
+                    colors,
+                    repo=repo,
+                    err_msg=err_msg,
+                )
+                if hint := _failure_hint(repo, err_msg):
+                    formatter.emit_text(f"{colors.info('→')} {hint}")
         return True
 
     summary["synced"] += 1
@@ -3010,6 +3020,28 @@ def _run_sync_parallel(
         raise KeyboardInterrupt
 
 
+def _one_terminal() -> bool:
+    """Return whether errors and other output appear on a terminal together."""
+    return all(stream.isatty() for stream in (sys.stdout, sys.stderr))
+
+
+def _on_stderr(
+    formatter: OutputFormatter, colors: Colors
+) -> contextlib.AbstractContextManager[None]:
+    """Send text about a failure to standard error, so that ``> file`` still shows it.
+
+    On one terminal it stays with the other lines, which the live display writes.
+    """
+    if _one_terminal():
+        return contextlib.nullcontext()
+    colored = Colors(colors.mode, sys.stderr).enabled
+
+    def sink(text: str) -> None:
+        write_stderr(text if colored else strip_colors(text))
+
+    return formatter.redirect_text(sink)
+
+
 def _emit_recoveries(formatter: OutputFormatter, outcome: _SyncOutcome) -> None:
     """Report each known token once, even when interruption inspection fails."""
     for line in format_recovery_lines(outcome.result, outcome.retained_recoveries):
@@ -3083,21 +3115,17 @@ def guess_vcs(url: str) -> VCSLiteral | None:
     """Guess the VCS from a URL."""
     vcs_matches = match_vcs_url(url)
 
-    if len(vcs_matches) == 0:
-        log.warning("No vcs found for %s", url)
-        return None
-    if len(vcs_matches) > 1:
-        log.warning("No exact matches for %s", url)
-        return None
-
-    return vcs_matches[0]
+    return vcs_matches[0] if len(vcs_matches) == 1 else None
 
 
 class CouldNotGuessVCSFromURL(exc.VCSPullError):
     """Raised when no VCS could be guessed from a URL."""
 
     def __init__(self, repo_url: str) -> None:
-        super().__init__(f"Could not automatically determine VCS for {repo_url}")
+        super().__init__(
+            f"cannot tell whether {repo_url} is Git, Mercurial, or Subversion; start "
+            "the URL with git+, hg+, or svn+"
+        )
 
 
 class SyncFailedError(exc.VCSPullError):

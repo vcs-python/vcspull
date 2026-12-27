@@ -725,7 +725,7 @@ def test_rerun_recipe_reads_the_same_configuration(
 
     options = ["--no-project", "--include-worktrees"]
     cli(["sync", "--file", str(config), *options, "--timeout", "2", "slow"])
-    out = capsys.readouterr().out
+    out = "".join(capsys.readouterr())
     rerun = "vcspull sync --file ~/'my repos.yaml' --no-project --include-worktrees"
     assert f"{rerun} --workspace ~/code --timeout 120 slow\n" in out
     assert f"{rerun} --workspace ~/code --timeout 120 -vv slow\n" in out
@@ -1270,7 +1270,7 @@ def test_parallel_exit_on_error_stops_dispatch_and_skips_post_failure_worktrees(
     with pytest.raises(SystemExit, match="exit-on-error"):
         _run_sync_all(exit_on_error=True, include_worktrees=True, jobs=2)
 
-    out = capsys.readouterr().out
+    out = "".join(capsys.readouterr())
     assert set(attempted) == {"repo-0", "repo-1"}
     assert wt_calls == []
     assert "✗ Failed syncing repo-0: dirty: working copy has local changes" in out
@@ -1504,7 +1504,7 @@ def test_parallel_color_never_streams_buffered_lines_and_timeouts(
     monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _fake_watchdog)
     _run_sync_all(color="never", jobs=2, timeout=2)
 
-    out = capsys.readouterr().out
+    out = "".join(capsys.readouterr())
     assert "Cloning repo-ok\n" in out
     assert "Trailing partial\n" in out
     assert "Timed out repo-slow after 2.5s" in out
@@ -1554,7 +1554,7 @@ def test_parallel_worker_vcspull_error_and_fatal_exception(
 
     monkeypatch.setattr(sync_module, "require_worktree_authorization", _auth_check)
     _run_sync_all(include_worktrees=True, jobs=2, yes=False)
-    out = capsys.readouterr().out
+    out = "".join(capsys.readouterr())
     assert "Failed syncing bad-auth: worktree discard requires --yes" in out
     assert "Synced good-repo" in out
 

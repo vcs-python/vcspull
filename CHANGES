@@ -134,7 +134,9 @@ unless you pass `--yes` or `--dry-run`. Each object has the `action` and the
 
 #### Warnings and errors go to standard error
 
-They were on standard output, among the results. JSON output has not changed.
+They were on standard output, among the results. That includes repositories that
+{ref}`cli-sync` could not update: `vcspull sync --all > /dev/null` prints only what went
+wrong. JSON output has not changed.
 
 #### More mistakes exit with an error
 
@@ -145,6 +147,10 @@ They were on standard output, among the results. JSON output has not changed.
   without them.
 - {ref}`cli-add` exits 1 if the path does not exist, if the entry is refused, or if
   a repository is already listed without what you asked to record, such as `--pin`.
+- {ref}`cli-add` refuses a folder without a Git remote named `origin`, unless you pass
+  `--url`. It recorded the path as the URL, and `sync` could not use it.
+- `--all` with `--file` is refused by {ref}`cli-fmt` and {ref}`cli-migrate`, and an
+  empty `--workspace` by every command.
 - `vcspull sync --offline` without `--dry-run` exits 2. It used to go online.
 - `vcspull sync --dry-run -x` exits 1 if the sync would fail.
 - {ref}`cli-search` exits 1 if the pattern is not a valid regular expression, which
@@ -578,6 +584,30 @@ and ignore every further Ctrl-C, so it had to be killed. It could also exit with
 reporting a repository that it had started, and leave that sync running.
 {ref}`cli-worktree` `sync` could leave out worktrees that it had finished. Both now
 stop their work, report each one, and exit.
+
+#### A first clone may take longer than the time limit
+
+`vcspull sync` stopped a clone after ten seconds, even while it made progress, so a large
+repository could not be cloned without `--timeout`. While it clones, the limit now starts
+again with each output.
+
+#### Names may stand between options
+
+`vcspull sync flask --dry-run django` works, as does the same with {ref}`cli-list`,
+{ref}`cli-status`, {ref}`cli-search`, and {ref}`cli-worktree`. Only the names before the
+first option were accepted.
+
+#### Small corrections to commands
+
+- `sync --dry-run --relative-paths` works for a workspace root that starts with `~`, and
+  `--summary-only` prints one line.
+- `sync --dry-run` reports an entry whose URL does not say which version control system
+  it is for.
+- {ref}`cli-status` shows the paths of repositories with the same name.
+- {ref}`cli-fmt` says that it moves options such as `rev`.
+- {ref}`cli-discover` says so if you pass it a repository instead of a folder of them.
+- `worktree list`, `worktree sync`, and `worktree prune` accept `--no-project` after
+  their name, and `sync` and `worktree sync` accept `-y`.
 
 #### The command to retry after a timeout reads the same configuration
 

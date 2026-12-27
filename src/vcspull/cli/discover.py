@@ -11,7 +11,7 @@ import pathlib
 import typing as t
 
 from vcspull._internal import preview
-from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.private_path import PrivatePath, shell_path
 from vcspull._internal.scopes import classify_scope
 from vcspull._internal.worktree_sync import is_git_worktree
 from vcspull.config import (
@@ -541,6 +541,15 @@ def discover_repos(
                 repo_path,
             ),
         )
+
+    if not found_repos and (scan_dir / ".git").exists():
+        log.info(
+            "%s %s is a repository itself. Add it with: vcspull add %s",
+            colors.warning("!"),
+            colors.muted(str(PrivatePath(scan_dir))),
+            shell_path(scan_dir),
+        )
+        return 0
 
     if not found_repos:
         log.info(
