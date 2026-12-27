@@ -583,22 +583,21 @@ def test_import_repos_user_abort(
 
 
 @pytest.mark.parametrize(
-    ("repos", "answers", "options"),
+    ("repos", "options"),
     [
-        (["new"], [], {}),
-        ([], [], {"sync": True}),
-        (["new"], ["y"], {"prune": True, "prune_untracked": True}),
+        (["new"], {}),
+        ([], {"sync": True}),
+        (["new"], {"prune": True, "prune_untracked": True}),
     ],
     ids=["import", "prune-stale", "prune-untracked"],
 )
 def test_import_stops_before_a_question_nobody_can_see(
     repos: list[str],
-    answers: list[str],
     options: dict[str, t.Any],
     tmp_path: pathlib.Path,
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """A pipe that closes before any of the questions leaves the config alone."""
+    """A pipe that closes before the question leaves the config alone."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
     workspace = tmp_path / "repos"
@@ -618,16 +617,12 @@ def test_import_stops_before_a_question_nobody_can_see(
     )
     before = config_file.read_text(encoding="utf-8")
     reader, writer = os.pipe()
-    if not answers:
-        os.close(reader)
+    os.close(reader)
 
     def answer(_prompt: str) -> str:
-        assert answers, "asked a question that nobody can see"
-        if len(answers) == 1:
-            os.close(reader)
-        return answers.pop()
+        pytest.fail("asked a question that nobody can see")
 
-    # Mock builtins.input: close the pipe after the last answer
+    # Mock builtins.input: no question is asked
     monkeypatch.setattr("builtins.input", answer)
     # Mock sys.stdin: fake interactive TTY so confirmation prompts run
     monkeypatch.setattr(
@@ -650,7 +645,6 @@ def test_import_stops_before_a_question_nobody_can_see(
             **options,
         )
 
-    assert answers == []
     assert config_file.read_text(encoding="utf-8") == before
 
 
@@ -719,8 +713,117 @@ def test_import_repos_non_tty_aborts(
     )
 
     assert result == 1, "Non-interactive abort must return non-zero exit code"
-    assert "Non-interactive mode" in caplog.text
+    assert "Nothing written (1 to add): use --yes" in caplog.text
     assert not config_file.exists()
+
+
+_PLANNED = """\
+  + new [Python] ★3
+  ~ moved git+https://example.com/moved.git → git+git@github.com:testuser/moved.git
+  - stale (no longer on MockService)
+  - manual (untracked: no import added it)
+"""
+
+
+@pytest.mark.parametrize(
+    ("answer", "output"), [("y", {}), ("n", {}), (None, {"output_json": True})]
+)
+def test_import_names_every_change_before_it_writes(
+    answer: str | None,
+    output: dict[str, t.Any],
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The question counted repositories, and removals came as a surprise."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    config_file = tmp_path / ".vcspull.yaml"
+    same = _make_repo("same")
+    tagged = {"metadata": {"imported_from": "github:testuser"}}
+    save_config_yaml(
+        config_file,
+        {
+            "~/repos/": {
+                "moved": {"repo": "git+https://example.com/moved.git"},
+                "same": {"repo": same.to_vcspull_url(), **tagged},
+                "stale": {"repo": "git+https://example.com/stale.git", **tagged},
+                "manual": {"repo": "git+https://example.com/manual.git"},
+            },
+        },
+    )
+    before = config_file.read_text(encoding="utf-8")
+    questions = []
+
+    def ask(question: str) -> str:
+        questions.append(question)
+        assert answer is not None
+        return answer
+
+    monkeypatch.setattr("vcspull.cli.import_cmd._common.ask", ask)
+    # Mock sys.stdin: fake interactive TTY so the question is asked
+    monkeypatch.setattr(
+        "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
+    )
+    new = _make_repo("new", language="Python", stars=3)
+
+    result = _run_import_defaults(
+        MockImporter(repos=[new, _make_repo("moved"), same]),
+        workspace=str(tmp_path / "repos"),
+        config_path_str=str(config_file),
+        yes=False,
+        sync=True,
+        prune_untracked=True,
+        import_source="github:testuser",
+        **output,
+    )
+
+    assert (config_file.read_text(encoding="utf-8") != before) is (answer == "y")
+    if output:
+        assert (result, questions) == (1, [])
+        assert "Nothing written (1 to add, 1 to update, 2 to remove)" in caplog.text
+        actions = {
+            row["name"]: row["action"] for row in json.loads(capsys.readouterr().out)
+        }
+        assert actions == {
+            "new": "add",
+            "moved": "update_url",
+            "same": "skip_unchanged",
+            "stale": "prune",
+            "manual": "prune",
+        }
+        return
+    assert result == 0
+    assert questions == [
+        "\nWrite to ~/.vcspull.yaml: 1 to add, 1 to update, 2 to remove? [y/N]: "
+    ]
+    lines = [record.getMessage() for record in caplog.records]
+    assert [line for line in lines if line.startswith("  ")] == _PLANNED.splitlines()
+
+
+def test_import_without_a_change_asks_nothing(
+    tmp_path: pathlib.Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """There is nothing to agree to, also without a terminal."""
+    caplog.set_level(logging.INFO)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_file = tmp_path / ".vcspull.yaml"
+    same = _make_repo("same")
+    save_config_yaml(
+        config_file, {"~/repos/": {"same": {"repo": same.to_vcspull_url()}}}
+    )
+    result = _run_import_defaults(
+        MockImporter(repos=[same]),
+        workspace=str(tmp_path / "repos"),
+        config_path_str=str(config_file),
+        yes=False,
+    )
+    assert result == 0
+    assert "Nothing to add" in caplog.text
 
 
 def test_import_repos_skips_existing(
@@ -953,11 +1056,11 @@ def test_import_repos_many_repos_truncates_preview(
         importer,
         workspace=str(workspace),
         config_path_str=str(tmp_path / "config.yaml"),
-        dry_run=True,
+        yes=True,
     )
 
     assert "Found 15 repositories" in caplog.text
-    assert "and 5 more" in caplog.text
+    assert "… and 5 more changes" in caplog.text
 
 
 def test_import_repos_config_load_error(
@@ -5681,9 +5784,8 @@ def test_prune_untracked_confirmation_drops_or_keeps_workspace_section(
         },
     )
 
-    prompts = iter(["y", confirm_answer])
-    # Mock builtins.input: confirm import first, then answer --prune-untracked
-    monkeypatch.setattr("builtins.input", lambda _prompt: next(prompts))
+    # Mock builtins.input: answer the one question
+    monkeypatch.setattr("builtins.input", lambda _prompt: confirm_answer)
     # Mock sys.stdin: fake interactive TTY so confirmation prompts run
     monkeypatch.setattr(
         "sys.stdin", type("FakeTTY", (), {"isatty": lambda self: True})()
@@ -6343,11 +6445,11 @@ def test_cli_import_json_and_ndjson_stdout_stays_valid_under_sync_and_dry_run(
 
     stdout = capsys.readouterr().out
     if mode_flag == "--json":
-        parsed = json.loads(stdout)
-        assert isinstance(parsed, list)
-        assert len(parsed) == len(api_repos)
+        rows = json.loads(stdout)
     else:
-        lines = [line for line in stdout.splitlines() if line.strip()]
-        assert len(lines) == len(api_repos)
-        for line in lines:
-            assert isinstance(json.loads(line), dict)
+        rows = [json.loads(line) for line in stdout.splitlines()]
+    assert [row["name"] for row in rows if row["action"] != "prune"] == [
+        repo["name"] for repo in api_repos
+    ]
+    pruned = [row["name"] for row in rows if row["action"] == "prune"]
+    assert pruned == ["stale-repo"]

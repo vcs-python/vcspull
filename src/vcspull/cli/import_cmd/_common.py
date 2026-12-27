@@ -21,7 +21,7 @@ from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
 )
-from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.private_path import PrivatePath, hide_private
 from vcspull._internal.remotes import (
     AuthenticationError,
     ConfigurationError,
@@ -954,9 +954,6 @@ def _run_import(
         for repo in importer.fetch_repos(options):
             repos.append(repo)
 
-            # Emit for JSON/NDJSON output
-            formatter.emit(repo.to_dict())
-
             # Log progress for human output
             if output_mode.value == "human" and len(repos) % 10 == 0:
                 log.info(
@@ -1013,7 +1010,6 @@ def _run_import(
                 "%s No repositories found matching criteria.",
                 colors.warning("!"),
             )
-        formatter.finalize()
         can_reconcile = (
             (sync or prune)
             and bool(import_source)
@@ -1023,6 +1019,7 @@ def _run_import(
             and isinstance(importer, _InactiveTargetImporter)
         )
         if not can_reconcile or not importer.is_target_inactive(options):
+            formatter.finalize()
             return 0
         reconcile_inactive_target = True
     else:
@@ -1032,46 +1029,6 @@ def _run_import(
                 colors.success("✓"),
                 colors.info(str(len(repos))),
             )
-
-        # Show preview in human mode
-        if output_mode.value == "human":
-            for repo in repos[:10]:  # Show first 10
-                stars_str = f" ★{repo.stars}" if repo.stars > 0 else ""
-                lang_str = f" [{repo.language}]" if repo.language else ""
-                log.info(
-                    "  %s %s%s%s",
-                    colors.success("+"),
-                    colors.info(repo.name),
-                    colors.muted(lang_str),
-                    colors.muted(stars_str),
-                )
-            if len(repos) > 10:
-                log.info(
-                    "  %s and %s more",
-                    colors.muted("..."),
-                    colors.info(str(len(repos) - 10)),
-                )
-
-        formatter.finalize()
-
-        # Confirm with user
-        if not dry_run and not yes and output_mode.value == "human":
-            if not sys.stdin.isatty():
-                log.info(
-                    "%s Non-interactive mode: use --yes to skip confirmation.",
-                    colors.error("✗"),
-                )
-                return 1
-            try:
-                confirm = ask(
-                    f"\n{colors.info('Import')} {len(repos)} repositories to "
-                    f"{display_config_path}? [y/N]: ",
-                ).lower()
-            except EOFError:
-                confirm = ""
-            if confirm not in {"y", "yes"}:
-                log.info("%s Aborted by user.", colors.error("✗"))
-                return 0
 
     explicit_target = bool(config_path_str)
     if repos:
@@ -1125,37 +1082,6 @@ def _run_import(
             raw_config, duplicate_roots
         )
 
-    if reconcile_inactive_target and import_source and not dry_run and not yes:
-        stale_to_prune = sum(
-            1
-            for ws_entries in raw_config.values()
-            if isinstance(ws_entries, dict)
-            for entry_val in ws_entries.values()
-            if _classify_prune_action(
-                existing_entry=entry_val,
-                imported_from_tag=import_source,
-            )
-            == ImportAction.PRUNE
-        )
-        if stale_to_prune > 0:
-            if output_mode.value != "human" or not sys.stdin.isatty():
-                log.error(
-                    "%s Non-interactive mode: use --yes to skip confirmation.",
-                    colors.error("✗"),
-                )
-                return 1
-            entry_word = "entry" if stale_to_prune == 1 else "entries"
-            try:
-                confirm = ask(
-                    f"\n{colors.warning('Prune')} {stale_to_prune} stale "
-                    f"{entry_word} from {display_config_path}? [y/N]: ",
-                ).lower()
-            except EOFError:
-                confirm = ""
-            if confirm not in {"y", "yes"}:
-                log.info("%s Aborted by user.", colors.error("✗"))
-                return 0
-
     # Add repositories to config
     checked_labels: set[str] = set()
     error_labels: set[str] = set()
@@ -1163,6 +1089,7 @@ def _run_import(
     skip_existing_count = skip_pinned_count = skip_unchanged_count = 0
     provenance_tagged_count = 0
     imported_workspace_repos: set[tuple[str, str]] = set()
+    changes: list[str] = []
     dry_run_ws: dict[str, dict[str, object]] = (
         {
             ws_label: dict(ws_entries)
@@ -1267,9 +1194,8 @@ def _run_import(
             )
         )
         imported_workspace_repos.add((entry_label, entry_key))
-
-        if action == ImportAction.ADD and (
-            conflict := check_alias_conflict(
+        conflict = (
+            check_alias_conflict(
                 raw_config,
                 repo.name,
                 known=known,
@@ -1278,7 +1204,18 @@ def _run_import(
                 cwd=cwd,
                 explicit=explicit_target,
             )
-        ):
+            if action == ImportAction.ADD
+            else None
+        )
+        formatter.emit(
+            {
+                **repo.to_dict(),
+                "workspace_root": entry_label,
+                "action": (ImportAction.SKIP_EXISTING if conflict else action).value,
+            }
+        )
+
+        if conflict:
             if is_human:
                 log.warning(
                     "%s Skipping %s: %s. Rename or remove that alias to import it.",
@@ -1302,6 +1239,12 @@ def _run_import(
                 if import_source:
                     entry["metadata"] = {"imported_from": import_source}
                 raw_config.setdefault(repo_workspace_label, {})[repo.name] = entry
+                language_note = f" [{repo.language}]" if repo.language else ""
+                stars_note = f" ★{repo.stars}" if repo.stars > 0 else ""
+                changes.append(
+                    f"{colors.success('+')} {colors.info(repo.name)}"
+                    f"{colors.muted(language_note)}{colors.muted(stars_note)}"
+                )
             else:
                 dry_run_ws.setdefault(repo_workspace_label, {})[repo.name] = (
                     incoming_url
@@ -1337,6 +1280,15 @@ def _run_import(
                     )
                     return 1
                 raw_config[entry_label][entry_key] = updated
+                old_url = (
+                    existing_raw.get("repo") or existing_raw.get("url")
+                    if isinstance(existing_raw, dict)
+                    else existing_raw
+                )
+                changes.append(
+                    f"{colors.warning('~')} {colors.info(entry_key)} "
+                    f"{hide_private(str(old_url))} → {incoming_url}"
+                )
             elif is_human:
                 log.info("[DRY-RUN] Would update URL: %s", repo.name)
             updated_url_count += 1
@@ -1406,8 +1358,19 @@ def _run_import(
                     imported_from_tag=import_source,
                 )
                 if prune_action == ImportAction.PRUNE:
+                    formatter.emit(
+                        {
+                            "name": repo_name,
+                            "workspace_root": ws_label,
+                            "action": prune_action.value,
+                        }
+                    )
                     if not dry_run:
                         del ws_entries[repo_name]
+                        changes.append(
+                            f"{colors.error('-')} {colors.info(repo_name)} "
+                            f"(no longer on {importer.service_name})"
+                        )
                     else:
                         dry_run_ws.get(ws_label, {}).pop(repo_name, None)
                         if is_human:
@@ -1473,78 +1436,31 @@ def _run_import(
                         )
                     skip_pinned_count += 1
 
-        if untracked_pruned:
-            if dry_run:
-                for ws_label, repo_name in untracked_pruned:
-                    dry_run_ws.get(ws_label, {}).pop(repo_name, None)
-                    pruned_workspaces.add(ws_label)
-                    if is_human:
-                        log.info(
-                            "[DRY-RUN] --prune-untracked: Would remove %s (untracked)",
-                            repo_name,
-                        )
-                pruned_count += len(untracked_pruned)
-            elif not yes:
-                # Confirmation prompt
-                by_ws: dict[str, list[str]] = {}
-                for ws_label, repo_name in untracked_pruned:
-                    by_ws.setdefault(ws_label, []).append(repo_name)
-                for ws_label, names in by_ws.items():
-                    log.warning(
-                        "%s --prune-untracked: %d untracked %s in %s:",
-                        colors.warning("⚠"),
-                        len(names),
-                        "entry" if len(names) == 1 else "entries",
-                        ws_label,
-                    )
-                    shown_names, remaining_names = preview.slice_preview(
-                        names,
-                        preview.LIST_PREVIEW_LIMIT,
-                    )
-                    for name in shown_names:
-                        log.warning("     %s", name)
-                    if remaining_names > 0:
-                        log.warning(
-                            "     … and %s",
-                            preview.more_noun(remaining_names, "entry", "entries"),
-                        )
-                log.warning(
-                    "   These entries have no import provenance.",
+        for ws_label, repo_name in untracked_pruned:
+            formatter.emit(
+                {
+                    "name": repo_name,
+                    "workspace_root": ws_label,
+                    "action": ImportAction.PRUNE.value,
+                }
+            )
+            pruned_workspaces.add(ws_label)
+            if not dry_run:
+                del raw_config[ws_label][repo_name]
+                changes.append(
+                    f"{colors.error('-')} {colors.info(repo_name)} "
+                    "(untracked: no import added it)"
                 )
-                if output_mode.value != "human" or not sys.stdin.isatty():
-                    log.info(
-                        "%s Non-interactive mode: use --yes to skip confirmation.",
-                        colors.error("✗"),
-                    )
-                    if reconcile_inactive_target and pruned_count == 0:
-                        return 1
-                else:
-                    try:
-                        confirm = ask("   Remove? [y/N]: ").lower()
-                    except EOFError:
-                        confirm = ""
-                    if confirm in {"y", "yes"}:
-                        for ws_label, repo_name in untracked_pruned:
-                            ws_e = raw_config.get(ws_label)
-                            if isinstance(ws_e, dict) and repo_name in ws_e:
-                                del ws_e[repo_name]
-                                pruned_workspaces.add(ws_label)
-                        pruned_count += len(untracked_pruned)
-                    else:
-                        log.info(
-                            "Kept %d untracked %s.",
-                            len(untracked_pruned),
-                            "entry" if len(untracked_pruned) == 1 else "entries",
-                        )
-            else:
-                # --yes mode: proceed without confirmation
-                for ws_label, repo_name in untracked_pruned:
-                    ws_e = raw_config.get(ws_label)
-                    if isinstance(ws_e, dict) and repo_name in ws_e:
-                        del ws_e[repo_name]
-                        pruned_workspaces.add(ws_label)
-                pruned_count += len(untracked_pruned)
+                continue
+            dry_run_ws.get(ws_label, {}).pop(repo_name, None)
+            if is_human:
+                log.info(
+                    "[DRY-RUN] --prune-untracked: Would remove %s (untracked)",
+                    repo_name,
+                )
+        pruned_count += len(untracked_pruned)
 
+    formatter.finalize()
     if error_labels:
         return 1
 
@@ -1648,6 +1564,38 @@ def _run_import(
                 colors.info(str(skip_pinned_count)),
             )
         return 0
+
+    counts = {
+        "to add": added_count,
+        "to update": updated_url_count,
+        "to remove": pruned_count,
+        "to tag as imported": provenance_tagged_count,
+    }
+    planned = ", ".join(f"{count} {what}" for what, count in counts.items() if count)
+    if is_human:
+        shown, hidden = preview.slice_preview(changes, preview.LIST_PREVIEW_LIMIT)
+        for change in shown:
+            log.info("  %s", change)
+        if hidden:
+            log.info("  … and %s", preview.more_noun(hidden, "change", "changes"))
+    if not yes:
+        if not is_human or not sys.stdin.isatty():
+            log.error(
+                "%s Nothing written (%s): use --yes to write without a question, "
+                "or --dry-run to preview.",
+                colors.error("✗"),
+                planned,
+            )
+            return 1
+        try:
+            confirm = ask(
+                f"\n{colors.info('Write to')} {display_config_path}: {planned}? [y/N]: "
+            ).lower()
+        except EOFError:
+            confirm = ""
+        if confirm not in {"y", "yes"}:
+            log.info("%s Aborted by user.", colors.error("✗"))
+            return 0
 
     try:
         with writing_config(config_file_path):

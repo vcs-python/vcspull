@@ -44,9 +44,17 @@ $ vcspull import github myuser --workspace ~/code/
 ✓ Found 12 repositories
   + project-a [Python]
   + project-b [Rust] ★42
+  + project-c
+  + project-d
+  + project-e
+  + project-f
+  + project-g
+  + project-h
+  + project-i
   + dotfiles
-  ... and 9 more
-Import 12 repositories to ~/.vcspull.yaml? [y/N]: y
+  … and 2 more changes
+
+Write to ~/.vcspull.yaml: 12 to add? [y/N]: y
 ✓ Added 12 repositories to ~/.vcspull.yaml
 ```
 
@@ -169,21 +177,28 @@ Human-readable output (default):
 $ vcspull import gh myuser --workspace ~/code/
 ```
 
-JSON for automation:
+JSON for automation, as one array:
 
 ```console
 $ vcspull import gh myuser \
     --workspace ~/code/ \
-    --json
+    --json \
+    --yes
 ```
 
-NDJSON for streaming:
+NDJSON, one object per line:
 
 ```console
 $ vcspull import gh myuser \
     --workspace ~/code/ \
-    --ndjson
+    --ndjson \
+    --yes
 ```
+
+Every object has a `name`, a `workspace_root`, and an `action`: `add`, `update_url`,
+`prune`, `skip_unchanged`, `skip_existing`, or `skip_pinned`. Entries to prune are
+included, also with `--dry-run`. Neither format asks a question: without `--yes` or
+`--dry-run`, vcspull prints the plan, writes nothing, and exits 1.
 
 ## Dry runs and confirmation
 
@@ -195,7 +210,9 @@ $ vcspull import gh myuser \
     --dry-run
 ```
 
-Skip the confirmation prompt (useful for scripts):
+Without `--dry-run`, vcspull lists what it would add (`+`), update (`~`), and remove
+(`-`), and asks once before it writes. If nothing changes, it does not ask. In a
+script there is nobody to ask, so pass `--yes`; otherwise it writes nothing and exits 1:
 
 ```console
 $ vcspull import gh myuser \
@@ -217,14 +234,13 @@ $ vcspull import gh myorg \
     --mode org \
     --workspace ~/code/
 → Fetching repositories from GitHub...
+
 ✓ Found 8 repositories
   + new-project [Python]
-  ⊘ api-server (already in config)
-  ⊘ web-frontend (already in config)
-  ... and 5 more
-Import 1 new repository to ~/.vcspull.yaml? [y/N]: y
-✓ Added 1 repository to ~/.vcspull.yaml
-! Skipped 7 existing repositories
+
+Write to ~/.vcspull.yaml: 1 to add? [y/N]: y
+✓ Added 1 repositories to ~/.vcspull.yaml
+! Skipped 7 existing repositories (use --sync to update changed URLs)
 ```
 
 Pass `--sync` to fully reconcile your config with the remote — update changed
@@ -374,8 +390,8 @@ Safety rails:
   preserved — they are "tracked" by that other import
 - **Only workspaces the import targets** are scanned — entries in other
   workspaces are untouched
-- A **confirmation prompt** lists exactly what would be removed before
-  proceeding (use `--yes` to skip, `--dry-run` to preview)
+- The **question before writing** names what would be removed (use `--yes` to skip
+  it, `--dry-run` to preview)
 
 Preview with dry-run:
 
@@ -407,13 +423,17 @@ $ vcspull import gh myorg \
     --workspace ~/code/ \
     --sync
 → Fetching repositories from GitHub...
+
 ✓ Found 8 repositories
-  ↻ api-server (URL changed)
-  ⊘ internal-fork (pinned to company mirror)
-  ... and 6 more
-Import 7 repositories to ~/.vcspull.yaml? [y/N]: y
-✓ Updated 6 repositories in ~/.vcspull.yaml
-! Skipped 1 pinned repository
+⊘ Skipping pinned repo internal-fork (pinned to company mirror — update manually)
+  ~ api-server git+https://github.com/myorg/api-server.git → git+git@github.com:myorg/api-server.git
+  - old-tool (no longer on GitHub)
+
+Write to ~/.vcspull.yaml: 1 to update, 1 to remove? [y/N]: y
+✓ Updated 1 repository URLs in ~/.vcspull.yaml
+• 6 repositories unchanged
+✓ Pruned 1 repositories from ~/.vcspull.yaml
+! Skipped 1 pinned repositories
 ```
 
 For example, this entry cannot be updated or pruned regardless of `--sync`:
