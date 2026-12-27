@@ -1887,7 +1887,12 @@ class _Forge:
         )
 
 
-def _import_flask(path: pathlib.Path, *, include_project: bool = True) -> int:
+def _import_flask(
+    path: pathlib.Path,
+    *,
+    include_project: bool = True,
+    output_json: bool = False,
+) -> int:
     """Run ``vcspull import`` for one repository into ``~/code/``."""
     return _run_import(
         _Forge(),
@@ -1904,7 +1909,7 @@ def _import_flask(path: pathlib.Path, *, include_project: bool = True) -> int:
         config_path_str=str(path),
         dry_run=False,
         yes=True,
-        output_json=False,
+        output_json=output_json,
         output_ndjson=False,
         color="never",
         sync=True,
@@ -1994,22 +1999,34 @@ def test_add_finds_a_conditional_entry_by_its_checkout(home: pathlib.Path) -> No
     assert not (home / ".vcspull.yaml").exists()
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "{0}-dev: {{repo: {1}, path: ~/code/{0}, if: {{username: root}}}}",
+        "{0}-dev: {{repo: {1}, name: {0}, if: {{username: root}}}}",
+        "{0}: {{url: {1}, if: {{username: root}}}}",
+        "{0}: {{rep: {1}, if: {{username: root}}}}",
+    ],
+    ids=["path", "name", "url", "no-url"],
+)
 @pytest.mark.parametrize("mistaken", ["flask", "django"], ids=["same", "other"])
 @pytest.mark.parametrize("command", ["add", "discover", "import"])
 def test_mistake_in_a_file_hides_no_condition(
     command: str,
     mistaken: str,
+    entry: str,
     home: pathlib.Path,
 ) -> None:
     """``user`` is no condition, so the file does not load until it is corrected."""
-    entry = "  {0}-dev: {{repo: {1}, path: ~/code/{0}, if: {{username: root}}}}\n"
-    entries = entry.format("flask", FLASK) + entry.format("django", DJANGO)
+    entries = [
+        entry.format(name, url).replace(
+            "username", "user" if name == mistaken else "username"
+        )
+        for name, url in (("flask", FLASK), ("django", DJANGO))
+    ]
     write_config(
         home / ".config" / "vcspull" / "work.yaml",
-        "~/code/:\n"
-        + entries.replace(
-            f"~/code/{mistaken}, if: {{username", f"~/code/{mistaken}, if: {{user"
-        ),
+        f"~/code/: {{{', '.join(entries)}}}\n",
     )
     path = write_config(home / ".vcspull.yaml", "{}\n")
     checkout = str(home / "code" / "flask")
@@ -2044,6 +2061,60 @@ def test_add_does_not_depend_on_other_files_that_do_not_load(
     assert [repo["name"] for repo in load_configs([path])] == ["django", "flask"]
     [warning] = [text for text in caplog.messages if "not checked" in text]
     assert warning.startswith("~/.config/vcspull/broken.yaml could not be read (")
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_import_keeps_a_warning_out_of_json(
+    as_json: bool,
+    home: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The warning goes to standard output, where JSON has to parse."""
+    write_config(home / ".config" / "vcspull" / "broken.yaml", "~/code/: {app: [\n")
+
+    path = write_config(home / ".vcspull.yaml", "{}\n")
+    assert _import_flask(path, output_json=as_json) == 0
+
+    warned = any("conditions in it were not checked" in m for m in caplog.messages)
+    assert warned != as_json
+
+
+@pytest.mark.parametrize("command", ["add", "discover", "import"])
+@pytest.mark.parametrize(
+    "new", [".vcspull.yaml", ".config/vcspull/new.yaml", "code/.vcspull.yaml"]
+)
+def test_naming_a_new_file_does_not_lift_a_condition(
+    new: str,
+    command: str,
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file is not in use yet, and will be as soon as it is written."""
+    write_config(
+        home / ".config" / "vcspull" / "work.yaml",
+        f"~/code/: {{flask: {{repo: {FLASK}{ELSEWHERE}}}}}\n",
+    )
+    checkout = home / "code" / "flask"
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(
+        ["git", "-C", str(checkout), "remote", "add", "origin", FLASK[4:]], check=True
+    )
+    monkeypatch.chdir(home / "code")
+
+    def write(file: pathlib.Path) -> None:
+        if command == "import":
+            assert _import_flask(file) == 0
+            return
+        target = str(checkout if command == "add" else checkout.parent)
+        cli([command, target, "--file", str(file), "--yes"])
+
+    write(home / new)
+    [flask] = load_scoped_configs()
+    assert "skip_reason" in flask
+
+    # Only a file that stays out of use can have a definition of its own.
+    write(home / "server.yaml")
+    assert "flask" in (home / "server.yaml").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("option", ["--file", "--no-project"])

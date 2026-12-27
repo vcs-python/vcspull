@@ -1084,7 +1084,10 @@ def _run_import(
             config_file_path, cwd=cwd, include_project=include_project
         )
         conditional = conditional_checkouts(
-            cwd=cwd, include_project=include_project, expanded=expanded
+            cwd=cwd,
+            include_project=include_project,
+            report=is_human,
+            expanded=expanded,
         )
     else:
         known = []

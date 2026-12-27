@@ -2456,6 +2456,8 @@ def in_active_stack(
 ) -> bool:
     r"""Return whether a command without ``--file`` reads *file*.
 
+    A file that is not there yet counts if it will be read once it is written.
+
     Examples
     --------
     >>> with getfixture("monkeypatch").context() as patch:
@@ -2468,6 +2470,12 @@ def in_active_stack(
     True
     False
     """
+    if not file.exists():
+        return scopes.reads_new_file(
+            file,
+            cwd=cwd or pathlib.Path.cwd(),
+            include_project=include_project,
+        )
     return os.path.realpath(file) in {
         os.path.realpath(active)
         for active, _ in active_scope_files(cwd=cwd, include_project=include_project)
@@ -2872,43 +2880,51 @@ def known_entries_for_writer(
 
 
 def _conditional_entries(
-    file: pathlib.Path, cwd: pathlib.Path
-) -> list[Mapping[str, object]]:
+    file: pathlib.Path,
+    cwd: pathlib.Path,
+    *,
+    report: bool = True,
+) -> list[ConfigDict]:
     r"""Return the entries with ``if:`` of a *file* that does not load.
 
     A mistake in one entry must not hide the conditions of the others, so only
-    what decides the checkout is read.
+    what decides the checkout is read, and any URL stands in for the real one.
 
     Examples
     --------
     >>> file = tmp_path / "work.yaml"
     >>> _ = file.write_text(
-    ...     "/c/: {jq: {repo: git+https://github.com/jqlang/jq.git, if: {user: a}}}",
+    ...     "/c/: {jq-dev: {url: 5, name: jq, if: {user: a}}, flask: {if: }}",
     ...     encoding="utf-8",
     ... )
     >>> [str(entry["path"]) for entry in _conditional_entries(file, tmp_path)]
-    ['/c/jq']
+    ['/c/jq', '/c/flask']
     """
     try:
         items = DuplicateAwareConfigReader.load_items(file)
     except (yaml.YAMLError, *_LOAD_ERRORS) as error:
-        log.warning(
-            "%s could not be read (%s); conditions in it were not checked",
-            PrivatePath(file),
-            shorten_reason(" ".join(str(error).split())),
-        )
+        if report:
+            log.warning(
+                "%s could not be read (%s); conditions in it were not checked",
+                PrivatePath(file),
+                shorten_reason(" ".join(str(error).split())),
+            )
         return []
-    entries: list[Mapping[str, object]] = []
+    entries: list[ConfigDict] = []
     for label, section in items:
-        if not isinstance(label, str) or not isinstance(section, dict):
+        if not isinstance(section, dict):
             continue
-        for key, value in section.items():
-            if not isinstance(key, str) or not isinstance(value, dict):
-                continue
-            place = {name: value[name] for name in ("repo", "path") if name in value}
-            repo = expand_single_entry(label, key, place, cwd=cwd)
-            if "if" in value and repo is not None:
-                entries.append({**repo, "if": value["if"]})
+        places = {
+            key: {
+                "repo": "git+https://example.com/any.git",
+                **{name: value[name] for name in ("name", "path") if name in value},
+            }
+            for key, value in section.items()
+            if isinstance(value, dict) and "if" in value
+        }
+        for repo in _expand_leniently({label: places}, cwd=cwd):
+            repo["if"] = {}
+            entries.append(repo)
     return entries
 
 
@@ -2916,6 +2932,7 @@ def conditional_checkouts(
     *,
     cwd: pathlib.Path | None = None,
     include_project: bool = True,
+    report: bool = True,
     expanded: dict[str, list[ConfigDict]] | None = None,
 ) -> dict[pathlib.Path, pathlib.Path]:
     r"""Return the checkouts of entries with ``if:``, each with the file it is in.
@@ -2923,7 +2940,8 @@ def conditional_checkouts(
     A second definition without ``if:`` in another file would apply on every
     machine, so commands that write configuration add none. Of two such files the
     stronger is returned. *expanded* is the cache of
-    :func:`known_entries_for_writer`, where the caller has one.
+    :func:`known_entries_for_writer`, where the caller has one. Set *report* to
+    ``False`` for JSON output, which a warning about a file would break.
 
     Examples
     --------
@@ -2948,7 +2966,7 @@ def conditional_checkouts(
             try:
                 repos = _load_silently(file, cwd)
             except _LOAD_ERRORS:
-                repos = _conditional_entries(file, cwd)
+                repos = _conditional_entries(file, cwd, report=report)
         for repo in repos:
             if "if" in repo:
                 found[entry_directory(repo, cwd, file=file)] = file

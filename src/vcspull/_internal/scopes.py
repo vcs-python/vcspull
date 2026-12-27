@@ -457,6 +457,42 @@ def resolve_sources(
     return tuple(sources)
 
 
+def reads_new_file(
+    path: pathlib.Path,
+    *,
+    cwd: pathlib.Path,
+    environ: Mapping[str, str] = os.environ,
+    include_project: bool = True,
+) -> bool:
+    """Return whether :func:`resolve_sources` finds *path* once it is written.
+
+    Examples
+    --------
+    >>> reads_new_file(tmp_path / ".vcspull.yaml", cwd=tmp_path)
+    True
+    >>> reads_new_file(tmp_path / "server.yaml", cwd=tmp_path)
+    False
+    >>> new = tmp_path / "vcspull" / "work.yaml"
+    >>> reads_new_file(new, cwd=tmp_path, environ={"XDG_CONFIG_HOME": str(tmp_path)})
+    True
+    """
+    home = _resolve_home(None, environ)
+    directories = [SYSTEM_CONFIG_DIR]
+    for candidate in _user_config_dirs(home=home, environ=environ):
+        # Only the first that exists is read, and writing the file creates one.
+        directories.append(candidate)
+        if candidate.is_dir():
+            break
+    if path.name in _PROJECT_FILENAMES:
+        directories.append(home)
+        if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
+            ceilings = ceiling_paths(environ, home=home)
+            directories.extend(project_dirs(cwd, ceilings=ceilings))
+    return path.suffix in CONFIG_SUFFIXES and _real(path.parent) in {
+        _real(directory) for directory in directories
+    }
+
+
 def _posix_norm(
     path: pathlib.Path,
     *,
