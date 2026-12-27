@@ -696,68 +696,33 @@ def test_search_repos_workspace_field_matched(
     assert "code" in captured.out
 
 
-def test_search_repos_invalid_field_error(
+@pytest.mark.parametrize("output", [[], ["--json"]])
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["["], "invalid search pattern '[': unterminated character set at"),
+        (["x", "--field", "nope"], "Unknown search field: nope"),
+        ([""], "the search pattern cannot be empty"),
+    ],
+)
+def test_search_that_cannot_run_is_an_error(
+    args: list[str],
+    message: str,
+    output: list[str],
     user_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Test search_repos handles invalid field gracefully."""
-    config_file = user_path / ".vcspull.yaml"
-    config_data = {
-        "~/code/": {
-            "django": {"repo": "git+https://github.com/django/django.git"},
-        },
-    }
-    create_test_config(config_file, config_data)
-
-    # Invalid field should trigger ValueError which is caught and logged
-    results = search_repos(
-        query_terms=["django"],
-        config_path=config_file,
-        workspace_root=None,
-        output_json=False,
-        output_ndjson=False,
-        color="never",
-        fields=["invalid_field"],
-        ignore_case=False,
-        smart_case=False,
-        fixed_strings=False,
-        word_regexp=False,
-        invert_match=False,
-        match_any=False,
-        emit_output=False,
+    """A script can tell a search that failed from one that found nothing."""
+    create_test_config(
+        user_path / ".vcspull.yaml",
+        {"~/code/": {"django": {"repo": "git+https://github.com/django/django.git"}}},
     )
-    assert results == []
+    with pytest.raises(SystemExit, match="1"):
+        cli(["search", *args, *output])
 
-
-def test_search_repos_invalid_regex_error(
-    user_path: pathlib.Path,
-) -> None:
-    """Test search_repos handles invalid regex gracefully."""
-    config_file = user_path / ".vcspull.yaml"
-    config_data = {
-        "~/code/": {
-            "django": {"repo": "git+https://github.com/django/django.git"},
-        },
-    }
-    create_test_config(config_file, config_data)
-
-    # Invalid regex should trigger ValueError which is caught and logged
-    results = search_repos(
-        query_terms=["[invalid"],
-        config_path=config_file,
-        workspace_root=None,
-        output_json=False,
-        output_ndjson=False,
-        color="never",
-        fields=None,
-        ignore_case=False,
-        smart_case=False,
-        fixed_strings=False,
-        word_regexp=False,
-        invert_match=False,
-        match_any=False,
-        emit_output=False,
-    )
-    assert results == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"vcspull: {message}")
 
 
 def test_search_repos_auto_discover_config(

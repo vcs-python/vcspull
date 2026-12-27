@@ -534,7 +534,7 @@ def find_home_config_files(
     *,
     home: pathlib.Path | None = None,
 ) -> list[pathlib.Path]:
-    """Return configs of ``.vcspull.{yaml,json}`` in user's home directory.
+    """Return configs of ``.vcspull.{yaml,yml,json}`` in user's home directory.
 
     The returned path preserves the logical home entry name so callers
     keep the config type implied by ``.yaml`` or ``.json`` even when the
@@ -543,7 +543,8 @@ def find_home_config_files(
     Parameters
     ----------
     filetype : list of str, optional
-        File types to search for (default ``["json", "yaml"]``)
+        File types to search for (default ``["json", "yaml"]``); ``yaml`` stands
+        for both of its suffixes
     home : pathlib.Path, optional
         Home directory to search (default ``Path("~")``)
 
@@ -555,7 +556,7 @@ def find_home_config_files(
     Raises
     ------
     vcspull.exc.MultipleConfigError
-        When both ``~/.vcspull.yaml`` and ``~/.vcspull.json`` exist.
+        When more than one of these files exists.
 
     Examples
     --------
@@ -567,36 +568,17 @@ def find_home_config_files(
     """
     if filetype is None:
         filetype = ["json", "yaml"]
-    configs: list[pathlib.Path] = []
-
-    check_yaml = "yaml" in filetype
-    check_json = "json" in filetype
-
     home_dir = home if home is not None else pathlib.Path("~")
-    yaml_config = normalize_config_file_path(home_dir / ".vcspull.yaml")
-    has_yaml_config = check_yaml and yaml_config.exists()
-    json_config = normalize_config_file_path(home_dir / ".vcspull.json")
-    has_json_config = check_json and json_config.exists()
-
-    if not has_yaml_config and not has_json_config:
-        log.debug(
-            "No config file found. Create a .vcspull.yaml or .vcspull.json"
-            " in your $HOME directory. http://vcspull.git-pull.com for a"
-            " quickstart.",
-        )
-    else:
-        if sum(filter(None, [has_json_config, has_yaml_config])) > 1:
-            msg = (
-                f"found both {PrivatePath(yaml_config)} and "
-                f"{PrivatePath(json_config)}; merge them into one, or pass one "
-                "with --file"
-            )
-            raise exc.MultipleConfigError(msg)
-        if has_yaml_config:
-            configs.append(yaml_config)
-        if has_json_config:
-            configs.append(json_config)
-
+    candidates = [
+        normalize_config_file_path(home_dir / name)
+        for name in scopes.PROJECT_FILENAMES
+        if ("json" if name.endswith(".json") else "yaml") in filetype
+    ]
+    configs = [path for path in candidates if path.exists()]
+    if len(configs) > 1:
+        names = " and ".join(str(PrivatePath(path)) for path in configs)
+        msg = f"found both {names}; merge them into one, or pass one with --file"
+        raise exc.MultipleConfigError(msg)
     return configs
 
 

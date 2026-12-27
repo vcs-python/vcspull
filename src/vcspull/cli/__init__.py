@@ -666,6 +666,8 @@ def _run(_args: builtins.list[str] | None) -> None:
         verbosity=getattr(args, "verbosity", 0),
         color=Colors(color_mode).enabled,
         stderr_color=Colors(color_mode, sys.stderr).enabled,
+        to_stderr=getattr(args, "output_json", False)
+        or getattr(args, "output_ndjson", False),
     )
 
     if args.subparser_name is None:

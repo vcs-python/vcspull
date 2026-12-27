@@ -37,7 +37,8 @@ from vcspull.cli._output import (
     PlanResult,
     PlanSummary,
 )
-from vcspull.cli.sync import EXIT_ON_ERROR_MSG, NO_REPOS_FOR_TERM_MSG
+from vcspull.cli._workspaces import NO_REPOS_FOR_TERM_MSG
+from vcspull.cli.sync import EXIT_ON_ERROR_MSG
 
 from .helpers import write_config
 
@@ -2338,22 +2339,6 @@ def test_sync_human_output_redacts_repo_paths(
         lambda _paths, **_kwargs: [repo_config],
     )
 
-    def _fake_filter_repos(
-        _configs: list[RepoRecord],
-        *,
-        path: str | None = None,
-        vcs_url: str | None = None,
-        name: str | None = None,
-    ) -> list[RepoRecord]:
-        if name and name != repo_config["name"]:
-            return []
-        if path and path != repo_config["path"]:
-            return []
-        if vcs_url and vcs_url != repo_config["url"]:
-            return []
-        return [repo_config]
-
-    monkeypatch.setattr(sync_module, "filter_repos", _fake_filter_repos)
     monkeypatch.setattr(
         sync_module,
         "_sync_repo_with_watchdog",

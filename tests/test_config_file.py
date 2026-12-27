@@ -294,6 +294,19 @@ def test_multiple_config_files_raises_exception(tmp_path: pathlib.Path) -> None:
             config.find_home_config_files()
 
 
+def test_home_config_file_may_end_in_yml(tmp_path: pathlib.Path) -> None:
+    """A home file has the names that a project file has."""
+    (tmp_path / ".vcspull.yml").touch()
+    assert config.find_home_config_files(home=tmp_path) == [tmp_path / ".vcspull.yml"]
+    assert config.find_home_config_files(["yaml"], home=tmp_path)
+    assert not config.find_home_config_files(["json"], home=tmp_path)
+
+    (tmp_path / ".vcspull.yaml").touch()
+    names = r"\.vcspull\.yaml and .*\.vcspull\.yml; merge them into one"
+    with pytest.raises(exc.MultipleConfigError, match=names):
+        config.find_home_config_files(home=tmp_path)
+
+
 def test_find_home_config_files_filetype_yaml_only(tmp_path: pathlib.Path) -> None:
     """When filetype=['yaml'], only .yaml is returned even if .json exists."""
     (tmp_path / ".vcspull.yaml").touch()

@@ -94,6 +94,7 @@ def setup_logger(
     *,
     color: bool = True,
     stderr_color: bool = True,
+    to_stderr: bool = False,
 ) -> None:
     """Configure the vcspull logging hierarchy once and reuse it everywhere.
 
@@ -110,8 +111,12 @@ def setup_logger(
     for the regression guard.
 
     Without ``color``, color codes are removed from vcspull's lines on standard
-    output; without ``stderr_color``, from libvcs's lines on standard error.
+    output; without ``stderr_color``, from libvcs's lines on standard error. With
+    ``to_stderr``, both write to standard error, which leaves standard output to
+    a command's JSON.
     """
+    stream = sys.stderr if to_stderr else sys.stdout
+    color = stderr_color if to_stderr else color
     resolved_level = getattr(logging, level.upper(), logging.INFO)
     libvcs_stream_level = _libvcs_stream_level(verbosity)
 
@@ -136,17 +141,19 @@ def setup_logger(
             vcs_handler_is_null = isinstance(handler, logging.NullHandler)
             if vcs_handler_is_null:
                 vcspull_logger.removeHandler(handler)
-        stream_handler = StdoutHandler(sys.stdout)
+        stream_handler = StdoutHandler(stream)
         stream_handler.setFormatter(formatter)
         vcspull_logger.addHandler(stream_handler)
         existing_handlers = [stream_handler]
     else:
         # Update formatter to match requested verbosity
         for handler in existing_handlers:
+            if isinstance(handler, logging.FileHandler):
+                continue
             if isinstance(handler, logging.StreamHandler):
                 with contextlib.suppress(ValueError):
                     handler.flush()
-                handler.stream = sys.stdout
+                handler.stream = stream
             handler.setFormatter(formatter)
 
     # Pin a per-handler level on every vcspull StreamHandler. This is what
@@ -385,7 +392,7 @@ class StdoutHandler(logging.StreamHandler[t.TextIO]):
 
     def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802
         """Drop later output if the pipe is closed, else report the error."""
-        if isinstance(sys.exc_info()[1], BrokenPipeError):
+        if self.stream is sys.stdout and isinstance(sys.exc_info()[1], BrokenPipeError):
             discard_stdout()
         else:
             super().handleError(record)
@@ -468,28 +475,27 @@ def setup_file_logger(
     """
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    handler = logging.FileHandler(path, mode="a", encoding="utf-8")
+    loggers = [logging.getLogger(name) for name in ("vcspull", "libvcs")]
+    handler = next(
+        (
+            attached
+            for logger in loggers
+            for attached in logger.handlers
+            if isinstance(attached, logging.FileHandler)
+            and attached.baseFilename == os.path.abspath(path)  # noqa: PTH100
+        ),
+        None,
+    ) or logging.FileHandler(path, mode="a", encoding="utf-8")
     handler.setLevel(level)
     handler.setFormatter(
         logging.Formatter(_DEBUG_FILE_FORMAT, datefmt=_DEBUG_FILE_DATE_FORMAT),
     )
 
     # Attach to both loggers so libvcs's per-repo activity is captured alongside
-    # vcspull's own structured events. Duplicate handlers are avoided by
-    # checking the baseFilename before attaching.
-    for logger_name in ("vcspull", "libvcs"):
-        logger = logging.getLogger(logger_name)
-        existing = next(
-            (
-                h
-                for h in logger.handlers
-                if isinstance(h, logging.FileHandler)
-                and getattr(h, "baseFilename", None) == str(path)
-            ),
-            None,
-        )
-        if existing is None:
-            logger.addHandler(handler)
+    # vcspull's own structured events. A second call for one file returns the
+    # handler that is already attached, and adding that one again does nothing.
+    for logger in loggers:
+        logger.addHandler(handler)
         # Ensure the logger itself lets DEBUG records through to the handler.
         #
         # Invariant: this raises the *logger* level to DEBUG, which would

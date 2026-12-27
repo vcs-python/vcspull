@@ -25,16 +25,20 @@ from vcspull._internal.sync import checkout_settings, create_sync_project
 from vcspull.config import (
     GroupNames,
     filter_by_group,
-    filter_repos,
     load_scoped_configs,
-    unique_repos,
 )
 from vcspull.types import ConfigDict
 from vcspull.validator import match_vcs_url
 
 from ._colors import Colors, get_color_mode
 from ._output import JsonObject, OutputFormatter, get_output_mode, repo_label
-from ._workspaces import add_group_argument, filter_by_workspace
+from ._workspaces import (
+    TERMS_HELP,
+    add_group_argument,
+    explain_selection,
+    filter_by_workspace,
+    select_by_terms,
+)
 
 log = logging.getLogger(__name__)
 
@@ -184,10 +188,7 @@ def create_status_subparser(parser: argparse.ArgumentParser) -> None:
         "repo_patterns",
         metavar="term",
         nargs="*",
-        help=(
-            "terms: a name or an alias (supports fnmatch). "
-            "A term that names an alias selects every repo that answers to it"
-        ),
+        help=TERMS_HELP,
     )
     parser.add_argument(
         "--detailed",
@@ -581,14 +582,20 @@ def status_repos(
     configs = filter_by_group(configs, groups)
 
     # Filter by patterns if provided
+    unmatched: list[str] = []
     if repo_patterns:
-        found_repos: list[ConfigDict] = []
-        for pattern in repo_patterns:
-            found_repos.extend(filter_repos(configs, name=pattern))
-        found_repos = unique_repos(found_repos)
+        found_repos, unmatched = select_by_terms(configs, repo_patterns)
     else:
         # No patterns = all repos
         found_repos = configs
+    explain_selection(
+        configs,
+        unmatched,
+        Colors(get_color_mode(color), sys.stderr),
+        groups=groups,
+        config_path=config_path,
+        include_project=include_project,
+    )
 
     # Further filter by workspace root if specified
     if workspace_root:

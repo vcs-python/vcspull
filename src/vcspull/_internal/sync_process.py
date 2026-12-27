@@ -575,6 +575,10 @@ def _main() -> None:
                     for key, value in record.__dict__.items()
                     if value is None or isinstance(value, (str, int, float, bool))
                 }
+                if record.exc_info:
+                    data["exc_text"] = logging.Formatter().formatException(
+                        record.exc_info
+                    )
                 data.update(msg=record.getMessage(), args=None, exc_info=None)
                 send({"event": "log", "record": data})
 
@@ -662,7 +666,8 @@ def _main() -> None:
             )
         except KeyboardInterrupt:
             send({"event": "interrupted"})
-        except BaseException as error:  # noqa: BLE001 - report failures across the process boundary
+        except BaseException as error:
+            logging.getLogger("vcspull").debug("sync failed", exc_info=True)
             result = (
                 error.result
                 if sync_failure_type is not None

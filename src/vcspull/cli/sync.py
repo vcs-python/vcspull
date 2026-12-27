@@ -61,10 +61,8 @@ from vcspull.config import (
     check_entry_homes,
     expand_dir,
     filter_by_group,
-    filter_repos,
     load_scoped_configs,
     migrate_repo_entry,
-    unique_repos,
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
@@ -85,8 +83,17 @@ from ._output import (
     get_output_mode,
     repo_label,
 )
-from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
-from ._workspaces import add_group_argument, drop_skipped, filter_by_workspace
+from ._progress import PlainProgress, SyncStatusIndicator, build_indicator
+from ._workspaces import (
+    TERMS_HELP,
+    add_group_argument,
+    drop_skipped,
+    explain_selection,
+    filter_by_workspace,
+    is_path_term,
+    select_by_terms,
+    unmatched_term_text,
+)
 from .status import (
     StatusResult,
     _exists,
@@ -223,7 +230,6 @@ def clamp(n: int, _min: int, _max: int) -> int:
 
 
 EXIT_ON_ERROR_MSG = "Exiting via error (--exit-on-error passed)"
-NO_REPOS_FOR_TERM_MSG = 'No repo found in config(s) for "{name}"'
 
 
 #: Default wall-clock deadline for each repository in ``vcspull sync``.
@@ -726,11 +732,7 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
         "repo_patterns",
         metavar="term",
         nargs="*",
-        help=(
-            "terms: names, aliases, paths, or URLs of repos; accepts globs / "
-            "fnmatch(3). A term that names an alias selects every repo that "
-            "answers to it"
-        ),
+        help=TERMS_HELP,
     )
     parser.add_argument(
         "--dry-run",
@@ -1689,11 +1691,6 @@ def sync(
             teardown_file_logger(log_file_handler)
 
 
-def _is_path_term(term: str) -> bool:
-    """Return whether a ``sync`` term selects by path, not by name or URL."""
-    return term.startswith(("./", "/", "~", "$HOME"))
-
-
 def _sync_impl(
     *,
     repo_patterns: list[str],
@@ -1768,7 +1765,7 @@ def _sync_impl(
     )
 
     name_terms = (
-        () if sync_all else tuple(p for p in repo_patterns if not _is_path_term(p))
+        () if sync_all else tuple(p for p in repo_patterns if not is_path_term(p))
     )
     configs = load_scoped_configs(
         config,
@@ -1778,10 +1775,8 @@ def _sync_impl(
         terms=name_terms,
         groups=groups,
     )
-    configs = filter_by_group(configs, groups)
-    within = f" in the group {' or '.join(dict.fromkeys(groups))}" if groups else ""
-    found_repos: list[ConfigDict] = []
-    unmatched_count = 0
+    in_groups = filter_by_group(configs, groups)
+    unmatched: list[str] = []
 
     if sync_all and repo_patterns:
         msg = "--all cannot be combined with positional patterns"
@@ -1791,30 +1786,22 @@ def _sync_impl(
             raise SystemExit(msg)
     if not repo_patterns:
         # --all, or a group on its own
-        found_repos = list(configs)
+        found_repos = in_groups
     else:
-        for repo_pattern in repo_patterns:
-            if _is_path_term(repo_pattern):
-                found = filter_repos(configs, path=repo_pattern)
-            else:
-                is_url = repo_pattern.startswith(("http", "git", "svn", "hg"))
-                found = filter_repos(
-                    configs,
-                    vcs_url=repo_pattern if is_url else None,
-                    name=repo_pattern,  # which may be git or httpx
-                )
-            if not found:
-                log.debug('No repo found in config(s) for "%s"', repo_pattern)
-                if not summary_only:
-                    formatter.emit_text(
-                        f"{colors.error('✗')} "
-                        f"{NO_REPOS_FOR_TERM_MSG.format(name=repo_pattern)}{within}",
-                    )
-                unmatched_count += 1
-            found_repos.extend(found)
-
-        # Deduplicate repos matched by multiple patterns
-        found_repos = unique_repos(found_repos)
+        found_repos, unmatched = select_by_terms(in_groups, repo_patterns)
+    unmatched_count = len(unmatched)
+    if output_mode == OutputMode.HUMAN and not summary_only:
+        for term in unmatched:
+            formatter.emit_text(unmatched_term_text(term, colors, groups))
+        unmatched = []
+    explain_selection(
+        configs,
+        unmatched,
+        Colors(get_color_mode(color), sys.stderr),
+        groups=groups,
+        config_path=config,
+        include_project=include_project,
+    )
 
     if workspace_root:
         found_repos = filter_by_workspace(found_repos, workspace_root)
@@ -1945,20 +1932,21 @@ def _sync_impl(
         total_repos=total_repos,
     )
 
+    plain_progress = PlainProgress(
+        indicator.write if indicator.enabled else write_stdout
+    )
     progress_callback: ProgressCallback
-    if is_human and indicator.enabled:
+    if is_human and indicator.has_panel:
         # Route libvcs's streaming subprocess output into the indicator's
         # live-trail panel: ``add_output_line`` appends to a bounded deque
         # that the spinner thread renders above the spinner row, then
-        # collapses on ``stop_repo``. With panel_lines=0 the indicator
-        # falls back to plain ``write()`` semantics (no panel, no
-        # collapse).
+        # collapses on ``stop_repo``.
         def _indicator_progress(output: str, timestamp: dt.datetime) -> None:
             indicator.add_output_line(output)
 
         progress_callback = _indicator_progress
     elif is_human:
-        progress_callback = progress_cb
+        progress_callback = plain_progress
     else:
 
         def silent_progress(output: str, timestamp: dt.datetime) -> None:
@@ -1995,6 +1983,7 @@ def _sync_impl(
                     summary=summary,
                     timed_out_repos=timed_out_repos,
                     progress_callback=progress_callback,
+                    finish_progress=plain_progress.finish,
                     is_human=is_human,
                     repo_timeout=repo_timeout,
                     exit_on_error=exit_on_error,
@@ -2327,6 +2316,7 @@ def _run_sync_loop(
     summary: dict[str, int],
     timed_out_repos: list[_TimedOutRepo],
     progress_callback: ProgressCallback,
+    finish_progress: collections.abc.Callable[[], None],
     is_human: bool,
     repo_timeout: int,
     exit_on_error: bool,
@@ -2350,14 +2340,17 @@ def _run_sync_loop(
                 require_worktree_authorization(
                     repo.get("worktrees") or [], allow_discard=yes
                 )
-            outcome = _sync_repo_with_watchdog(
-                repo,
-                progress_callback=progress_callback,
-                timeout=repo_timeout,
-                is_human=is_human,
-                yes=yes,
-                cancel_event=cancel_event,
-            )
+            try:
+                outcome = _sync_repo_with_watchdog(
+                    repo,
+                    progress_callback=progress_callback,
+                    timeout=repo_timeout,
+                    is_human=is_human,
+                    yes=yes,
+                    cancel_event=cancel_event,
+                )
+            finally:
+                finish_progress()
         except SyncInterrupted as error:
             indicator.stop_repo()
             _record_interrupted_repo(
@@ -2455,38 +2448,22 @@ def _run_sync_parallel(
     # assigned, so results stay in ``finished`` and the queue only wakes this thread.
     finished: list[_WorkerDone] = []
     wake_queue: queue.SimpleQueue[None] = queue.SimpleQueue()
-    plain_buf_lock = threading.Lock()
-    plain_bufs = [""] * effective_jobs
+    plain = [
+        PlainProgress(plain_write)
+        for _ in range(effective_jobs)
+        if is_human and not indicator.enabled and plain_write is not None
+    ]
 
     def _make_slot_progress(slot_id: int) -> ProgressCallback:
         if is_human and indicator.enabled:
             return lambda output, _ts: indicator.update_slot(slot_id, output)
-        if is_human:
-
-            def _plain_progress(output: str, _ts: dt.datetime) -> None:
-                if not output:
-                    return
-                with plain_buf_lock:
-                    plain_bufs[slot_id], lines = drain_complete_lines(
-                        plain_bufs[slot_id], output, strip_ansi=True
-                    )
-                if lines and plain_write is not None:
-                    plain_write("".join(line + "\n" for line in lines))
-
-            return _plain_progress
+        if plain:
+            return plain[slot_id]
         return lambda _out, _ts: None
 
     def _flush_plain_slot(slot_id: int) -> None:
-        if not is_human or indicator.enabled or plain_write is None:
-            return
-        with plain_buf_lock:
-            if not plain_bufs[slot_id]:
-                return
-            plain_bufs[slot_id], trailing = drain_complete_lines(
-                plain_bufs[slot_id], "", flush_all=True, strip_ansi=True
-            )
-        if trailing:
-            plain_write("".join(line + "\n" for line in trailing))
+        if plain:
+            plain[slot_id].finish()
 
     def _finish(done: _WorkerDone) -> None:
         finished.append(done)

@@ -6,6 +6,7 @@ import argparse
 import collections.abc
 import dataclasses
 import pathlib
+import sys
 import typing as t
 
 from vcspull import exc
@@ -27,16 +28,21 @@ from vcspull.config import (
     check_entry_homes,
     expand_dir,
     filter_by_group,
-    filter_repos,
     load_scoped_configs,
-    unique_repos,
 )
 from vcspull.types import WorktreeConfigDict
 from vcspull.util import write_stderr
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, OutputMode, ask, get_output_mode, repo_label
-from ._workspaces import add_group_argument, drop_skipped, filter_by_workspace
+from ._workspaces import (
+    TERMS_HELP,
+    add_group_argument,
+    drop_skipped,
+    explain_selection,
+    filter_by_workspace,
+    select_by_terms,
+)
 
 if t.TYPE_CHECKING:
     from vcspull.types import ConfigDict
@@ -147,10 +153,7 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
         "repo_patterns",
         metavar="term",
         nargs="*",
-        help=(
-            "terms: names or aliases of repos; accepts globs / fnmatch(3). "
-            "A term that names an alias selects every repo that answers to it"
-        ),
+        help=TERMS_HELP,
     )
     parser.add_argument(
         "--json",
@@ -196,18 +199,22 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         groups=args.groups,
     )
     repo_paths = {pathlib.Path(repo["path"]).resolve() for repo in configs}
-    configs = filter_by_group(configs, args.groups)
+    in_groups = filter_by_group(configs, args.groups)
 
     # Filter by patterns
+    unmatched: list[str] = []
     if args.repo_patterns:
-        found_repos: list[ConfigDict] = []
-        for pattern in args.repo_patterns:
-            found_repos.extend(filter_repos(configs, name=pattern))
-
-        # Deduplicate repos matched by multiple patterns
-        found_repos = unique_repos(found_repos)
+        found_repos, unmatched = select_by_terms(in_groups, args.repo_patterns)
     else:
-        found_repos = configs
+        found_repos = in_groups
+    explain_selection(
+        configs,
+        unmatched,
+        Colors(get_color_mode(args.color), sys.stderr),
+        groups=args.groups,
+        config_path=config_path,
+        include_project=not getattr(args, "no_project", False),
+    )
 
     # Filter by workspace root
     if args.workspace_root:

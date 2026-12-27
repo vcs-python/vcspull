@@ -17,6 +17,7 @@ import atexit
 import collections
 import collections.abc
 import dataclasses
+import datetime as dt
 import io
 import itertools
 import logging
@@ -228,13 +229,21 @@ def drain_complete_lines(
     >>> rem, lines = drain_complete_lines(rem, "'repo'...\n")
     >>> (rem, lines)
     ('', ["Cloning into 'repo'..."])
+
+    A chunk can end after a ``\r``, before the text that replaces the line:
+
+    >>> rem, lines = drain_complete_lines("", "Receiving: 75%\r")
+    >>> drain_complete_lines(rem, "Receiving: 100%, done.\n")
+    ('', ['Receiving: 100%, done.'])
     """
     combined = buf + chunk
     parts = combined.split("\n")
     remainder = "" if flush_all else parts.pop()
     if "\r" in remainder and not flush_all:
+        # The next chunk replaces the text before a final "\r", so keep both.
+        redrawn = "\r" if remainder.endswith("\r") else ""
         r_parts = [p for p in remainder.split("\r") if p.strip()]
-        remainder = r_parts[-1] if r_parts else ""
+        remainder = r_parts[-1] + redrawn if r_parts else ""
     lines: list[str] = []
     for raw in parts:
         cleaned = _ANSI_CSI_RE.sub("", raw) if strip_ansi else raw
@@ -242,6 +251,46 @@ def drain_complete_lines(
         if r_segs:
             lines.append(r_segs[-1])
     return remainder, lines
+
+
+class PlainProgress:
+    r"""Write a command's output as whole lines, where nothing can be redrawn.
+
+    A redrawn line is written once, as it ends up, and an empty one not at all.
+
+    Examples
+    --------
+    >>> written: list[str] = []
+    >>> progress = PlainProgress(written.append)
+    >>> for chunk in ("Counting: 50%\r", "Counting: 100%, done.\n", "\r", "\r\n", "Up"):
+    ...     progress(chunk, dt.datetime.now())
+    >>> written
+    ['Counting: 100%, done.\n']
+    >>> progress.finish()
+    >>> written[-1]
+    'Up\n'
+    """
+
+    def __init__(self, write: collections.abc.Callable[[str], object]) -> None:
+        self._write = write
+        self._lock = threading.Lock()
+        self._rest = ""
+
+    def __call__(self, output: str, timestamp: dt.datetime) -> None:
+        """Take one chunk of output, which may end within a line."""
+        self._drain(output)
+
+    def finish(self) -> None:
+        """Write a last line that has no newline."""
+        self._drain("", flush_all=True)
+
+    def _drain(self, output: str, *, flush_all: bool = False) -> None:
+        with self._lock:
+            self._rest, lines = drain_complete_lines(
+                self._rest, output, flush_all=flush_all, strip_ansi=True
+            )
+            if lines:
+                self._write("".join(f"{line}\n" for line in lines))
 
 
 @dataclasses.dataclass(slots=True)
@@ -531,7 +580,7 @@ class SyncStatusIndicator:
         # capsys), or when the panel is explicitly hidden
         # (``output_lines=0``), fall through to the plain ``write()``
         # path so the bytes still reach the user / test capture.
-        if not self._enabled or not self._tty or self._panel_buffer.maxlen == 0:
+        if not self.has_panel:
             payload = text if text.endswith("\n") else text + "\n"
             self.write(payload)
             return
@@ -692,6 +741,11 @@ class SyncStatusIndicator:
     def repo(self, name: str) -> _RepoContext:
         """Context manager form of :meth:`start_repo` / :meth:`stop_repo`."""
         return _RepoContext(self, name)
+
+    @property
+    def has_panel(self) -> bool:
+        """Return whether output lines are shown above the spinner."""
+        return self._enabled and self._tty and self._panel_buffer.maxlen != 0
 
     @property
     def enabled(self) -> bool:

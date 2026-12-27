@@ -1219,6 +1219,121 @@ def test_failed_save_of_an_adjusted_file_is_an_error(
     assert not re.search("Successfully|adjustments saved|Attached", printed)
 
 
+@pytest.fixture
+def cloned(scoped_cli: pathlib.Path) -> str:
+    """Configure one repository that can be cloned, and return its URL."""
+    home = pathlib.Path.home()
+    server = home / "server" / "one"
+    identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+    subprocess.run(["git", "init", "-q", str(server)], check=True)
+    commit = ["commit", "-q", "--allow-empty", "-m", "one"]
+    subprocess.run(["git", "-C", str(server), *identity, *commit], check=True)
+    url = f"git+{server.as_uri()}"
+    write_config(home / ".vcspull.yaml", f"~/code/: {{one: {url}, two: {url}}}\n")
+    return url
+
+
+@pytest.mark.parametrize("output", ["", " --json"])
+@pytest.mark.parametrize(
+    "command", ["list", "status", "sync", "sync --dry-run", "worktree list"]
+)
+def test_commands_select_by_the_same_terms(
+    command: str, output: str, cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A path or a URL that one command takes works with the next one."""
+    write_config(
+        pathlib.Path.home() / ".vcspull.yaml",
+        "~/code/:\n"
+        f"  one: {{repo: {cloned}, worktrees: [{{dir: ~/one, branch: x}}]}}\n"
+        "  two: {repo: https://e.com/two, worktrees: [{dir: ~/two, branch: x}]}\n",
+    )
+    for term in ("one", "~/code/one", "o?e", cloned, f"{cloned[:-2]}*"):
+        cli([*command.split(), term, "nope", *output.split()])
+
+        captured = capsys.readouterr()
+        lines = captured.out.splitlines() + captured.err.splitlines()
+        assert lines.count('✗ No repo found in config(s) for "nope"') == 1
+        assert "one" in captured.out
+        assert "two" not in captured.out
+
+
+@pytest.mark.parametrize("output", ["", " --json"])
+@pytest.mark.parametrize(
+    "command",
+    ["list", "status", "sync --all", "sync x -n", "worktree list", "search x"],
+)
+def test_a_missing_configuration_is_not_an_empty_one(
+    command: str,
+    output: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Someone who has not set vcspull up is told what to write."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    monkeypatch.chdir(tmp_path)
+
+    cli([*command.split(), *output.split()])
+    captured = capsys.readouterr()
+    assert captured.err.startswith(
+        "No configuration file found. Create ~/.vcspull.yaml"
+    )
+    if output:
+        json.loads(captured.out)
+
+    write_config(tmp_path / ".vcspull.yaml", "{}\n")
+    cli([*command.split(), *output.split()])
+    assert "No configuration file" not in capsys.readouterr().err
+
+
+def test_json_output_is_not_mixed_with_log_lines(
+    cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A program can read standard output although vcspull warns."""
+    blocked = pathlib.Path.home() / "file"
+    blocked.touch()
+    cli(["sync", "one", "--json", "--log-file", str(blocked / "debug.log")])
+
+    captured = capsys.readouterr()
+    assert [row["reason"] for row in json.loads(captured.out)] == ["sync", "summary"]
+    assert "Could not open debug log" in captured.err
+
+
+@pytest.mark.parametrize("options", [[], ["--color", "never"]])
+def test_piped_sync_writes_whole_lines(
+    options: list[str], cloned: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git redraws its progress, which a file or a pipe cannot show."""
+    for _ in range(2):
+        cli(["sync", "one", *options])
+        lines = capsys.readouterr().out.split("\n")
+        assert not [line for line in lines if "\r" in line]
+        assert lines[-4:] == [
+            "✓ Synced one → ~/code/one",
+            "",
+            "Summary: 1 repos, 1 synced, 0 failed",
+            "",
+        ]
+        assert "" not in lines[:-4]
+
+
+def test_debug_log_has_the_traceback_of_a_failed_sync(
+    cloned: str, tmp_path: pathlib.Path
+) -> None:
+    """The error is raised in another process, which has the only traceback."""
+    write_config(
+        pathlib.Path.home() / ".vcspull.yaml",
+        "~/code/: {gone: git+file:///nonexistent/gone.git}\n",
+    )
+    log_file = tmp_path / "debug.log"
+    cli(["sync", "gone", "--log-file", str(log_file)])
+
+    text = log_file.read_text(encoding="utf-8")
+    assert "Traceback (most recent call last):" in text
+    assert "in update_repo" in text
+
+
 @pytest.mark.parametrize(
     ("options", "content", "status", "message"),
     [

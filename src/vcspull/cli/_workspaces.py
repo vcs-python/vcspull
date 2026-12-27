@@ -6,19 +6,108 @@ import fnmatch
 import pathlib
 import typing as t
 
+from vcspull._internal import scopes
 from vcspull._internal.private_path import PrivatePath
-from vcspull.config import canonicalize_workspace_path, workspace_root_label
-from vcspull.util import expand_user
+from vcspull.config import (
+    canonicalize_workspace_path,
+    filter_repos,
+    unique_repos,
+    workspace_root_label,
+)
+from vcspull.util import expand_user, write_stderr
 
 from ._output import repo_label
 
 if t.TYPE_CHECKING:
     import argparse
+    from collections.abc import Sequence
 
+    from vcspull.config import GroupNames
     from vcspull.types import ConfigDict
 
     from ._colors import Colors
     from ._output import OutputFormatter
+
+
+#: Help for the terms that ``sync``, ``status``, ``list``, and ``worktree`` take.
+TERMS_HELP = (
+    "terms: names, aliases, paths, or URLs of repos; accepts globs / "
+    "fnmatch(3). A term that names an alias selects every repo that answers to it"
+)
+
+NO_REPOS_FOR_TERM_MSG = 'No repo found in config(s) for "{name}"'
+
+
+def is_path_term(term: str) -> bool:
+    """Return whether *term* selects by path, not by name or URL."""
+    return term.startswith(("./", "/", "~", "$HOME"))
+
+
+def select_by_terms(
+    repos: list[ConfigDict], terms: Sequence[str]
+) -> tuple[list[ConfigDict], list[str]]:
+    """Return the *repos* that match any term, and the terms that match none.
+
+    Examples
+    --------
+    >>> repos = [{"name": "flask", "path": "/code/flask", "url": "git+https://e.com/f"}]
+    >>> for term in ("fl*", "/code/flask", "/code", "git+https://e.com/*", "click"):
+    ...     found, unmatched = select_by_terms(repos, [term])
+    ...     print([repo["name"] for repo in found], unmatched)
+    ['flask'] []
+    ['flask'] []
+    ['flask'] []
+    ['flask'] []
+    [] ['click']
+    """
+    found: list[ConfigDict] = []
+    unmatched: list[str] = []
+    for term in terms:
+        if is_path_term(term):
+            matches = filter_repos(repos, path=term)
+        else:
+            is_url = term.startswith(("http", "git", "svn", "hg"))
+            # A name may start like a URL, as git and httpx do.
+            matches = filter_repos(repos, vcs_url=term if is_url else None, name=term)
+        found.extend(matches)
+        if not matches:
+            unmatched.append(term)
+    return unique_repos(found), unmatched
+
+
+def explain_selection(
+    repos: list[ConfigDict],
+    unmatched: Sequence[str],
+    colors: Colors,
+    *,
+    groups: GroupNames = (),
+    config_path: pathlib.Path | None = None,
+    include_project: bool = True,
+) -> None:
+    """Say on standard error which terms select nothing, or that no file is read.
+
+    *repos* are those of the configuration, before the terms select among them.
+    """
+    if not (
+        repos
+        or config_path
+        or scopes.resolve_sources(
+            cwd=pathlib.Path.cwd(), include_project=include_project
+        )
+    ):
+        write_stderr(
+            "No configuration file found. Create ~/.vcspull.yaml, or let "
+            "'vcspull discover DIR --file ~/.vcspull.yaml' write it.\n"
+        )
+        return
+    for term in unmatched:
+        write_stderr(f"{unmatched_term_text(term, colors, groups)}\n")
+
+
+def unmatched_term_text(term: str, colors: Colors, groups: GroupNames = ()) -> str:
+    """Return the line for a term that selects no repository."""
+    within = f" in the group {' or '.join(dict.fromkeys(groups))}" if groups else ""
+    return f"{colors.error('✗')} {NO_REPOS_FOR_TERM_MSG.format(name=term)}{within}"
 
 
 def add_group_argument(parser: argparse.ArgumentParser) -> None:

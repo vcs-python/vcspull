@@ -6,10 +6,12 @@ import argparse
 import logging
 import pathlib
 import re
+import sys
 import typing as t
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from vcspull import exc
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     GroupNames,
@@ -22,7 +24,7 @@ from vcspull.util import expand_user
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, skip_note
-from ._workspaces import add_group_argument, filter_by_workspace
+from ._workspaces import add_group_argument, explain_selection, filter_by_workspace
 
 log = logging.getLogger(__name__)
 
@@ -230,7 +232,7 @@ def compile_search_patterns(
     for token in tokens:
         raw = token.pattern
         if raw == "":
-            message = "Search pattern cannot be empty"
+            message = "the search pattern cannot be empty"
             raise ValueError(message)
 
         pattern = re.escape(raw) if fixed_strings else raw
@@ -239,9 +241,12 @@ def compile_search_patterns(
 
         try:
             regex = re.compile(pattern, flags)
-        except re.error as exc:
-            message = f"Invalid search pattern {raw!r}: {exc}"
-            raise ValueError(message) from exc
+        except re.error as error:
+            message = (
+                f"invalid search pattern {raw!r}: {error}. "
+                "Use --fixed-strings to search for the text as it is"
+            )
+            raise ValueError(message) from error
 
         patterns.append(
             SearchPattern(
@@ -775,9 +780,8 @@ def search_repos(
             fixed_strings=fixed_strings,
             word_regexp=word_regexp,
         )
-    except ValueError:
-        log.exception("Search query parsing failed")
-        return []
+    except ValueError as error:
+        raise exc.VCSPullError(str(error)) from error
 
     results = find_search_matches(
         configs,
@@ -797,6 +801,13 @@ def search_repos(
     colors = Colors(get_color_mode(color))
 
     if not results:
+        explain_selection(
+            configs,
+            (),
+            Colors(get_color_mode(color), sys.stderr),
+            config_path=config_path,
+            include_project=include_project,
+        )
         formatter.emit_text(colors.warning("No repositories found."))
         formatter.finalize()
         return results

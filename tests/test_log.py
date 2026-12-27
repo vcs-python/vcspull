@@ -763,6 +763,36 @@ def test_setup_file_logger_does_not_open_stream_floodgate(
         log_mod.teardown_file_logger(handler)
 
 
+def test_setup_twice_keeps_one_debug_log(tmp_path: pathlib.Path) -> None:
+    """A second run in one process does not open the file again or take it over."""
+    import vcspull.log as log_mod
+
+    setup_logger()
+    path = tmp_path / "debug.log"
+    handler = log_mod.setup_file_logger(path)
+    try:
+        assert log_mod.setup_file_logger(path) is handler
+        setup_logger()
+        logging.getLogger("vcspull").warning("kept")
+        handler.flush()
+        assert "[WARNING] vcspull" in path.read_text(encoding="utf-8")
+        assert logging.getLogger("vcspull").handlers.count(handler) == 1
+    finally:
+        log_mod.teardown_file_logger(handler)
+
+
+def test_setup_logger_can_leave_stdout_to_json(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With ``to_stderr``, no line of the log is written to standard output."""
+    setup_logger(to_stderr=True)
+    logging.getLogger("vcspull").warning("careful")
+    assert capsys.readouterr() == ("", "careful\n")
+    setup_logger()
+    logging.getLogger("vcspull").warning("careful")
+    assert capsys.readouterr() == ("careful\n", "")
+
+
 def test_indicator_preserves_target_drift_warnings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

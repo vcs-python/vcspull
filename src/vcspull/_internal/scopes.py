@@ -38,7 +38,7 @@ SYSTEM_CONFIG_DIR: t.Final = pathlib.Path("/etc/vcspull")
 PROJECT_CONFIG_STEM: t.Final = ".vcspull"
 """Basename of a project configuration, before its suffix."""
 
-_PROJECT_FILENAMES: t.Final = frozenset(
+PROJECT_FILENAMES: t.Final = tuple(
     f"{PROJECT_CONFIG_STEM}{suffix}" for suffix in CONFIG_SUFFIXES
 )
 
@@ -404,7 +404,7 @@ def resolve_sources(
     Raises
     ------
     vcspull.exc.MultipleConfigError
-        When both ``~/.vcspull.yaml`` and ``~/.vcspull.json`` exist.
+        When the home directory holds more than one ``.vcspull`` file.
 
     Examples
     --------
@@ -485,10 +485,10 @@ def reads_new_file(
             break
     # A link that leads nowhere yet is read once its target is written.
     files = [entry for place in directories for entry in _config_entries_in(place)]
-    files += [home / ".vcspull.yaml", home / ".vcspull.json"]
+    files += [home / name for name in PROJECT_FILENAMES]
     if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
         places = project_dirs(cwd, ceilings=ceiling_paths(environ, home=home))
-        files += [place / name for place in places for name in _PROJECT_FILENAMES]
+        files += [place / name for place in places for name in PROJECT_FILENAMES]
     real = _real(path)
     return real in map(_real, files) or (
         real.suffix in CONFIG_SUFFIXES and real.parent in map(_real, directories)
@@ -744,7 +744,7 @@ def classify_scope(
     user_file_reals: set[pathlib.Path] = set()
     user_dir_reals: set[pathlib.Path] = set()
 
-    for dotfile_name in _PROJECT_FILENAMES:
+    for dotfile_name in PROJECT_FILENAMES:
         dotfile = norm_home / dotfile_name
         _collect_prefix_symlinks(dotfile, home=norm_home, out=trusted_symlinks)
         user_file_reals.add(_real(dotfile))
@@ -789,7 +789,7 @@ def classify_scope(
         _real(directory) for directory in project_dirs(norm_cwd, ceilings=ceilings)
     }
     is_ancestor_project_config = (
-        norm.name in _PROJECT_FILENAMES and entry_dir in active_project_dirs
+        norm.name in PROJECT_FILENAMES and entry_dir in active_project_dirs
     )
     entered_cwd = any(
         _is_within(_real(p), real_cwd) for p in (entry_parent, *entry_parent.parents)
