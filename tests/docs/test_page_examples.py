@@ -147,6 +147,27 @@ def test_fragment_on_the_conditions_page_does_what_the_page_says(
     assert not applies("laptop", "docker")
 
 
+def test_commands_in_the_groups_table_select_from_the_example(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Each command in the table finds entries in the file at the top."""
+    [first, *_] = _examples("configuration/groups.md")
+    write_config(tmp_path / ".vcspull.yaml", first.files["~/.vcspull.yaml"])
+    text = (DOCS / "configuration/groups.md").read_text(encoding="utf-8")
+    commands = re.findall(r"^\| [^|]+ \| `(vcspull [^`]+)` \|$", text, re.MULTILINE)
+    assert len(commands) == 7
+
+    for command in commands:
+        if "worktree" in command:
+            assert _run(command, tmp_path).startswith("No repositories with worktrees")
+            continue
+        if command.startswith("vcspull sync"):
+            command += " --dry-run"
+        output = _run(command, tmp_path)
+        assert "django" in output, command
+        assert "requests" not in output, command
+
+
 TIKTOKEN = "~/study/ai/: {tiktoken: git+https://github.com/openai/tiktoken.git}\n"
 MEMBER = "~/code/: {NAME: {repo: git+https://github.com/ORG/NAME.git, groups: [web]}}\n"
 FLASK = MEMBER.replace("NAME", "flask").replace("ORG", "pallets")
