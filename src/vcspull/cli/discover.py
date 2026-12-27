@@ -8,11 +8,9 @@ import logging
 import os
 import pathlib
 import subprocess
-import traceback
 import typing as t
 
 from vcspull._internal import preview
-from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull._internal.scopes import classify_scope
 from vcspull.config import (
@@ -33,11 +31,13 @@ from vcspull.config import (
     normalize_config_file_path,
     normalize_workspace_roots,
     project_handle_warning,
+    read_config,
     resolve_clone_depth,
     save_config,
     save_config_yaml_with_items,
     warn_repeated_keys,
     workspace_root_label,
+    writing_config,
 )
 from vcspull.exc import VCSPullError
 from vcspull.types import ConfigDict
@@ -451,45 +451,16 @@ def discover_repos(
         explicit=explicit_target,
     )
 
-    raw_config: dict[str, object]
-    duplicate_root_occurrences: dict[str, list[object]]
-    top_level_items: list[tuple[str, object]] = []
-    if config_file_path.exists() and config_file_path.is_file():
-        try:
-            (
-                raw_config,
-                duplicate_root_occurrences,
-                top_level_items,
-            ) = DuplicateAwareConfigReader.load_with_duplicates(config_file_path)
-        except TypeError:
-            log.exception(
-                "Config file %s is not a valid YAML dictionary.",
-                display_config_path,
-            )
-            return 0
-        except Exception:
-            log.exception(
-                "Error loading YAML from %s. Aborting.",
-                PrivatePath(config_file_path),
-            )
-            if log.isEnabledFor(logging.DEBUG):
-                traceback.print_exc()
-            return 0
-        if raw_config is None:
-            raw_config = {}
-        elif not isinstance(raw_config, dict):
-            log.error(
-                "Config file %s is not a valid YAML dictionary.",
-                display_config_path,
-            )
-            return 0
+    reader = read_config(config_file_path, missing_ok=True)
+    raw_config = reader.content
+    duplicate_root_occurrences = reader.duplicate_sections
+    top_level_items = reader.top_level_items
+    if config_file_path.exists():
         warn_repeated_keys(config_file_path)
         check_workspace_roots(
             config_file_path, top_level_items or list(raw_config.items()), cwd=cwd
         )
     else:
-        raw_config = {}
-        duplicate_root_occurrences = {}
         log.info(
             "%s Config file %s not found. A new one will be created.",
             colors.info("i"),
@@ -812,21 +783,13 @@ def discover_repos(
                 colors.success("Nothing to do."),
             )
         if changes_made and not dry_run:
-            try:
+            with writing_config(config_file_path):
                 save_config(config_file_path, raw_config)
-                log.info(
-                    "%s Successfully updated %s.",
-                    colors.success("✓"),
-                    colors.muted(display_config_path),
-                )
-            except Exception:
-                log.exception(
-                    "Error saving config to %s",
-                    PrivatePath(config_file_path),
-                )
-                if log.isEnabledFor(logging.DEBUG):
-                    traceback.print_exc()
-            return 0
+            log.info(
+                "%s Successfully updated %s.",
+                colors.success("✓"),
+                colors.muted(display_config_path),
+            )
         return 0
 
     # Show what will be added
@@ -962,24 +925,16 @@ def discover_repos(
         )
 
     if changes_made:
-        try:
+        with writing_config(config_file_path):
             if repeated_sections:
                 save_config_yaml_with_items(config_file_path, repeated_sections)
             else:
                 save_config(config_file_path, raw_config)
-            log.info(
-                "%s Successfully updated %s.",
-                colors.success("✓"),
-                colors.muted(display_config_path),
-            )
-        except Exception:
-            log.exception(
-                "Error saving config to %s",
-                PrivatePath(config_file_path),
-            )
-            if log.isEnabledFor(logging.DEBUG):
-                traceback.print_exc()
-            return 0
+        log.info(
+            "%s Successfully updated %s.",
+            colors.success("✓"),
+            colors.muted(display_config_path),
+        )
     else:
         log.info(
             "%s No changes made to the configuration.",

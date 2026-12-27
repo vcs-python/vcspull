@@ -955,6 +955,14 @@ _READERS = [
     "sync --all --dry-run",
     "worktree list",
 ]
+_CREATORS = [
+    f"add {_CLICK} -w ~/code/",
+    f"add {_CLICK} -w ~/code/ --no-merge",
+    f"add {_CLICK} -w ~/code/ --alias tool",
+    f"add {_CLICK} -w ~/code/ --dry-run",
+    "discover ~/code",
+    "discover ~/code --dry-run",
+]
 
 
 @pytest.fixture
@@ -980,7 +988,7 @@ def unreadable_files(scoped_cli: pathlib.Path) -> dict[str, bytes]:
     return files
 
 
-@pytest.mark.parametrize("command", _READERS)
+@pytest.mark.parametrize("command", [*_READERS, *_CREATORS])
 @pytest.mark.parametrize(
     ("name", "reason"),
     [
@@ -1037,6 +1045,68 @@ def test_file_argument_that_is_missing_is_one_line(
     captured = capsys.readouterr()
     assert (status, captured.out) == (1, "")
     assert captured.err == f"vcspull: {name}: {reason}\n"
+
+
+@pytest.mark.parametrize("command", _CREATORS)
+def test_file_argument_that_nothing_could_read_is_not_created(
+    command: str,
+    unreadable_files: dict[str, bytes],
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``add`` and ``discover`` create YAML and JSON files, and no others."""
+    status = _exit_status([*command.split(), "--yes", "--file", "new.txt"])
+
+    assert status == 1
+    assert capsys.readouterr().err == (
+        "vcspull: ~/work/proj/new.txt: expected a .yaml, .yml, or .json file\n"
+    )
+    assert not (scoped_cli / "new.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"add {_CLICK} -w ~/code/ --yes",
+        f"add {_CLICK} -w ~/code/ --yes --no-merge",
+        "discover ~/code --yes",
+        "discover ~/code --yes --no-merge",
+    ],
+)
+def test_failed_save_is_an_error(
+    command: str,
+    unreadable_files: dict[str, bytes],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A script can tell that the repository was not written down."""
+    status = _exit_status([*command.split(), "--file", "~/missing/repos.yaml"])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert captured.err.endswith(
+        "vcspull: ~/missing/repos.yaml: could not be saved: No such file or directory\n"
+    )
+    assert "Successfully" not in captured.out + captured.err
+
+
+@pytest.mark.parametrize("option", [[], ["--no-merge"]], ids=["merge", "no-merge"])
+def test_add_under_a_root_without_entries_by_name_is_an_error(
+    option: list[str],
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The repository cannot be added, so the command does not report success."""
+    file = write_config(scoped_cli / "repos.yaml", "~/code/: [flask]\n")
+
+    command = ["add", _CLICK, "-w", "~/code/", "--yes", *option, "--file", "repos.yaml"]
+    status = _exit_status(command)
+
+    assert status == 1
+    assert capsys.readouterr().err.endswith(
+        "repos.yaml: '~/code/' does not hold repositories by name, so none can be "
+        "added\n"
+    )
+    assert file.read_text(encoding="utf-8") == "~/code/: [flask]\n"
 
 
 @pytest.mark.parametrize(

@@ -18,6 +18,7 @@ import tempfile
 import typing as t
 from collections.abc import (
     Callable,
+    Generator,
     Hashable,
     Iterable,
     Mapping,
@@ -1133,6 +1134,27 @@ def read_config(
             cause, problem = error, error.strerror or str(error)
     msg = f"{PrivatePath(file)}: {problem}"
     raise exc.VCSPullError(msg) from cause
+
+
+@contextlib.contextmanager
+def writing_config(file: pathlib.Path) -> Generator[None, None, None]:
+    """Raise a failure to save *file* as an error that names it and the reason.
+
+    Examples
+    --------
+    >>> config_file = tmp_path / "missing" / "repos.yaml"
+    >>> with writing_config(config_file):
+    ...     save_config(config_file, {})
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: .../missing/repos.yaml: could not be saved: No such
+    file or directory
+    """
+    try:
+        yield
+    except OSError as error:
+        msg = f"{PrivatePath(file)}: could not be saved: {error.strerror or error}"
+        raise exc.VCSPullError(msg) from error
 
 
 _REPEATED_KEY_MSG = "%s: %s is repeated; only its last value is used"
