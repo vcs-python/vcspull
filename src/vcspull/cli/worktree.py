@@ -10,7 +10,7 @@ import sys
 import typing as t
 
 from vcspull import exc
-from vcspull._internal.private_path import PrivatePath, hide_home
+from vcspull._internal.private_path import PrivatePath, hide_private
 from vcspull._internal.sync import format_recovery_lines, sync_result_data
 from vcspull._internal.sync_process import CancelFlag, defer_sigint
 from vcspull._internal.worktree_sync import (
@@ -420,7 +420,7 @@ def _emit_worktree_entry(
     )
 
     # Human output
-    detail_text = hide_home(entry.detail or entry.error or status)
+    detail_text = hide_private(entry.detail or entry.error or status)
     if entry.left_commits:
         detail_text += f"; {left_commits_text(entry.left_commits)}"
     formatter.emit_text(
@@ -601,7 +601,7 @@ def _handle_prune(
                 f"{shown}"
             )
             return
-        problem = hide_home(problem)
+        problem = hide_private(problem)
         formatter.emit(
             {"action": "error", **event, "error": problem}
             if error

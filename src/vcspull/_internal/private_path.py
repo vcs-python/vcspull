@@ -85,19 +85,32 @@ class PrivatePath(PrivatePathBase):
         return f"{self.__class__.__name__}({str(self)!r})"
 
 
-def hide_home(text: str) -> str:
-    """Return *text* with the home directory as ``~`` in every path under it.
+def mask_passwords(text: str) -> str:
+    """Return *text* with the password of every URL in it as ``***``.
+
+    Examples
+    --------
+    >>> mask_passwords("git clone https://me:token@example.org/flask.git")
+    'git clone https://me:***@example.org/flask.git'
+    >>> mask_passwords("ssh://git@example.org:22/flask.git")
+    'ssh://git@example.org:22/flask.git'
+    """
+    return re.sub(r"(?<=://)([^/@:\s]*):[^/@\s]*@", r"\1:***@", text)
+
+
+def hide_private(text: str) -> str:
+    """Return *text* without passwords, and with the home directory as ``~``.
 
     Examples
     --------
     >>> home = pathlib.Path.home()
-    >>> hide_home(f"git clone https://example.org/flask.git {home}/code/flask")
-    'git clone https://example.org/flask.git ~/code/flask'
-    >>> hide_home(f"{home}s/flask") == f"{home}s/flask"
+    >>> hide_private(f"git clone https://me:token@example.org/a.git {home}/code/a")
+    'git clone https://me:***@example.org/a.git ~/code/a'
+    >>> hide_private(f"{home}s/flask") == f"{home}s/flask"
     True
     """
-    home = str(pathlib.Path.home())
-    return re.sub(rf"(?<![\w/]){re.escape(home)}(?=/|\W|$)", "~", text)
+    home = re.escape(str(pathlib.Path.home()))
+    return re.sub(rf"(?<![\w/]){home}(?=/|\W|$)", "~", mask_passwords(text))
 
 
 def shell_path(path: str | os.PathLike[str]) -> str:
@@ -117,4 +130,4 @@ def shell_path(path: str | os.PathLike[str]) -> str:
     return shlex.quote(text)
 
 
-__all__ = ["PrivatePath", "hide_home", "shell_path"]
+__all__ = ["PrivatePath", "hide_private", "mask_passwords", "shell_path"]

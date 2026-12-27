@@ -24,6 +24,7 @@ from libvcs import RecoveryToken, SyncConflict, SyncResult
 from libvcs.sync.git import GitRemote
 from libvcs.sync.hg import HgRemote
 
+from vcspull._internal.private_path import mask_passwords
 from vcspull._internal.sync import sync_result_data
 
 _INSPECTION_TIMEOUT_SECONDS = 5.0
@@ -657,7 +658,11 @@ def _main() -> None:
             execution = update_repo(
                 request["repo"],
                 progress_callback=lambda output, timestamp: send(
-                    {"event": "progress", "text": output, "time": timestamp.isoformat()}
+                    {
+                        "event": "progress",
+                        "text": mask_passwords(output),
+                        "time": timestamp.isoformat(),
+                    }
                 ),
                 yes=request["yes"],
             )

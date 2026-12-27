@@ -19,7 +19,7 @@ from libvcs.sync.hg import HgOptions, HgSync
 from libvcs.sync.svn import SvnOptions
 
 from vcspull import exc
-from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.private_path import PrivatePath, hide_private, mask_passwords
 from vcspull.validator import validate_working_copy
 
 
@@ -99,10 +99,7 @@ class RemoteChange:
 
     def __str__(self) -> str:
         """Describe the change with passwords masked."""
-        old, new = (
-            re.sub(r"(?<=://)([^/@:]*):[^/@]*@", r"\1:***@", url or "")
-            for url in (self.old, self.new)
-        )
+        old, new = mask_passwords(self.old or ""), mask_passwords(self.new)
         if self.old is None:
             return f"add remote {self.name} {new}"
         what = f"push URL of {self.name}" if self.push else self.name
@@ -213,7 +210,8 @@ def sync_result_data(result: SyncResult) -> dict[str, t.Any]:
         "recovery": dataclasses.asdict(result.recovery) if result.recovery else None,
         "conflicts": [dataclasses.asdict(conflict) for conflict in result.conflicts],
         "errors": [
-            {"step": error.step, "message": error.message} for error in result.errors
+            {"step": error.step, "message": hide_private(error.message)}
+            for error in result.errors
         ],
     }
 

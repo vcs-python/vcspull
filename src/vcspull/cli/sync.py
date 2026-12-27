@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import typing as t
 
 from libvcs import SyncResult, exc as vcs_exc
@@ -29,7 +30,12 @@ from libvcs._internal.types import VCSLiteral
 
 from vcspull import exc
 from vcspull._internal import preview
-from vcspull._internal.private_path import PrivatePath, hide_home, shell_path
+from vcspull._internal.private_path import (
+    PrivatePath,
+    hide_private,
+    mask_passwords,
+    shell_path,
+)
 from vcspull._internal.sync import (
     RemoteChange,
     SyncExecution,
@@ -536,7 +542,7 @@ def _format_detail_text(
 
     if include_extras:
         if entry.action is PlanAction.CLONE and entry.url:
-            extra_bits.append(entry.url)
+            extra_bits.append(mask_passwords(entry.url))
         if entry.action is PlanAction.BLOCKED and entry.error:
             extra_bits.append(entry.error)
 
@@ -671,7 +677,7 @@ def _render_plan(
             if render_options.long or render_options.verbosity > 1:
                 extra_lines: list[str] = []
                 if entry.url:
-                    extra_lines.append(f"url: {entry.url}")
+                    extra_lines.append(f"url: {mask_passwords(entry.url)}")
                 if entry.ahead is not None or entry.behind is not None:
                     extra_lines.append(
                         f"ahead/behind: {entry.ahead or 0}/{entry.behind or 0}",
@@ -2213,7 +2219,7 @@ def _record_repo_outcome(
         event["status"] = "timed_out"
         event["duration_ms"] = int(outcome.duration * 1000)
         if outcome.captured_output:
-            event["details"] = outcome.captured_output.strip()
+            event["details"] = hide_private(outcome.captured_output.strip())
         permanent = (
             f"{colors.warning('-')} Timed out {colors.info(label)} "
             f"after {colors.warning(f'{outcome.duration:.1f}s')} "
@@ -2230,11 +2236,11 @@ def _record_repo_outcome(
         summary["failed"] += 1
         err = outcome.error
         raw_err = (str(err).strip() if err is not None else "") or "unknown error"
-        err_msg = hide_home(raw_err.removeprefix(f"Sync failed for {repo_name}: "))
+        err_msg = hide_private(raw_err.removeprefix(f"Sync failed for {repo_name}: "))
         event["status"] = "error"
         event["error"] = err_msg
         if outcome.captured_output:
-            event["details"] = outcome.captured_output.strip()
+            event["details"] = hide_private(outcome.captured_output.strip())
         permanent = (
             f"{colors.error('✗')} Failed syncing {colors.info(label)}: "
             f"{colors.error(err_msg)}"
@@ -2244,9 +2250,7 @@ def _record_repo_outcome(
         if is_human:
             log.debug("Failed syncing %s", repo_name)
         if log.isEnabledFor(logging.DEBUG) and err is not None:
-            import traceback
-
-            traceback.print_exception(type(err), err, err.__traceback__)
+            write_stderr(hide_private("".join(traceback.format_exception(err))))
         if not wrote_final:
             formatter.emit_text(permanent)
         _emit_recoveries(formatter, outcome)

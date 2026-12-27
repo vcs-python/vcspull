@@ -445,6 +445,28 @@ def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
     assert "Select a branch" not in output
 
 
+@pytest.mark.parametrize("option", ["--jobs=1", "--json", "--dry-run --long"])
+def test_password_in_a_url_is_neither_printed_nor_logged(
+    option: str, tmp_path: pathlib.Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The output of a sync ends up in CI logs, and the debug log in ``/tmp``."""
+    config, log = tmp_path / "repos.yaml", tmp_path / "debug.log"
+    url = "git+https://me:hunter2@127.0.0.1:9/flask.git"
+    config.write_text(f"{tmp_path}/code/:\n  flask: {url}\n", encoding="utf-8")
+
+    command = ["--log-level", "debug", "sync", "--all", "--file", str(config)]
+    cli([*command, "--log-file", str(log), *option.split()])
+
+    captured = capfd.readouterr()
+    assert "https://me:***@127.0.0.1:9/flask.git" in captured.out
+    text = captured.out + captured.err
+    if "--dry-run" not in option:
+        assert "https://me:***@" in log.read_text(encoding="utf-8")
+        assert log.stat().st_mode & 0o077 == 0
+        text += log.read_text(encoding="utf-8")
+    assert "hunter2" not in text
+
+
 def test_sync_that_leaves_commits_behind_names_them(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

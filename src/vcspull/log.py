@@ -25,6 +25,7 @@ from functools import lru_cache
 
 from colorama import Fore, Style
 
+from vcspull._internal.private_path import mask_passwords
 from vcspull.util import discard_stdout
 
 LEVEL_COLORS = {
@@ -298,7 +299,7 @@ class LogFormatter(logging.Formatter):
             record.exc_text = self.formatException(record.exc_info)
         if record.exc_text:
             formatted += "\n" + record.exc_text
-        formatted = formatted.replace("\n", "\n    ")
+        formatted = mask_passwords(formatted).replace("\n", "\n    ")
         return formatted if self.color else _plain(formatted)
 
 
@@ -451,6 +452,14 @@ def default_debug_log_path() -> pathlib.Path:
     return pathlib.Path(tempfile.gettempdir()) / subdir / f"debug-{stamp}-{pid}.log"
 
 
+class _DebugFileFormatter(logging.Formatter):
+    """Format a record, its traceback included, without the passwords in URLs."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Return the text of *record* for the debug log."""
+        return mask_passwords(super().format(record))
+
+
 def setup_file_logger(
     path: pathlib.Path,
     *,
@@ -474,6 +483,7 @@ def setup_file_logger(
         because the file is consulted only when diagnosing a failure.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch(mode=0o600)
 
     loggers = [logging.getLogger(name) for name in ("vcspull", "libvcs")]
     handler = next(
@@ -488,7 +498,7 @@ def setup_file_logger(
     ) or logging.FileHandler(path, mode="a", encoding="utf-8")
     handler.setLevel(level)
     handler.setFormatter(
-        logging.Formatter(_DEBUG_FILE_FORMAT, datefmt=_DEBUG_FILE_DATE_FORMAT),
+        _DebugFileFormatter(_DEBUG_FILE_FORMAT, datefmt=_DEBUG_FILE_DATE_FORMAT),
     )
 
     # Attach to both loggers so libvcs's per-repo activity is captured alongside
