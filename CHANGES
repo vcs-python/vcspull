@@ -176,6 +176,31 @@ the reason in one line, and exit 1. {func}`~vcspull.config.load_configs` raises
 {exc}`~vcspull.exc.VCSPullError` for such a file instead of
 {exc}`FileNotFoundError` or {exc}`NotImplementedError`.
 
+#### `add` and `discover` fail if the file cannot be used (#573)
+
+When the configuration file could not be read or saved, {ref}`cli-add` and
+{ref}`cli-discover` exited 0, so a script took the repository as added. They now
+exit 1 and name the file and the reason. `add` checks the file before it asks
+whether to import. Neither creates a file that is not `.yaml`, `.yml`, or `.json`,
+because no command could read it back.
+
+{ref}`cli-fmt`, {ref}`cli-migrate`, and {ref}`cli-import` already failed for such
+a file, and now give the reason too.
+
+#### `--file` expands variables in every command (#573)
+
+`vcspull list --file='$DOTFILES/repos.yaml'` now reads the file that
+{ref}`cli-add`, {ref}`cli-fmt`, and {ref}`cli-migrate` edit with the same option.
+{ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
+{ref}`cli-worktree` expanded only a leading `~`.
+
+#### A file without workspace roots is an error, not a traceback (#573)
+
+{ref}`cli-sync`, {ref}`cli-list`, {ref}`cli-status`, {ref}`cli-search`, and
+{ref}`cli-worktree` ended in a traceback if the configuration file held a list, or
+a mapping with a key such as `[a]`. They now name the file and the reason, and
+exit 1.
+
 #### `~/.vcspull.json` is used by every command (#664)
 
 {ref}`cli-add`, {ref}`cli-discover`, {ref}`cli-fmt`, and {ref}`cli-migrate` now
