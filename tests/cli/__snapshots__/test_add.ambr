@@ -139,22 +139,6 @@
     'test_id': 'path-no-merge',
   })
 # ---
-# name: test_handle_add_command_path_mode[path-no-remote]
-  dict({
-    'log': '''
-      WARNING  vcspull.cli.add:add.py:<line> Unable to determine git remote for <repo_path>; using local path in config.
-      INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
-      INFO     vcspull.cli.add:add.py:<line>   + pytest-docker (~/study/python/pytest-docker)
-      INFO     vcspull.cli.add:add.py:<line>   • workspace: ~/study/python/
-      INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/study/python/pytest-docker
-      INFO     vcspull.cli.add:add.py:<line> ? Import this repository? [y/N]: y (auto-confirm)
-      INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
-      INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (<repo_path>) to ~/.vcspull.yaml under '~/study/python/'.
-  
-    ''',
-    'test_id': 'path-no-remote',
-  })
-# ---
 # name: test_handle_add_command_path_mode[path-relative-derives-workspace]
   dict({
     'log': '''
