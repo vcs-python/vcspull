@@ -125,6 +125,33 @@ $ vcspull sync 'libtmux*'
 - `path:` sets the checkout directory, with a leading `~` expanded but not
   `$HOME` or other variables, so `path: ~/src/docs` works on every machine.
 
+### Groups and per-machine entries
+
+Name a set of repositories with `groups:`, and use `if:` to say which machines an
+entry is for:
+
+```yaml
+~/code/:
+  flask:
+    repo: "git+https://github.com/pallets/flask.git"
+    groups: [web]
+  django:
+    repo: "git+https://github.com/django/django.git"
+    groups: [web]
+    if:
+      hostname: workstation-*
+```
+
+```console
+$ vcspull sync --group web
+```
+
+This syncs both repositories on `workstation-2`, and only `flask` on a laptop.
+An entry can be in several
+[groups](https://vcspull.git-pull.com/configuration/groups/), and
+[conditions](https://vcspull.git-pull.com/configuration/conditions/) also
+compare environment variables, the username, and Unix groups.
+
 ### Add repositories from the CLI
 
 Register a single repository by pointing at the checkout:

@@ -19,6 +19,7 @@ from tests.helpers import write_config
 from vcspull._internal.machine import Machine
 from vcspull.cli import SYNC_DESCRIPTION
 from vcspull.config import load_configs
+from vcspull.validator import CONDITIONS
 
 DOCS = pathlib.Path(__file__).parents[2] / "docs"
 FENCE = re.compile(
@@ -61,7 +62,7 @@ def _examples(page: str) -> t.Iterator[Example]:
 PAGES = {
     "configuration/groups.md": 7,
     "project/adr/0003-repository-groups.md": 2,
-    "configuration/conditions.md": 5,
+    "configuration/conditions.md": 6,
     "project/adr/0004-per-machine-conditions.md": 3,
 }
 # The pages describe a machine named `laptop` and a user in no special group. Only
@@ -145,6 +146,44 @@ def test_fragment_on_the_conditions_page_does_what_the_page_says(
     assert applies("desktop", "docker")
     assert not applies("desktop", "ana")
     assert not applies("laptop", "docker")
+
+
+def test_conditions_in_the_table_are_ones_an_entry_can_have(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Each condition in the table loads, and covers a key of its own."""
+    text = (DOCS / "configuration/conditions.md").read_text(encoding="utf-8")
+    table = text.partition("| Where the entry applies |")[2].partition("\n\n")[0]
+    conditions = re.findall(r"^\| [^|]+ \| `([^`]+)`", table, re.MULTILINE)
+    assert {c.partition(":")[0] for c in conditions} == set(CONDITIONS)
+
+    for condition in conditions:
+        path = write_config(
+            tmp_path / "one.yaml",
+            f"~/code/:\n  f:\n    repo: git+https://e.com/f\n    if: {{{condition}}}\n",
+        )
+        assert load_configs([path])
+
+
+def test_commands_in_the_groups_table_select_from_the_example(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Each command in the table finds entries in the file at the top."""
+    [first, *_] = _examples("configuration/groups.md")
+    write_config(tmp_path / ".vcspull.yaml", first.files["~/.vcspull.yaml"])
+    text = (DOCS / "configuration/groups.md").read_text(encoding="utf-8")
+    commands = re.findall(r"^\| [^|]+ \| `(vcspull [^`]+)` \|$", text, re.MULTILINE)
+    assert len(commands) == 7
+
+    for command in commands:
+        if "worktree" in command:
+            assert _run(command, tmp_path).startswith("No repositories with worktrees")
+            continue
+        if command.startswith("vcspull sync"):
+            command += " --dry-run"
+        output = _run(command, tmp_path)
+        assert "django" in output, command
+        assert "requests" not in output, command
 
 
 TIKTOKEN = "~/study/ai/: {tiktoken: git+https://github.com/openai/tiktoken.git}\n"
@@ -296,3 +335,7 @@ def test_variable_set_for_the_example_file_is_the_one_it_compares() -> None:
         [assignment] = re.findall(r"(\w+=\w+) vcspull sync --all", text)
         name, _, value = assignment.partition("=")
         assert f"{name}: {value}" in example
+
+    guide = (root / "docs/configuration/conditions.md").read_text(encoding="utf-8")
+    [(name, value)] = re.findall(r"^\$ export (\w+)=(\w+)$", guide, re.MULTILINE)
+    assert guide.count(f"{name}: {value}") == 2
