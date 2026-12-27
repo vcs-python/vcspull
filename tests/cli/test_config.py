@@ -235,8 +235,8 @@ def test_list_skips_escaping_project_config_and_keeps_json_stdout_clean(
     )
 
     cli(["list"])
-    human_out = capsys.readouterr().out
-    assert "skipping " in human_out
+    human_out, warnings = capsys.readouterr()
+    assert "skipping " in warnings
     assert "legacy option" not in human_out
     assert "flask" in human_out
     assert "evil" not in human_out
@@ -264,7 +264,7 @@ def test_fmt_write_skips_discovered_escaping_project_config(
     (pathlib.Path.home() / ".vcspull.yaml").unlink()
     capsys.readouterr()
     cli(["fmt", "--all", "--write"])
-    all_out = capsys.readouterr().out
+    all_out = capsys.readouterr().err
     assert "skipping " in all_out
     assert "No configuration files found" not in all_out
     assert escaping.read_text(encoding="utf-8") == before
@@ -765,7 +765,7 @@ def test_config_ls_reports_before_failing_on_an_unknown_home(
     assert status == 1
     assert "user     ~/.vcspull.yaml            0 repos" in captured.out
     assert "project  ~/work/proj/.vcspull.yaml  1 repo" in captured.out
-    assert captured.err == (
+    assert captured.err.endswith(
         "vcspull: ~/.vcspull.yaml: no home directory for '~nosuchuser/code'\n"
     )
 
@@ -911,7 +911,7 @@ def test_unknown_home_in_an_argument_is_one_line(
     status = _exit_status(command.split())
 
     assert status == 1
-    assert capsys.readouterr().err == (
+    assert capsys.readouterr().err.endswith(
         "vcspull: no home directory for '~nosuchuser/x'\n"
     )
 
@@ -1041,11 +1041,10 @@ def test_file_argument_that_cannot_be_read_is_an_error(
 
     captured = capsys.readouterr()
     assert status == 1
+    assert captured.out == ""
     if command in _REWRITERS:
-        assert captured.out.startswith(f"~/work/proj/{name}: {reason}")
-        assert captured.err == ""
+        assert captured.err.startswith(f"~/work/proj/{name}: {reason}")
     else:
-        assert captured.out == ""
         assert captured.err.startswith("vcspull: ")
         assert f"{name}: {reason}" in captured.err
     assert {
@@ -1092,7 +1091,7 @@ def test_all_goes_on_after_an_unusable_file(
     status = _exit_status([command, "--all", "--write"])
 
     assert status == 1
-    assert "~/.config/vcspull/a.yaml: invalid YAML at line 1" in capsys.readouterr().out
+    assert "~/.config/vcspull/a.yaml: invalid YAML at line 1" in capsys.readouterr().err
     assert good.read_bytes() != before
 
 
@@ -1329,10 +1328,10 @@ def test_messages_about_files_hide_the_home_directory(
     (pathlib.Path.home() / "file").touch()
     cli(["sync", "gone", "--log-file", "~/debug.log"])
 
-    output = capsys.readouterr().out
-    assert "~/.vcspull.yaml: legacy option locations are deprecated" in output
+    output, warnings = capsys.readouterr()
+    assert "~/.vcspull.yaml: legacy option locations are deprecated" in warnings
     assert "Full debug log: ~/debug.log" in output
-    assert str(pathlib.Path.home()) not in output
+    assert str(pathlib.Path.home()) not in output + warnings
 
 
 def test_debug_log_has_the_traceback_of_a_failed_sync(
@@ -1584,7 +1583,7 @@ def test_failed_rewrite_is_an_error(
     status = _exit_status([*command.split(), "--file", "repos.yaml"])
 
     assert status == 1
-    assert capsys.readouterr().out.endswith(
+    assert capsys.readouterr().err.endswith(
         "~/work/proj/repos.yaml: could not be saved: No space left on device\n"
     )
     assert file.read_bytes() == before
@@ -1737,7 +1736,7 @@ def test_two_home_dotfiles_are_both_named(
         "merge them into one, or pass one with --file\n"
     )
     if command[0] == "import":
-        assert printed.out == f"✗ {message}"
+        assert printed.err == f"✗ {message}"
     else:
         assert printed.err == f"vcspull: {message}"
 

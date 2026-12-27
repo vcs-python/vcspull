@@ -111,21 +111,17 @@ def setup_logger(
     See ``tests/test_log.py::test_setup_file_logger_does_not_open_stream_floodgate``
     for the regression guard.
 
-    Without ``color``, color codes are removed from vcspull's lines on standard
-    output; without ``stderr_color``, from libvcs's lines on standard error. With
-    ``to_stderr``, both write to standard error, which leaves standard output to
-    a command's JSON.
+    Warnings and errors go to standard error, and so do the lines of libvcs. What
+    a command reports goes to standard output, or with ``to_stderr`` to standard
+    error too, which leaves standard output to the command's JSON. ``color`` and
+    ``stderr_color`` keep the color codes on the two streams.
     """
-    stream = sys.stderr if to_stderr else sys.stdout
-    color = stderr_color if to_stderr else color
     resolved_level = getattr(logging, level.upper(), logging.INFO)
     libvcs_stream_level = _libvcs_stream_level(verbosity)
 
     vcspull_logger = logging.getLogger("vcspull")
-    formatter: logging.Formatter = (
-        DebugLogFormatter(color=color)
-        if resolved_level <= logging.DEBUG
-        else SimpleLogFormatter(color=color)
+    formatter_class = (
+        DebugLogFormatter if resolved_level <= logging.DEBUG else SimpleLogFormatter
     )
 
     # ``vcspull`` installs a NullHandler at import time so library consumers don't
@@ -142,20 +138,21 @@ def setup_logger(
             vcs_handler_is_null = isinstance(handler, logging.NullHandler)
             if vcs_handler_is_null:
                 vcspull_logger.removeHandler(handler)
-        stream_handler = StdoutHandler(stream)
-        stream_handler.setFormatter(formatter)
-        vcspull_logger.addHandler(stream_handler)
-        existing_handlers = [stream_handler]
-    else:
-        # Update formatter to match requested verbosity
+        existing_handlers = [CliHandler(problems=False), CliHandler(problems=True)]
         for handler in existing_handlers:
-            if isinstance(handler, logging.FileHandler):
-                continue
-            if isinstance(handler, logging.StreamHandler):
-                with contextlib.suppress(ValueError):
-                    handler.flush()
-                handler.stream = stream
-            handler.setFormatter(formatter)
+            vcspull_logger.addHandler(handler)
+    # The streams and the format may differ from those of an earlier call.
+    for handler in existing_handlers:
+        if isinstance(handler, logging.FileHandler):
+            continue
+        on_stderr = to_stderr or (isinstance(handler, CliHandler) and handler.problems)
+        if isinstance(handler, logging.StreamHandler):
+            with contextlib.suppress(ValueError):
+                handler.flush()
+            handler.stream = sys.stderr if on_stderr else sys.stdout
+        handler.setFormatter(
+            formatter_class(color=stderr_color if on_stderr else color)
+        )
 
     # Pin a per-handler level on every vcspull StreamHandler. This is what
     # keeps ``setup_file_logger``'s logger-level bump to DEBUG from leaking
@@ -388,8 +385,17 @@ class SimpleLogFormatter(logging.Formatter):
         return message if self.color else _plain(message)
 
 
-class StdoutHandler(logging.StreamHandler[t.TextIO]):
-    """Handler for standard output whose reader may close the pipe early."""
+class CliHandler(logging.StreamHandler[t.TextIO]):
+    """Handler for the warnings and errors of a command, or for its other lines."""
+
+    def __init__(self, *, problems: bool) -> None:
+        super().__init__(sys.stderr if problems else sys.stdout)
+        self.problems = problems
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Write a record of this kind, and leave the others to the other handler."""
+        if (record.levelno >= logging.WARNING) is self.problems:
+            super().emit(record)
 
     def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802
         """Drop later output if the pipe is closed, else report the error."""

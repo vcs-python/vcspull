@@ -784,13 +784,17 @@ def test_setup_twice_keeps_one_debug_log(tmp_path: pathlib.Path) -> None:
 def test_setup_logger_can_leave_stdout_to_json(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """With ``to_stderr``, no line of the log is written to standard output."""
+    """Warnings never go to standard output, and with ``to_stderr`` no line does."""
+
+    def log_lines() -> tuple[str, str]:
+        logging.getLogger("vcspull").info("added")
+        logging.getLogger("vcspull").warning("careful")
+        return capsys.readouterr()
+
     setup_logger(to_stderr=True)
-    logging.getLogger("vcspull").warning("careful")
-    assert capsys.readouterr() == ("", "careful\n")
+    assert log_lines() == ("", "added\ncareful\n")
     setup_logger()
-    logging.getLogger("vcspull").warning("careful")
-    assert capsys.readouterr() == ("careful\n", "")
+    assert log_lines() == ("added\n", "careful\n")
 
 
 def test_indicator_preserves_target_drift_warnings(

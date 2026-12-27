@@ -951,6 +951,7 @@ def test_simple_log_formatter_vt_snapshots(
 
     stream: io.StringIO = _TtyStringIO() if is_tty else io.StringIO()
     monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "stderr", stream)
 
     cli_logger = logging.getLogger("vcspull.cli.sync")
     setup_logger(log=cli_logger, level="INFO")
