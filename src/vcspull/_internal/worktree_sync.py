@@ -24,6 +24,8 @@ from vcspull._internal.private_path import PrivatePath, shell_path
 from vcspull._internal.sync import (
     checkout_settings,
     create_sync_project,
+    fetch_shallow_target,
+    real_destination,
     require_discard_authorization,
     settle_remotes,
 )
@@ -958,12 +960,13 @@ def sync_worktree(
         project = _worktree_project(
             repo_path, path if exists else repo_path, repo_config
         )
+        fetch_shallow_target(project, target)
         if not exists:
             branch = None if wt_config.get("detach") else wt_config.get("branch")
             _check_new_worktree(repo_path, path, branch)
             _forget_deleted_worktree(repo_path, path)
             entry.result = project.create_worktree(
-                path,
+                real_destination(path, repo_config or {}),
                 target=target,
                 detach=wt_config.get("detach", False),
                 lock=wt_config.get("lock", False),

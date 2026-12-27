@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import collections.abc
+import contextlib
 import dataclasses
 import datetime as dt
+import functools
 import os
 import pathlib
 import re
@@ -46,12 +48,15 @@ class SyncExecution:
         Where the checkout was, or ``None`` if the sync created it.
     after : WorkingCopyPosition | None
         Where the checkout is now, or ``None`` if that could not be read.
+    changes : tuple[str, ...]
+        What else the sync changed, such as ``changed origin from … to …``.
     """
 
     project: BaseSync
     result: SyncResult
     before: WorkingCopyPosition | None = None
     after: WorkingCopyPosition | None = None
+    changes: tuple[str, ...] = ()
 
 
 def create_sync_project(
@@ -60,7 +65,10 @@ def create_sync_project(
     vcs: VCSLiteral,
     progress_callback: collections.abc.Callable[[str, dt.datetime], None] | None = None,
 ) -> BaseSync:
-    """Construct a typed backend without accessing or changing its checkout."""
+    """Construct a typed backend without accessing or changing its checkout.
+
+    libvcs refuses a path with a symbolic link in it, so it gets the resolved one.
+    """
     url = str(repo.get("url", repo.get("pip_url", repo["path"])))
     if vcs == "svn":
         # vcspull's prefix names the VCS; to svn it is a tunnel, as in svn+ssh.
@@ -68,20 +76,153 @@ def create_sync_project(
     options_type = {"git": GitOptions, "hg": HgOptions, "svn": SvnOptions}[vcs]
     arguments: dict[str, t.Any] = {
         "url": url,
-        "path": repo["path"],
+        "path": real_destination(repo["path"], repo),
         "options": options_type(**repo.get(vcs, {})),
         "progress_callback": progress_callback,
     }
     if "remotes" in repo:
         arguments["remotes"] = repo["remotes"]
-        if vcs == "hg":
+    if vcs == "hg":
+        if "remotes" in repo:
             arguments["remotes"] = {
                 name: {"fetch_url": remote.fetch_url, "push_url": remote.push_url}
                 if isinstance(remote, GitRemote)
                 else remote
                 for name, remote in repo["remotes"].items()
             }
+        return _HgSync(**arguments)
+    if vcs == "git":
+        return _GitSync(**arguments)
     return create_project(vcs=vcs, **arguments)
+
+
+class _GitSync(GitSync):
+    """Git, with ``rev`` finding a branch that only the remote has.
+
+    libvcs looks for ``rev: docs`` among local branches, and so finds only the
+    default branch in a new clone.
+    """
+
+    def resolve_target(self, target: SyncTarget | None = None) -> WorkingCopyPosition:
+        """Resolve *target* locally."""
+        try:
+            return super().resolve_target(target)
+        except vcs_exc.CommandError:
+            if target is None or not isinstance(target.rev, str):
+                raise
+            with contextlib.suppress(vcs_exc.CommandError):
+                branch = SyncTarget(branch=target.rev, remote=target.remote)
+                return super().resolve_target(branch)
+            raise
+
+
+class _HgSync(HgSync):
+    """Mercurial, with ``rev`` finding a tag as it does for git.
+
+    libvcs asks for the heads of ``branch('v1')``. For the name of a tag that is the
+    branch the tag lies on, so that it checked out the newest changeset.
+    """
+
+    def resolve_target(self, target: SyncTarget | None = None) -> WorkingCopyPosition:
+        """Resolve *target* locally."""
+        position = super().resolve_target(target)
+        if target is None or target.rev is None or position.ref_kind != "branch":
+            return position
+        name = str(target.rev)
+        command = ["log", "--rev", position.revision, "--template", "{branch}"]
+        if self.cmd.run(command, check_returncode=True) == name:
+            return position
+        try:
+            return super().resolve_target(SyncTarget(tag=name, remote=target.remote))
+        except ValueError:
+            return super().resolve_target(SyncTarget(commit=name, remote=target.remote))
+
+
+def real_destination(
+    path: pathlib.Path | str, repo: collections.abc.Mapping[str, t.Any]
+) -> pathlib.Path:
+    """Return *path* with its symbolic links resolved.
+
+    ``real_paths`` of *repo* has what its destinations resolved to before the sync.
+    A repository cloned since then may contain a link, which must not lead the next
+    one out of the folder that its project configuration may write to.
+
+    >>> link = tmp_path / "link"
+    >>> link.symlink_to(tmp_path / "code")
+    >>> real_destination(link / "flask", {}) == tmp_path / "code" / "flask"
+    True
+    >>> real_destination(link, {"real_paths": [str(link)]})
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: a symbolic link that this sync cloned leads to ...
+    """
+    real = os.path.realpath(path)
+    if real not in repo.get("real_paths", [real]):
+        message = f"a symbolic link that this sync cloned leads to {PrivatePath(real)}"
+        raise exc.VCSPullError(message)
+    return pathlib.Path(real)
+
+
+def find_obstacle(path: pathlib.Path, vcs: str) -> str | None:
+    """Say what is in the place of a *vcs* checkout, if anything is.
+
+    >>> find_obstacle(tmp_path / "missing", "git")
+    >>> (tmp_path / "notes").write_text("x")
+    1
+    >>> find_obstacle(tmp_path / "notes", "git")
+    'a file is in the way'
+    >>> find_obstacle(tmp_path, "git")
+    'folder is not empty and not a checkout'
+    >>> (tmp_path / ".hg").mkdir()
+    >>> find_obstacle(tmp_path, "git")
+    'configured git repository contains a hg checkout'
+    """
+    if not path.exists():
+        return None
+    if not path.is_dir():
+        return "a file is in the way"
+    found = [name for name in ("git", "hg", "svn") if (path / f".{name}").exists()]
+    if not found:
+        empty = next(path.iterdir(), None) is None
+        return None if empty else "folder is not empty and not a checkout"
+    if vcs != found[0]:
+        return f"configured {vcs} repository contains a {found[0]} checkout"
+    return None
+
+
+def fetch_shallow_target(project: GitSync, target: SyncTarget) -> None:
+    """Fetch what *target* names, if a shallow clone does not have it.
+
+    ``git clone --depth`` gets the default branch alone. A branch that is fetched here
+    is added to those that ``git fetch`` updates.
+    """
+    remote = target.remote or "origin"
+    run = functools.partial(
+        project.cmd.run,
+        config=None if project.options.tls_verify else {"http.sslVerify": False},
+        check_returncode=True,
+    )
+    if run(["rev-parse", "--is-shallow-repository"]).strip() != "true":
+        return
+    with contextlib.suppress(vcs_exc.LibVCSException, ValueError):
+        project.resolve_target(target)
+        return
+    wanted = {
+        "refs/heads/{}": target.branch or target.rev,
+        "refs/tags/{}": target.tag or target.rev,
+    }
+    refs = [ref.format(name) for ref, name in wanted.items() if name is not None]
+    listing = run(["ls-remote", remote, *refs]) if refs else ""
+    ref = next((ref for ref in refs if f"\t{ref}\n" in f"{listing}\n"), None)
+    if ref is None:
+        source = str(target.commit or target.rev)
+    elif ref.startswith("refs/tags/"):
+        source = f"{ref}:{ref}"
+    else:
+        branch = ref.removeprefix("refs/heads/")
+        run(["remote", "set-branches", "--add", remote, branch])
+        source = f"+{ref}:refs/remotes/{remote}/{branch}"
+    run(["fetch", "--depth", str(project.options.depth or 1), remote, source])
 
 
 def read_position(project: BaseSync) -> WorkingCopyPosition | None:
@@ -134,6 +275,16 @@ class RemoteChange:
             return f"switch from {old} to {new}"
         what = f"push URL of {self.name}" if self.push else self.name
         return f"change {what} from {old} to {new}"
+
+    def done(self) -> str:
+        """Describe the change after ``sync`` made it.
+
+        >>> RemoteChange("fork", None, "https://e.com/a.git").done()
+        'added remote fork https://e.com/a.git'
+        """
+        verb, _, rest = str(self).partition(" ")
+        past = {"add": "added", "switch": "switched", "change": "changed"}
+        return f"{past[verb]} {rest}"
 
 
 def _clean_hg_url(url: str) -> str:

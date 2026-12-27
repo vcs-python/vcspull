@@ -34,7 +34,7 @@ Summary: 4 repositories, 3 exist, 1 missing
 |--------|---------|
 | `✓` | Nothing to do: `up to date`, or `ahead by 1` if you have commits to push |
 | `~` | `sync` changes it: `behind by 1`, `on topic; config wants main`, or a new URL |
-| `⚠` | Needs you: `dirty` (uncommitted changes), `diverged`, or a check that failed |
+| `⚠` | Needs you: `dirty` (uncommitted changes), `diverged`, an unfinished merge or rebase, or a check that failed |
 | `✗` | `missing`: not cloned yet |
 
 `sync` leaves a repository with `drift: keep` or `drift: warn` where it is, so it

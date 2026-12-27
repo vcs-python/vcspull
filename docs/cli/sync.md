@@ -443,7 +443,8 @@ Live runs emit one `"reason": "sync"` object per repository (`"status"` is
 `"preservation_state"`, `"recovery"`, `"conflicts"`, `"errors"`, and optional
 `"retained_recoveries"`, `"duration_ms"`, or `"details"`). A synced repository also
 has the `"revision"` that is now checked out and the `"previous_revision"`, which is
-`null` after a clone. Then come optional
+`null` after a clone. If the sync changed a remote URL or discarded local changes, that
+is in `"changes"`. Then come optional
 `"reason": "worktree"` objects (see {ref}`cli-worktree`) when `--include-worktrees` is
 active, and a closing `"reason": "summary"` object (`"total"`, `"synced"`, `"previewed"`,
 `"failed"`, `"timed_out"`, `"unmatched"`, `"skipped"`, plus `"interrupted"` and

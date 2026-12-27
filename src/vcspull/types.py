@@ -505,6 +505,8 @@ class _ConfigDictOptional(_IfDict, total=False):
     groups: list[str]
     skip_reason: str
     """Why the entry does not apply here; absent when it does."""
+    real_paths: list[str]
+    """What the checkout and worktree paths resolved to before ``sync`` began."""
     skipped_worktrees: list[pathlib.Path]
     """Worktrees that definitions skipped here name, which prune keeps."""
     other_groups: dict[str, str]

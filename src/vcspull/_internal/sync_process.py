@@ -55,6 +55,8 @@ class SyncOutcome:
         moved away from.
     drift : str | None
         How the checkout differs from the config, if ``drift: warn`` left it so.
+    changes : tuple[str, ...]
+        What else the sync changed, such as the URL of a remote.
     before, after : WorkingCopyPosition | None
         Where the checkout was and is, as far as the worker could read it.
     """
@@ -68,6 +70,7 @@ class SyncOutcome:
     worktree: dict[str, t.Any] | None = None
     left_commits: tuple[tuple[str, str], ...] = ()
     drift: str | None = None
+    changes: tuple[str, ...] = ()
     before: WorkingCopyPosition | None = None
     after: WorkingCopyPosition | None = None
 
@@ -613,6 +616,7 @@ def run_sync_process(
             (commit, subject) for commit, subject in terminal.get("left_commits", ())
         ),
         drift=terminal.get("drift"),
+        changes=tuple(terminal.get("changes", ())),
         before=_position_from_data(terminal.get("before")),
         after=_position_from_data(terminal.get("after")),
     )
@@ -755,6 +759,7 @@ def _main() -> None:
                     "event": "result",
                     "ok": True,
                     "result": _result_data(execution.result),
+                    "changes": execution.changes,
                     "left_commits": unreferenced_commits(checkout, before.revision)
                     if before and not before.follows and (checkout / ".git").exists()
                     else [],

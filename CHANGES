@@ -218,8 +218,9 @@ words, and says if it only compared with the last fetch.
 
 `✓ Synced flask → ~/code/flask` now ends in `(cloned)`, `(up to date)`, or the old and
 the new commit, `(1f0c9d2a → 3b8a1f2c)`. If the checkout did not move, it says why:
-`(not on a branch, so left at 3b8a1f2c)` or `(left as it was, drift: keep)`. The JSON
-has `previous_revision` and `revision`.
+`(not on a branch, so left at 3b8a1f2c)` or `(left as it was, drift: keep)`. It also
+names a remote URL that it changed, a Subversion branch that it switched to, and local
+changes that it discarded. The JSON has `previous_revision`, `revision`, and `changes`.
 
 #### `./` selects from the current directory
 
@@ -253,6 +254,34 @@ to look for a folder of that name.
 on its import path. A file there named like a standard module, such as `json.py`,
 ran during the sync. Running vcspull inside a repository that you do not trust could
 run code from it. Releases 1.69.0 through 1.74.0 are affected.
+
+#### A cloned symbolic link cannot lead out of a project
+
+A project's configuration may only write below its own folder. A repository that it
+cloned could contain a symbolic link to another place, and the same `sync` cloned the
+next repository, or created a worktree, through that link. It now refuses to.
+
+#### `sync` works below a symbolic link
+
+If a folder on the way to a checkout was a symbolic link, such as `~/code` to another
+disk, no repository there could be synced: `unsafe symlink in recovery path`.
+
+#### `git.depth` works with branches, tags, and worktrees (#629)
+
+A shallow clone has the default branch alone. {ref}`cli-sync` failed if the entry wanted
+another branch, an older tag, or a commit, and so did its worktrees. It now fetches what
+is missing, to the same depth.
+
+#### `rev` finds Mercurial tags and every Git branch
+
+`rev: v1` left a Mercurial checkout at the newest changeset if `v1` is a tag, and said
+that all was well. In a new Git clone, `rev: docs` found no other branch than the
+default one.
+
+#### Subversion does not check out into a folder with other files
+
+A folder that is not a checkout, or that is one of another kind, is left alone. The dry
+run said so, but {ref}`cli-sync` mixed the files.
 
 #### `vcspull migrate` keeps `worktrees:` and other lists (#628)
 
@@ -535,7 +564,13 @@ commands of git, Mercurial, or Subversion. If a revision is missing from a clone
 
 - `sync` and `sync --dry-run` name a worktree or another checkout inside the one to
   update, which libvcs refuses to work around. The dry run used to promise an update.
-- Both say if a merge, rebase, or cherry-pick is unfinished.
+- Both say if a merge, rebase, or cherry-pick is unfinished, and so does
+  {ref}`cli-status`.
+- If your branch and the server's have diverged, the advice names the right ones, also
+  if you are on another branch.
+- For a repository that was empty when you cloned it, and for an extra remote that is
+  gone, there is now advice that works. `sync --dry-run --fetch` asks every remote, as
+  `sync` does.
 - A checkout listed inside another, such as `~/code/app/plugin` and `~/code/app`, is
   cloned after it. Parallel syncs could clone the inner one first, and then never the
   outer one.
@@ -590,9 +625,9 @@ stop their work, report each one, and exit.
 
 #### A first clone may take longer than the time limit
 
-`vcspull sync` stopped a clone after ten seconds, even while it made progress, so a large
-repository could not be cloned without `--timeout`. While it clones, the limit now starts
-again with each output.
+`vcspull sync` stopped a clone after ten seconds, even while it made progress, so that
+a large repository could not be cloned without `--timeout`. While it clones, the limit
+now starts again with each output.
 
 #### Names may stand between options
 

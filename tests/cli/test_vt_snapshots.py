@@ -1829,7 +1829,7 @@ def test_cli_sync_include_worktrees_vt_snapshot(
     )
     checkout = ws_dir / "api-gateway"
     subprocess.run(
-        [real_git, "clone", "--quiet", str(bare), str(checkout)],
+        [real_git, "clone", "--quiet", bare.as_uri(), str(checkout)],
         check=True,
         capture_output=True,
         env=_git_env(),

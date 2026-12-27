@@ -455,18 +455,121 @@ def test_a_clone_may_take_long_while_it_reports_progress(
 def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With ``git.depth``, an older tag exists on the server and not here."""
-    _other, checkout, config = _build_checkout(tmp_path)
+    """With ``git.depth``, a server finds a commit only by its whole hash."""
+    other, checkout, config = _build_checkout(tmp_path)
     shutil.rmtree(checkout)
+    short = _git(other, "rev-parse", "--short=8", "v1")
     with config.open("a", encoding="utf-8") as file:
-        file.write("    git: {depth: 1}\n    working_copy: {rev: v1}\n")
+        file.write(f"    git: {{depth: 1}}\n    working_copy: {{rev: '{short}'}}\n")
 
     cli(["sync", "--all", "--file", str(config)])
 
     output = capsys.readouterr().err
-    assert "Revision v1 could not be checked out" in output
+    assert f"Revision {short} could not be checked out" in output
     assert f"git -C {checkout} fetch --unshallow --tags" in output
     assert "Select a branch" not in output
+
+
+@pytest.mark.parametrize("depth", ["", "    git: {depth: 1}\n"])
+@pytest.mark.parametrize(
+    ("working_copy", "label"),
+    [
+        ("{branch: docs}", "docs"),
+        ("{rev: docs}", "docs"),
+        ("{tag: v1}", "HEAD"),
+        ("{rev: v1}", "HEAD"),
+        ("{commit: HASH}", "HEAD"),
+    ],
+)
+def test_first_clone_checks_out_what_the_config_wants(
+    working_copy: str, label: str, depth: str, tmp_path: pathlib.Path
+) -> None:
+    """``git clone --depth`` left all but the newest commit of ``main`` behind."""
+    other, checkout, config = _build_checkout(tmp_path)
+    wanted = _git(other, "rev-parse", "v1")
+    _git(other, "push", "--quiet", "origin", "v1^{commit}:refs/heads/docs")
+    shutil.rmtree(checkout)
+    with config.open("a", encoding="utf-8") as file:
+        file.write(f"{depth}    working_copy: {working_copy.replace('HASH', wanted)}\n")
+
+    for _ in range(2):
+        cli(["sync", "--all", "--exit-on-error", "--file", str(config)])
+        assert _git(checkout, "rev-parse", "HEAD") == wanted
+        assert _git(checkout, "rev-parse", "--abbrev-ref", "HEAD") == label
+    commits = _git(checkout, "log", "--all", "--format=%s").splitlines()
+    assert len(commits) == 2
+    assert (checkout / ".git" / "shallow").exists() is bool(depth)
+
+
+def test_worktrees_of_a_shallow_clone(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The clone had neither the tag nor the branch (issue 629)."""
+    other, checkout, config = _build_checkout(tmp_path)
+    _git(other, "push", "--quiet", "origin", "v1^{commit}:refs/heads/docs")
+    shutil.rmtree(checkout)
+    with config.open("a", encoding="utf-8") as file:
+        file.write(
+            "    git: {depth: 1}\n"
+            "    worktrees: [{dir: v1, tag: v1}, {dir: docs, branch: docs}]\n"
+        )
+
+    cli(["sync", "--all", "--include-worktrees", "--file", str(config)])
+    cli(["worktree", "sync", "--file", str(config)])
+
+    assert "✓2 unchanged" in capsys.readouterr().out
+    assert not (checkout.parent / "v1" / "file2").exists()
+    assert _git(checkout.parent / "docs", "rev-parse", "--abbrev-ref", "HEAD") == "docs"
+
+
+def test_sync_through_a_symbolic_link(tmp_path: pathlib.Path) -> None:
+    """With ``~/code`` on another disk, no repository in it could be synced."""
+    other, checkout, config = _build_checkout(tmp_path)
+    disk = tmp_path / "disk"
+    checkout.parent.rename(disk)
+    checkout.parent.symlink_to(disk)
+    _build_state(checkout, other, "behind")
+    url = _git(other, "remote", "get-url", "origin")
+    with config.open("a", encoding="utf-8") as file:
+        file.write(f"    worktrees: [{{dir: v1, tag: v1}}]\n  new: git+{url}\n")
+
+    command = ["sync", "--all", "--include-worktrees", "--file", str(config)]
+    for _ in range(2):
+        cli([*command, "--exit-on-error"])
+    assert (disk / "flask" / "theirs").is_file()
+    assert (disk / "new" / "theirs").is_file()
+    assert (disk / "v1" / "file").is_file()
+
+
+def test_a_cloned_link_does_not_lead_out_of_the_project(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A project file writes only to its own folder, also through a link it clones."""
+    other, _checkout, _config = _build_checkout(tmp_path)
+    outside, project = tmp_path / "outside", tmp_path / "project"
+    outside.mkdir()
+    project.mkdir()
+    (other / "link").symlink_to(outside)
+    _git(other, "add", "link")
+    _git(other, "commit", "--quiet", "--message", "link")
+    _git(other, "push", "--quiet", "origin", "main")
+    url = _git(other, "remote", "get-url", "origin")
+    (project / ".vcspull.yaml").write_text(
+        f"./:\n  flask:\n    repo: git+{url}\n"
+        "    worktrees: [{dir: flask/link/tree, tag: v1}]\n"
+        f"./flask/link/:\n  inner: git+{url}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(project)
+    capsys.readouterr()
+
+    cli(["sync", "--all", "--include-worktrees"])
+
+    assert (project / "flask" / "link").is_symlink()
+    assert list(outside.iterdir()) == []
+    assert "a symbolic link that this sync cloned leads to" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -640,6 +743,72 @@ def test_sync_says_what_it_did(
     event = json.loads(capsys.readouterr().out)[0]
     assert event["revision"] == _git(checkout, "rev-parse", "HEAD")
     assert event["previous_revision"] == event["revision"]
+    assert "changes" not in event
+
+
+def test_sync_says_what_else_it_changed(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new URL for a remote, or thrown away work, was called "up to date"."""
+    other, checkout, config = _build_checkout(tmp_path)
+    old = _git(other, "remote", "get-url", "origin")
+    new = (tmp_path / "moved").as_uri()
+    _git(tmp_path, "clone", "--quiet", "--bare", old, str(tmp_path / "moved"))
+    config.write_text(
+        f"{checkout.parent}/:\n  flask:\n    repo: git+{new}\n"
+        "    working_copy: {branch: main, sync: {dirty: discard}}\n",
+        encoding="utf-8",
+    )
+    (checkout / "file").write_text("changed", encoding="utf-8")
+    capsys.readouterr()
+
+    cli(["sync", "--all", "--yes", "--file", str(config)])
+    what = f"(changed origin from {old} to {new}; discarded local changes)"
+    assert what in capsys.readouterr().out
+
+    (checkout / "file").write_text("changed", encoding="utf-8")
+    cli(["sync", "--all", "--yes", "--json", "--file", str(config)])
+    event = json.loads(capsys.readouterr().out)[0]
+    assert event["changes"] == ["discarded local changes"]
+
+
+def test_advice_for_another_branch_and_another_remote(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The advice rebased the branch that was checked out, or named no remedy."""
+    other, checkout, config = _build_checkout(tmp_path)
+    text = config.read_text(encoding="utf-8")
+    _git(other, "push", "--quiet", "origin", "main:docs")
+    _git(checkout, "fetch", "--quiet")
+
+    def advice(working_copy: str) -> str:
+        config.write_text(f"{text}{working_copy}", encoding="utf-8")
+        capsys.readouterr()
+        cli(["sync", "--all", "--file", str(config)])
+        return capsys.readouterr().err
+
+    _git(checkout, "checkout", "--quiet", "docs")
+    _build_state(checkout, other, "ahead behind")
+    _git(other, "push", "--quiet", "origin", "main:docs")
+    _git(checkout, "checkout", "--quiet", "main")
+    error = advice("    working_copy: {branch: docs}\n")
+    assert "docs and origin/docs have diverged." in error
+    assert f"git -C {checkout} rebase origin/docs docs\n" in error
+
+    _git(checkout, "checkout", "--quiet", "-b", "mine", "docs")
+    _git(checkout, "branch", "--quiet", "--set-upstream-to", "origin/main")
+    error = advice("")
+    assert "mine and origin/main have diverged." in error
+    assert f"git -C {checkout} rebase origin/main\n" in error
+
+    _git(checkout, "checkout", "--quiet", "main")
+    _git(checkout, "remote", "add", "fork", str(tmp_path / "gone"))
+    command = f"git -C {checkout} config remote.fork.skipFetchAll true"
+    assert command in advice("")
+    cli(["sync", "--all", "--dry-run", "--fetch", "--file", str(config)])
+    assert "could not fetch fork" in capsys.readouterr().out
+    _git(checkout, "config", "remote.fork.skipFetchAll", "true")
+    assert advice("") == ""
 
 
 def test_repository_without_commits(
@@ -655,7 +824,8 @@ def test_repository_without_commits(
     )
     cli(["sync", "--all", "--file", str(config)])
     output = capsys.readouterr().err
-    assert "→ The repository has no commits yet." in output
+    assert "→ The repository had no commits when it was cloned." in output
+    assert f"git -C {tmp_path}/code/new pull" in output
     assert "remote branch" not in output
     for command in (["status"], ["sync", "--all", "--dry-run"]):
         cli([*command, "--file", str(config)])
@@ -1173,6 +1343,47 @@ def test_preview_asks_the_mercurial_server(
         assert f"hg -R {checkout} merge" in capsys.readouterr().err
 
 
+@skip_if_hg_missing
+@pytest.mark.parametrize("rev", ["v1", "docs", "default", "default~1", "nothing"])
+def test_mercurial_rev_names_a_tag_or_a_branch(
+    rev: str,
+    create_hg_remote_repo: CreateRepoFn,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``rev: v1`` stayed at the newest changeset, and sync said that all was well."""
+    server = create_hg_remote_repo(
+        remote_repos_path=tmp_path,
+        remote_repo_name="server",
+        remote_repo_post_init=hg_remote_repo_single_commit_post_init,
+    )
+    _hg(server, "tag", "--rev", "0", "v1")
+    _hg(server, "branch", "docs")
+    (server / "more").write_text("more", encoding="utf-8")
+    _hg(server, "commit", "--addremove", "--message", "docs")
+    _hg(server, "update", "default")
+    checkout = tmp_path / "code" / "docs"
+    config = tmp_path / "repos.yaml"
+    config.write_text(
+        f"{checkout.parent}/:\n  docs:\n    repo: hg+{server.as_uri()}\n"
+        f"    working_copy: {{rev: {rev}}}\n",
+        encoding="utf-8",
+    )
+
+    cli(["sync", "--all", "--file", str(config)])
+
+    error = capsys.readouterr().err
+    if rev == "nothing":
+        assert "Revision nothing could not be checked out" in error
+        assert f"hg -R {checkout} branches" in error
+        return
+    assert not error
+    at = _hg(checkout, "log", "--rev", ".", "--template", "{node}")
+    assert at == _hg(server, "log", "--rev", rev, "--template", "{node}")
+    cli(["status", "--file", str(config)])
+    assert "✓ docs: up to date" in capsys.readouterr().out
+
+
 @skip_if_svn_missing
 def test_preview_of_a_subversion_checkout(
     create_svn_remote_repo: CreateRepoFn,
@@ -1204,9 +1415,19 @@ def test_preview_of_a_subversion_checkout(
     assert change in run(feature, "sync", "--all", "--dry-run")
     run(feature, "sync", "--all")
     assert change not in run(feature, "status")
+    assert f"(switched from {feature} to {trunk})" in run(trunk, "sync", "--all")
+    run(feature, "sync", "--all")
 
     (checkout / "mine").write_text("mine", encoding="utf-8")
     assert "⚠ docs" in run(feature, "sync", "--all", "--dry-run")
     output = run(feature, "sync", "--all")
     assert "Commit or revert them" in output
     assert "svn status" in output
+
+    shutil.rmtree(checkout / ".svn")
+    for found, says in (("", "not a checkout"), (".git", "contains a git checkout")):
+        if found:
+            _git(checkout, "init", "--quiet")
+        before = sorted(checkout.iterdir())
+        assert says in run(feature, "sync", "--all")
+        assert sorted(checkout.iterdir()) == before, "svn checked out into the folder"

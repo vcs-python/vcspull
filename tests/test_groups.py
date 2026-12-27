@@ -299,7 +299,7 @@ def test_sync_says_that_it_looked_inside_the_group(
 
     assert (
         'No repo found in config(s) for "requests" in the group web or maintained\n'
-        in capsys.readouterr().out
+        in capsys.readouterr().err
     )
 
 

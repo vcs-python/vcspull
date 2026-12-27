@@ -840,6 +840,21 @@ def test_status_repos_detailed_metrics(
     assert entry["behind"] == expected_behind
 
 
+def test_status_names_an_unfinished_command(
+    git_repo: GitSync, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It showed ✓ for a checkout that ``sync`` refuses to touch."""
+    config = tmp_path / "repos.yaml"
+    write = {str(git_repo.path.parent): {git_repo.path.name: f"git+{git_repo.url}"}}
+    config.write_text(yaml.safe_dump(write), encoding="utf-8")
+    (git_repo.path / ".git" / "rebase-merge").mkdir()
+
+    cli(["status", "--file", str(config)])
+
+    expected = f"⚠ {git_repo.path.name}: up to date; rebase in progress"
+    assert expected in capsys.readouterr().out
+
+
 def test_map_in_threads_keeps_order_and_limit() -> None:
     """Results follow the config, and no more than ``limit`` checks overlap."""
     repos = t.cast("list[ConfigDict]", [{"name": f"repo{i}"} for i in range(10)])

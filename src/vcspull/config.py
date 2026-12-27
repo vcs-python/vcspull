@@ -3584,6 +3584,21 @@ def _check_project_write_target(
         raise exc.VCSPullError(msg)
 
 
+def record_real_paths(repos: Iterable[ConfigDict]) -> None:
+    """Store what the destinations of each repository resolve to, before a sync.
+
+    >>> (tmp_path / "link").symlink_to(tmp_path / "code")
+    >>> repo = {"name": "x", "path": tmp_path / "link" / "x", "workspace_root": "~/"}
+    >>> record_real_paths([repo])
+    >>> repo["real_paths"] == [str(tmp_path / "code" / "x")]
+    True
+    """
+    for repo in repos:
+        repo["real_paths"] = [
+            os.path.realpath(path) for path in repo_destinations([repo])
+        ]
+
+
 def detect_duplicate_repos(
     config1: list[ConfigDict],
     config2: list[ConfigDict],

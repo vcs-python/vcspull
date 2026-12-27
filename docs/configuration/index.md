@@ -373,7 +373,7 @@ name the file, workspace, repository, and field:
 ### History depth and revisions
 
 Use `git.depth: 1` for a shallow clone, or a larger positive integer for a
-history window. `working_copy.rev` selects a native revision expression.
+history window. `working_copy.rev` takes the name of a branch or a tag, or a commit.
 
 ```yaml
 ~/code/:
@@ -387,7 +387,12 @@ history window. `working_copy.rev` selects a native revision expression.
 
 Depth and filter options apply to the initial clone and its submodules.
 Changing either setting leaves an existing checkout's history and filter
-unchanged. Revision selection is independent of the entry's mutation policy
+unchanged. If a shallow clone lacks the branch, tag, or commit that you want,
+`sync` fetches it to the same depth.
+
+A branch is followed, and a tag or a commit stays where it is. That includes a tag
+which the server has moved: to get the new one, run `git fetch --tags --force` in the
+checkout, then sync. Revision selection is independent of the entry's mutation policy
 under `pin`.
 
 Legacy `options`, top-level `rev`/`shallow`/`depth`, and `<vcs>_options` blocks

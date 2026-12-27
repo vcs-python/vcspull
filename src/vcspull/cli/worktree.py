@@ -31,6 +31,7 @@ from vcspull.config import (
     check_entry_homes,
     expand_dir,
     load_scoped_configs,
+    record_real_paths,
 )
 from vcspull.types import WorktreeConfigDict
 from vcspull.util import write_stderr
@@ -258,6 +259,7 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
     if args.worktree_action == "list":
         _handle_list(found_repos, formatter, colors)
     elif args.worktree_action == "sync":
+        record_real_paths(found_repos)
         from .sync import _exit_on_sigint, _resolve_repo_timeout
 
         cancel_event = CancelFlag()

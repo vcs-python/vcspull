@@ -28,6 +28,7 @@ import typing as t
 
 from libvcs import SyncResult, WorkingCopyPosition, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
+from libvcs.sync.git import GitSync
 
 from vcspull import exc
 from vcspull._internal import preview
@@ -42,7 +43,9 @@ from vcspull._internal.sync import (
     SyncExecution,
     checkout_settings,
     create_sync_project,
+    fetch_shallow_target,
     find_inner_checkout,
+    find_obstacle,
     format_recovery_lines,
     read_position,
     remote_changes,
@@ -74,6 +77,7 @@ from vcspull.config import (
     expand_dir,
     load_scoped_configs,
     migrate_repo_entry,
+    record_real_paths,
 )
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
@@ -290,7 +294,9 @@ def _maybe_fetch(
         return True, None
 
     try:
-        result = _ask_server(["git", "fetch", "--prune"], repo_path, config=config)
+        # sync, too, asks every remote.
+        command = ["git", "fetch", "--all", "--prune"]
+        result = _ask_server(command, repo_path, config=config)
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, _command_error(error)
     if result.returncode != 0:
@@ -582,9 +588,9 @@ def _build_plan_entry(
     else:
         action, detail = _determine_plan_action(status, config=config)
         if status["vcs"] is None and _exists(repo_path):
-            if not repo_path.is_dir():
-                action, detail = PlanAction.BLOCKED, "a file is in the way"
-            elif not any(repo_path.iterdir()):
+            if obstacle := find_obstacle(repo_path, str(repo.get("vcs", "git"))):
+                action, detail = PlanAction.BLOCKED, obstacle
+            else:
                 action, detail = PlanAction.CLONE, "empty folder"
         if status["vcs"] == "hg" and config.fetch:
             action, detail = _compare_with_server(
@@ -1695,6 +1701,23 @@ def _list_remote_branches(repo_path: pathlib.Path) -> list[str]:
     return branches
 
 
+def _upstream(
+    repo_path: pathlib.Path, target: collections.abc.Mapping[str, t.Any], branch: str
+) -> str:
+    """Return the remote branch that sync compares *branch* with."""
+    if not target:
+        command = ["git", "rev-parse", "--abbrev-ref", f"{branch}@{{upstream}}"]
+        try:
+            found = subprocess.run(
+                command, cwd=repo_path, capture_output=True, text=True, check=True
+            )
+        except (OSError, subprocess.CalledProcessError):
+            pass
+        else:
+            return found.stdout.strip()
+    return f"{target.get('remote') or 'origin'}/{branch}"
+
+
 def _failure_hint(repo: ConfigDict, err_msg: str) -> str | None:
     """Return what the user can do about a sync that stopped to protect their work.
 
@@ -1726,16 +1749,32 @@ cd ~/code/flask && git status"
     if "Mercurial target is unavailable or ambiguous" in err_msg and not target:
         return f"The branch has several heads. Merge them: hg -R {path} merge"
     if "fast-forward required" in err_msg:
-        remote = target.get("remote") or "origin"
-        branch = target.get("branch") or _current_branch(repo_path) or "BRANCH"
+        current = _current_branch(repo_path)
+        branch = str(target.get("branch") or target.get("rev") or current or "BRANCH")
+        upstream = _upstream(repo_path, target, branch)
+        command = f"git -C {path} rebase {upstream}"
+        if branch != current:
+            command += f" {branch}"
         return (
-            f"You and {remote} both have new commits. Rebase or merge yours, "
-            f"then sync again: git -C {path} rebase {remote}/{branch}"
+            f"{branch} and {upstream} have diverged. Rebase or merge yours, "
+            f"then sync again: {command}"
         )
     if "git rev-parse --verify HEAD\n" in err_msg:
-        return "The repository has no commits yet. Sync again once its server has some."
-    if "already exists and is not an empty directory" in err_msg:
+        return (
+            "The repository had no commits when it was cloned. Once its server has "
+            f"some: git -C {path} pull"
+        )
+    if "not a checkout" in err_msg or "a file is in the way" in err_msg:
         return f"{path} is not a checkout. Move it away, then sync again."
+    if " repository contains a " in err_msg:
+        return f"Move {path} away, or correct the URL in the config, then sync again."
+    if unreachable := re.search(r"could not fetch '?([^\s']+)", err_msg):
+        name = unreachable.group(1)
+        if name not in {"origin", target.get("remote")}:
+            return (
+                "This sync does not need that remote. To leave it out: "
+                f"git -C {path} config remote.{name}.skipFetchAll true"
+            )
     if "nested repository prevents" in err_msg:
         inner = find_inner_checkout(repo_path) or repo_path / "..."
         return (
@@ -1796,6 +1835,10 @@ def _emit_branch_error_guidance(
                 "    This clone does not have the whole history ('git.depth'). To "
                 f"fetch the rest: {colors.muted(fetch)}",
             )
+            return
+        if (repo_path / ".hg").exists():
+            listing = f"hg -R {shell_path(repo_path)} branches"
+            formatter.emit_text(f"    To see its branches: {colors.muted(listing)}")
             return
     else:
         formatter.emit_text(
@@ -2138,6 +2181,7 @@ def _sync_impl(
 
     is_human = formatter.mode == OutputMode.HUMAN
     found_repos = _outer_checkouts_first(found_repos)
+    record_real_paths(found_repos)
     effective_jobs = 1 if jobs <= 1 else min(jobs, len(found_repos))
 
     summary = {
@@ -2371,6 +2415,7 @@ def _describe_move(
     before: WorkingCopyPosition | None,
     after: WorkingCopyPosition,
     working_copy: collections.abc.Mapping[str, t.Any] | None,
+    changes: tuple[str, ...] = (),
 ) -> str:
     """Say what a sync did to a checkout.
 
@@ -2387,9 +2432,16 @@ def _describe_move(
     'main → 77aa01c3'
     >>> _describe_move(tag, tag, None)
     'not on a branch, so left at 77aa01c3'
+    >>> _describe_move(old, new, None, ("discarded local changes",))
+    'discarded local changes; 1f0c9d2a → 77aa01c3'
+    >>> _describe_move(old, old, None, ("discarded local changes",))
+    'discarded local changes'
     """
     if before is None:
         return "cloned"
+    if changes:
+        move = _describe_move(before, after, working_copy)
+        return "; ".join([*changes, move][: None if move != "up to date" else -1])
     drift = (working_copy or {}).get("sync", {}).get("drift", "follow")
     if drift != "follow":
         return f"left as it was, drift: {drift}"
@@ -2430,6 +2482,8 @@ def _record_repo_outcome(
         event["retained_recoveries"] = [
             sync_result_data(result) for result in outcome.retained_recoveries
         ]
+    if outcome.changes:
+        event["changes"] = list(outcome.changes)
     if outcome.left_commits:
         event["left_commits"] = [commit for commit, _ in outcome.left_commits]
 
@@ -2509,7 +2563,7 @@ def _record_repo_outcome(
         before, after = outcome.before, outcome.after
         event["previous_revision"] = before.revision if before is not None else None
         event["revision"] = after.revision
-        what = _describe_move(before, after, repo.get("working_copy"))
+        what = _describe_move(before, after, repo.get("working_copy"), outcome.changes)
         permanent += f" {colors.muted(f'({what})')}"
     wrote_final = finish_indicator(permanent if is_human else None)
     formatter.emit(event)
@@ -3130,12 +3184,26 @@ def update_repo(
     if vcs is None:
         raise CouldNotGuessVCSFromURL(repo_url=url)
 
+    repo_path = _get_repo_path(repo_dict)
+    if obstacle := find_obstacle(repo_path, vcs):
+        # svn would check out into the folder, and git would name its own reasons.
+        raise exc.VCSPullError(obstacle)
+    follow = policy.drift == "follow"
+    changes = [change.done() for change in remote_changes(repo_dict)] if follow else []
     if vcs != "svn":
         repo_dict["remotes"] = settle_remotes({**repo_dict, "vcs": vcs})
     r = create_sync_project(
         repo_dict, vcs=vcs, progress_callback=progress_callback or progress_cb
     )
     before = read_position(r)
+    if before and follow and policy.dirty == "discard" and r.is_dirty():
+        changes.append("discarded local changes")
+    if isinstance(r, GitSync) and target is not None:
+        if not (repo_path / ".git").exists() and r.options.depth:
+            r.obtain()
+            policy = dataclasses.replace(policy, drift="follow")
+        if (repo_path / ".git").exists() and policy.drift == "follow":
+            fetch_shallow_target(r, target)
     result = (
         r.update_repo(set_remotes=True, target=target, policy=policy)
         if vcs == "git"
@@ -3145,5 +3213,9 @@ def update_repo(
         repo_name = str(repo_dict.get("name", repo_dict.get("url", "unknown")))
         raise SyncFailedError(repo_name=repo_name, result=result)
     return SyncExecution(
-        project=r, result=result, before=before, after=read_position(r)
+        project=r,
+        result=result,
+        before=before,
+        after=read_position(r),
+        changes=tuple(changes),
     )

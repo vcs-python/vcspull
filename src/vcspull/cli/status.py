@@ -25,7 +25,9 @@ from vcspull._internal.private_path import PrivatePath, hide_private
 from vcspull._internal.sync import (
     checkout_settings,
     create_sync_project,
+    find_obstacle,
     remote_changes,
+    unfinished_git_command,
 )
 from vcspull._internal.sync_process import stop_descendants
 from vcspull.config import (
@@ -568,8 +570,7 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         if expected is None and (url := repo.get("url", repo.get("pip_url"))):
             matches = match_vcs_url(str(url))
             expected = matches[0] if len(matches) == 1 else None
-        if expected is not None and vcs != expected:
-            msg = f"configured {expected} repository contains a {vcs} checkout"
+        if expected is not None and (msg := find_obstacle(repo_path, expected)):
             raise ValueError(msg)  # noqa: TRY301 - report configuration with unknown state
         if policy.drift == "follow":
             status["remote_changes"] = [str(change) for change in remote_changes(repo)]
@@ -620,6 +621,8 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
             message = "no commits yet"
         status["errors"].append({"step": step, "message": message})
 
+    if unfinished := unfinished_git_command(repo_path):
+        status["errors"].append({"step": "precondition", "message": unfinished})
     if vcs == "git" and status["target_position"] is not None:
         counts = count_commits(repo_path, status["target_position"]["revision"])
         if counts is not None:
