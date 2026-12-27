@@ -338,6 +338,36 @@ def test_interrupted_worktree_sync_reports_finished_worktrees(
     assert (tmp_path / "one").is_dir()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX signal exit status")
+@pytest.mark.parametrize("command", ["status", "list", "search flask"])
+def test_interrupted_command_says_so(command: str) -> None:
+    """Ctrl-C ends any command with one line instead of a traceback."""
+    name = command.split()[0]
+    function = "search_repos" if name == "search" else f"{name}_repos"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import signal\nfrom vcspull import cli\n"
+                "def interrupted(*args, **kwargs):\n"
+                "    print('shown before')\n"
+                "    signal.raise_signal(signal.SIGINT)\n"
+                f"cli.{function} = interrupted\n"
+                f"cli.cli({command.split()!r})\n"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=_CLI_EXIT_TIMEOUT_SECONDS,
+        check=False,
+    )
+
+    assert result.returncode == -signal.SIGINT
+    assert result.stdout == "shown before\n"
+    assert result.stderr == "\nInterrupted by user.\n"
+
+
 def test_defer_sigint_interrupts_on_second_signal() -> None:
     """The first SIGINT sets the flag, and the second raises at once."""
     previous = signal.signal(signal.SIGINT, signal.default_int_handler)
