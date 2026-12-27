@@ -140,6 +140,9 @@ class WorktreePlanEntry:
     left_commits: list[tuple[str, str]] = dataclasses.field(default_factory=list)
 
 
+_MOVES_HEAD = (WorktreeAction.CREATE, WorktreeAction.UPDATE)
+
+
 @dataclasses.dataclass(slots=True)
 class WorktreeSyncResult:
     """Aggregated result of synchronizing a repository's worktrees.
@@ -807,6 +810,10 @@ def plan_worktree_sync(
                         t.cast(exc.WorktreeError, error),
                     )
                 )
+    if any(entry.action in _MOVES_HEAD for entry in entries):
+        recorded = _recorded_heads(repo_path)
+        for entry in entries:
+            _find_left_commits(entry, repo_path, recorded)
     return entries
 
 
@@ -1075,7 +1082,7 @@ def sync_all_worktrees(
     if not dry_run:
         require_worktree_authorization(worktrees_config, allow_discard=allow_discard)
     result = WorktreeSyncResult()
-    recorded = {path: fields["HEAD"] for path, fields in _list_worktrees(repo_path)[1:]}
+    recorded = _recorded_heads(repo_path)
 
     for wt_config in worktrees_config:
         if cancel_event is not None and cancel_event.is_set():
@@ -1100,12 +1107,7 @@ def sync_all_worktrees(
                 repo_config=repo_config,
             )
         result.entries.append(entry)
-        before = entry.position
-        if entry.action == WorktreeAction.UPDATE and before and not before.follows:
-            entry.left_commits = unreferenced_commits(repo_path, before.revision)
-        head = recorded.get(entry.worktree_path.resolve())
-        if entry.action == WorktreeAction.CREATE and head:
-            entry.left_commits = unreferenced_commits(repo_path, head)
+        _find_left_commits(entry, repo_path, recorded)
 
         if entry.action == WorktreeAction.CREATE:
             result.created += 1
@@ -1123,6 +1125,24 @@ def sync_all_worktrees(
             break
 
     return result
+
+
+def _find_left_commits(
+    entry: WorktreePlanEntry,
+    repo_path: pathlib.Path,
+    recorded: collections.abc.Mapping[pathlib.Path, str],
+) -> None:
+    """Set the commits that the action of *entry* leaves without a branch or tag.
+
+    *recorded* has the commit of each worktree that Git knows, by its path. It is all
+    that is left of a worktree whose folder was deleted.
+    """
+    before = entry.position
+    if entry.action == WorktreeAction.UPDATE and before and not before.follows:
+        entry.left_commits = unreferenced_commits(repo_path, before.revision)
+    head = recorded.get(entry.worktree_path.resolve())
+    if entry.action == WorktreeAction.CREATE and head:
+        entry.left_commits = unreferenced_commits(repo_path, head)
 
 
 def unreferenced_commits(
@@ -1165,6 +1185,11 @@ def left_commits_text(commits: list[tuple[str, str]], *, verb: str = "leaves") -
     return (
         f'{verb} {count} that no branch or tag holds, {newest}{commit[:8]} "{subject}"'
     )
+
+
+def _recorded_heads(repo_path: pathlib.Path) -> dict[pathlib.Path, str]:
+    """Return the commit of each linked worktree that Git knows, by its path."""
+    return {path: fields["HEAD"] for path, fields in _list_worktrees(repo_path)[1:]}
 
 
 def _list_worktrees(

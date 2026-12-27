@@ -2587,14 +2587,16 @@ def test_worktree_sync_names_the_commits_it_leaves(
         encoding="utf-8",
     )
     command = ["worktree", "sync", "-f", str(config_path)]
+    plan = ["sync", "--dry-run", "--include-worktrees", "--all", "-f", str(config_path)]
     cli(command)
     identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
     commit = ["git", *identity, "commit", "--quiet", "--allow-empty", "-m", "mine"]
     subprocess.run(commit, cwd=tmp_path / "wt", check=True)
     capsys.readouterr()
 
-    for options in (["--dry-run"], []):
-        cli([*command, *options])
+    listing = ["worktree", "list", "-f", str(config_path)]
+    for arguments in (listing, plan, [*command, "--dry-run"], command):
+        cli(arguments)
         assert (
             "leaves 1 commit that no branch or tag holds, " in capsys.readouterr().out
         )
