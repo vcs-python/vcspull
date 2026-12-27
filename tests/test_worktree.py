@@ -3222,85 +3222,6 @@ def test_cli_list_mixed_empty_worktrees(
     assert "v-mixed-empty" in captured.out
 
 
-def test_handle_list_with_empty_worktrees_direct(
-    git_repo: GitSync,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Test _handle_list directly with repos containing empty worktrees.
-
-    Coverage: Line 201 in cli/worktree.py.
-
-    This bypasses the CLI filter to directly hit the continue branch.
-    """
-    from vcspull.cli._colors import Colors, get_color_mode
-    from vcspull.cli._output import OutputFormatter, get_output_mode
-    from vcspull.cli.worktree import _handle_list
-    from vcspull.types import ConfigDict
-
-    # Create repos list where one has empty worktrees
-    repos: list[ConfigDict] = [
-        t.cast(
-            ConfigDict,
-            {
-                "name": "empty-worktrees-repo",
-                "path": str(git_repo.path),
-                "workspace_root": str(git_repo.path.parent),
-                "worktrees": [],  # Empty - should trigger continue
-            },
-        ),
-    ]
-
-    formatter = OutputFormatter(get_output_mode(False, False))
-    colors = Colors(get_color_mode("never"))
-
-    _handle_list(repos, formatter, colors)
-    formatter.finalize()
-
-    # Should produce no output for the empty worktrees repo
-    captured = capsys.readouterr()
-    # The repo with empty worktrees should be skipped entirely
-    assert "empty-worktrees-repo" not in captured.out
-
-
-def test_handle_sync_with_empty_worktrees_direct(
-    git_repo: GitSync,
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Test _handle_sync directly with repos containing empty worktrees.
-
-    Coverage: Line 288 in cli/worktree.py.
-    """
-    from vcspull.cli._colors import Colors, get_color_mode
-    from vcspull.cli._output import OutputFormatter, get_output_mode
-    from vcspull.cli.worktree import _handle_sync
-    from vcspull.types import ConfigDict
-
-    # Create repos list where one has empty worktrees
-    repos: list[ConfigDict] = [
-        t.cast(
-            ConfigDict,
-            {
-                "name": "empty-worktrees-repo",
-                "path": str(git_repo.path),
-                "workspace_root": str(git_repo.path.parent),
-                "worktrees": [],  # Empty - should trigger continue
-            },
-        ),
-    ]
-
-    formatter = OutputFormatter(get_output_mode(False, False))
-    colors = Colors(get_color_mode("never"))
-
-    _handle_sync(repos, formatter, colors, dry_run=True)
-    formatter.finalize()
-
-    captured = capsys.readouterr()
-    # The repo with empty worktrees should be skipped, so no repo header
-    assert "empty-worktrees-repo" not in captured.out
-
-
 def test_cli_sync_mixed_empty_worktrees(
     git_repo: GitSync,
     tmp_path: pathlib.Path,
@@ -3934,7 +3855,7 @@ def test_worktree_policy_cli_discard_preflight(
     with pytest.raises(SystemExit) as stopped:
         cli(args)
     assert stopped.value.code == 1
-    assert "requires --yes" in capsys.readouterr().out
+    assert "requires --yes" in capsys.readouterr().err
     assert repo.get_position().revision == target
     assert (path / "local.txt").read_text() == "caller bytes\n"
     cli([*args, "--yes"])

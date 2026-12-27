@@ -320,8 +320,9 @@ The plan compares with the last fetch. Add `--fetch` to ask each remote first, s
 that it says what `sync` will do now. For Subversion, the plan can't tell whether the
 server has newer revisions.
 
-`--jobs` and `--timeout` count for a dry run too. A repository that does not answer in
-time, or can't be read, is an error in the plan, and the others are still planned.
+`--timeout` counts for a dry run too, and with `--fetch` so does `--jobs`. A repository
+that does not answer in time, or can't be read, is an error in the plan, and the others
+are still planned.
 
 `--dry-run --all` hides unchanged (`✓`) repositories so large workspaces show
 only pending work. Passing explicit repository patterns (such as

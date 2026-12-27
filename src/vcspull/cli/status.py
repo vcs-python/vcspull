@@ -21,7 +21,7 @@ import typing as t
 from libvcs import SyncTarget, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
 
-from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.private_path import PrivatePath, hide_private
 from vcspull._internal.sync import (
     checkout_settings,
     create_sync_project,
@@ -255,15 +255,16 @@ def map_in_threads(
     limit: int,
     timeout: float,
     on_result: t.Callable[[ResultT], None],
-    on_timeout: t.Callable[[ConfigDict], ResultT],
+    on_failure: t.Callable[[ConfigDict, Exception], ResultT],
 ) -> list[ResultT]:
     """Call *function* on up to *limit* repositories at once.
 
     Each check waits for git, so threads are enough. *on_result* gets the results
     as they come, for a progress line. Ctrl-C does not wait for running checks.
 
-    A check that takes more than *timeout* seconds is given up, and *on_timeout*
-    supplies its result. A hung filesystem or hook would hold up all the others.
+    *on_failure* supplies the result of a check that raised, or that took more than
+    *timeout* seconds, with a `TimeoutError`. One repository that can't be read, or a
+    hung filesystem or hook, must not cost the results of the others.
 
     Returns
     -------
@@ -283,47 +284,49 @@ def map_in_threads(
     ...     limit=2,
     ...     timeout=0.1,
     ...     on_result=seen.append,
-    ...     on_timeout=lambda repo: "too late",
+    ...     on_failure=lambda repo, error: str(error),
     ... )
-    ['flask', 'too late', 'django']
+    ['flask', 'no answer within 0.1 seconds', 'django']
     >>> sorted(seen)
-    ['django', 'flask', 'too late']
+    ['django', 'flask', 'no answer within 0.1 seconds']
     """
-    done: queue.SimpleQueue[tuple[int, t.Callable[[], ResultT]]] = queue.SimpleQueue()
+    done: queue.SimpleQueue[tuple[int, ResultT]] = queue.SimpleQueue()
 
     def run(index: int) -> None:
         try:
             result = function(repos[index])
-        except Exception as error:  # noqa: BLE001 - raised again in the main thread
-            done.put((index, functools.partial(_raise, error)))
-        else:
-            done.put((index, lambda: result))
+        except Exception as error:
+            log.debug("check of %s failed", repos[index].get("name"), exc_info=True)
+            result = on_failure(repos[index], error)
+        done.put((index, result))
 
     waiting = collections.deque(range(len(repos)))
     deadlines: dict[int, float] = {}
     results: dict[int, ResultT] = {}
-    gave_up = False
-    while waiting or deadlines:
-        while waiting and len(deadlines) < limit:
-            index = waiting.popleft()
-            deadlines[index] = time.monotonic() + timeout
-            threading.Thread(target=run, args=(index,), daemon=True).start()
-        first, deadline = next(iter(deadlines.items()))
-        try:
-            index, get_result = done.get(timeout=max(0, deadline - time.monotonic()))
-        except queue.Empty:
-            index, get_result = first, functools.partial(on_timeout, repos[first])
-            gave_up = True
-        if deadlines.pop(index, None) is not None:
-            results[index] = get_result()
-            on_result(results[index])
-    if gave_up:
-        stop_descendants(os.getpid())
+    left_running = True
+    try:
+        gave_up = False
+        while waiting or deadlines:
+            while waiting and len(deadlines) < limit:
+                index = waiting.popleft()
+                deadlines[index] = time.monotonic() + timeout
+                threading.Thread(target=run, args=(index,), daemon=True).start()
+            first, deadline = next(iter(deadlines.items()))
+            try:
+                index, result = done.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                late = TimeoutError(f"no answer within {timeout:g} seconds")
+                index, result = first, on_failure(repos[first], late)
+                gave_up = True
+            if deadlines.pop(index, None) is not None:
+                results[index] = result
+                on_result(result)
+        left_running = gave_up
+    finally:
+        # Ctrl-C, too, must not leave a `git fetch` that changes a repository later.
+        if left_running:
+            stop_descendants(os.getpid())
     return [results[index] for index in range(len(repos))]
-
-
-def _raise(error: Exception) -> t.NoReturn:
-    raise error
 
 
 def _run_git_command(
@@ -514,13 +517,12 @@ def _new_status(repo: ConfigDict) -> StatusResult:
     }
 
 
-def _timed_out_status(repo: ConfigDict, *, timeout: float) -> StatusResult:
-    """Return the status of a repository whose check took too long."""
+def _failed_status(repo: ConfigDict, error: Exception) -> StatusResult:
+    """Return the status of a repository that could not be checked."""
     status = _new_status(repo)
     status["exists"] = True
-    status["errors"].append(
-        {"step": "timeout", "message": f"no answer within {timeout:g} seconds"}
-    )
+    step = "timeout" if isinstance(error, TimeoutError) else "status"
+    status["errors"].append({"step": step, "message": hide_private(str(error))})
     return status
 
 
@@ -714,7 +716,7 @@ def status_repos(
         limit=(max_concurrent or DEFAULT_STATUS_CONCURRENCY) if concurrent else 1,
         timeout=timeout,
         on_result=progress.update,
-        on_timeout=functools.partial(_timed_out_status, timeout=timeout),
+        on_failure=_failed_status,
     )
     duration_ms = int((time.perf_counter() - start_time) * 1000) if concurrent else None
     progress.finish()

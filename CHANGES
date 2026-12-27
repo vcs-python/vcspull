@@ -370,6 +370,8 @@ because `sync` leaves the remotes alone there.
 A file where a repository belongs, or a folder that can't be read, ended
 `vcspull sync --dry-run` in a traceback. {ref}`cli-status` and the dry run waited
 forever for a git command that hung. Both now report that repository and go on.
+`--timeout` holds for worktrees as well, and nothing needs the `ps` program, which
+small container images lack.
 `status --timeout` sets the limit, 60 seconds by default, and `sync --dry-run` uses
 its own `--timeout` and `--jobs`.
 
@@ -543,7 +545,8 @@ commands of git, Mercurial, or Subversion. If a revision is missing from a clone
 If vcspull was killed or its terminal closed, a sync went on in the background and
 held a lock on the repository. It now stops with vcspull. Ctrl-C ends every command,
 also at a question, without a traceback. `kill` (SIGTERM) and a closed terminal (SIGHUP)
-do the same: {ref}`cli-sync` reports what it did and shows the cursor again.
+do the same: {ref}`cli-sync` reports what it did and shows the cursor again. No
+`git fetch` of {ref}`cli-status` or `sync --dry-run` goes on either.
 
 #### Clean output in pipes and JSON
 

@@ -443,6 +443,62 @@ def test_interrupted_sync_names_the_repository(
     assert "Summary: 1 repos, 0 synced, 0 failed, 1 interrupted" in lines
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+def test_kill_stops_a_background_job(git_repo: GitSync, tmp_path: pathlib.Path) -> None:
+    """A shell script starts ``vcspull … &`` with SIGINT ignored."""
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        process = _sync_with_slow_hook(git_repo, tmp_path)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    try:
+        process.terminate()
+        output, _error = process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
+    finally:
+        process.kill()
+
+    assert process.returncode == -signal.SIGTERM
+    assert b"Summary: 1 repos, 0 synced, 0 failed, 1 interrupted" in output
+    _wait_until(lambda: not _is_running(_hook_pid(tmp_path)))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_stopped_plan_leaves_no_fetch_running(
+    git_repo: GitSync, tmp_path: pathlib.Path, stop: signal.Signals
+) -> None:
+    """Such a fetch changed the repository after vcspull had ended."""
+    server = tmp_path / "server"
+    server.write_text(f"#!/bin/sh\necho $$ > {tmp_path / 'hook'}\nexec sleep 60\n")
+    server.chmod(0o700)
+    git_repo.run(["config", "remote.origin.uploadpack", str(server)])
+    config = tmp_path / "repos.json"
+    config.write_text(
+        json.dumps(
+            {str(git_repo.path.parent): {git_repo.path.name: f"git+{git_repo.url}"}}
+        )
+    )
+    process = subprocess.Popen(
+        [
+            *(sys.executable, "-c", "from vcspull.cli import cli; cli()"),
+            *("sync", "--all", "--dry-run", "--fetch", "--timeout", "30"),
+            *("--file", str(config)),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    _wait_until(lambda: (tmp_path / "hook").exists() and _hook_pid(tmp_path) > 0)
+    fetch = _hook_pid(tmp_path)
+    try:
+        process.send_signal(stop)
+        process.communicate(timeout=_CLI_EXIT_TIMEOUT_SECONDS)
+        assert process.returncode == -stop
+        _wait_until(lambda: not _is_running(fetch))
+    finally:
+        if _is_running(fetch):
+            os.kill(fetch, signal.SIGKILL)
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX signal exit status")
 @pytest.mark.parametrize(
     ("command", "stop"),

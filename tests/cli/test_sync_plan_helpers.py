@@ -7,6 +7,7 @@ import dataclasses
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -466,6 +467,50 @@ def test_failed_sync_of_a_shallow_clone_says_how_to_deepen_it(
     assert "Revision v1 could not be checked out" in output
     assert f"git -C {checkout} fetch --unshallow --tags" in output
     assert "Select a branch" not in output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "worktree sync",
+        "worktree sync --dry-run",
+        "sync --all --dry-run --include-worktrees",
+    ],
+)
+def test_worktree_checks_have_a_time_limit(
+    command: str, tmp_path: pathlib.Path
+) -> None:
+    """A git command that hung held these up forever, whatever ``--timeout`` said."""
+    _other, _checkout, config = _build_checkout(tmp_path)
+    with config.open("a", encoding="utf-8") as file:
+        file.write("    worktrees: [{dir: v1, tag: v1}]\n")
+    git = tmp_path / "bin" / "git"
+    git.parent.mkdir()
+    git.write_text(
+        '#!/bin/sh\ncase "$*" in *"worktree list"*) exec sleep 986;; esac\n'
+        f'exec {shutil.which("git")} "$@"\n',
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+
+    process = subprocess.Popen(
+        [
+            *(sys.executable, "-c", "from vcspull.cli import cli; cli()"),
+            *(*command.split(), "--file", str(config), "--timeout", "1"),
+        ],
+        env={**os.environ, "PATH": f"{git.parent}{os.pathsep}{os.environ['PATH']}"},
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        output, _error = process.communicate(timeout=20)
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+
+    assert "✗ tag:v1" in output
+    assert "timed out" in output or "no answer within 1 seconds" in output
 
 
 def _hang(checkout: pathlib.Path) -> None:

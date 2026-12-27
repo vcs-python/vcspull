@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import collections.abc
+import contextlib
 import dataclasses
 import pathlib
 import sys
@@ -17,6 +18,8 @@ from vcspull._internal.worktree_sync import (
     WorktreeAction,
     WorktreeInterrupted,
     WorktreePlanEntry,
+    WorktreeSyncResult,
+    failed_worktree_plan,
     find_orphaned_worktrees,
     left_commits_text,
     plan_worktree_sync,
@@ -40,6 +43,11 @@ from ._workspaces import (
     drop_skipped,
     explain_selection,
     select_repos,
+)
+from .status import (
+    DEFAULT_STATUS_CONCURRENCY,
+    DEFAULT_STATUS_TIMEOUT,
+    map_in_threads,
 )
 
 if t.TYPE_CHECKING:
@@ -253,8 +261,10 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         from .sync import _exit_on_sigint, _resolve_repo_timeout
 
         cancel_event = CancelFlag()
+        # A preview changes nothing, so that Ctrl-C may end it anywhere.
+        defer = contextlib.nullcontext if args.dry_run else defer_sigint
         try:
-            with defer_sigint(cancel_event):
+            with defer(cancel_event):
                 succeeded = _handle_sync(
                     found_repos,
                     formatter,
@@ -312,28 +322,49 @@ def _handle_list(
         )
         return
 
-    for repo in repos:
-        repo_name = repo.get("name", "unknown")
-        repo_path = pathlib.Path(str(repo.get("path", ".")))
-        workspace_root = str(repo.get("workspace_root", "."))
-        worktrees_config = repo.get("worktrees", [])
-
-        if not worktrees_config:
-            continue
-
-        workspace_path = expand_dir(pathlib.Path(workspace_root))
-        entries = plan_worktree_sync(
-            repo_path, worktrees_config, workspace_path, repo_config=repo
-        )
-
-        # Human output: repo header
-        formatter.emit_text(
-            f"\n{colors.highlight(repo_label(repo_name, repo.get('alias')))} "
-            f"({PrivatePath(repo_path)})"
-        )
-
+    for repo, entries in plan_worktrees(repos):
+        _emit_repo_header(repo, formatter, colors)
         for entry in entries:
             _emit_worktree_entry(entry, repo, formatter, colors)
+
+
+def plan_worktrees(
+    repos: list[ConfigDict], *, timeout: float = DEFAULT_STATUS_TIMEOUT
+) -> list[tuple[ConfigDict, list[WorktreePlanEntry]]]:
+    """Plan the worktrees of *repos*, which must have some.
+
+    A repository that does not answer within *timeout* seconds, or can't be read, gets
+    entries that say so.
+    """
+
+    def root(repo: ConfigDict) -> pathlib.Path:
+        return expand_dir(pathlib.Path(str(repo.get("workspace_root", "."))))
+
+    plans = map_in_threads(
+        lambda repo: plan_worktree_sync(
+            pathlib.Path(repo["path"]),
+            repo.get("worktrees") or [],
+            root(repo),
+            repo_config=repo,
+        ),
+        repos,
+        limit=DEFAULT_STATUS_CONCURRENCY,
+        timeout=timeout,
+        on_result=lambda entries: None,
+        on_failure=lambda repo, error: failed_worktree_plan(
+            repo.get("worktrees") or [], root(repo), error
+        ),
+    )
+    return list(zip(repos, plans, strict=True))
+
+
+def _emit_repo_header(
+    repo: ConfigDict, formatter: OutputFormatter, colors: Colors
+) -> None:
+    """Print the repository that the next worktree rows belong to."""
+    label = repo_label(repo.get("name", "unknown"), repo.get("alias"))
+    path = PrivatePath(str(repo.get("path", ".")))
+    formatter.emit_text(f"\n{colors.highlight(label)} ({path})")
 
 
 def repo_fields(repo: ConfigDict) -> dict[str, JsonValue]:
@@ -496,34 +527,30 @@ def _handle_sync(
     total_blocked = 0
     total_errors = 0
 
-    for repo in repos:
-        repo_name = repo.get("name", "unknown")
-        repo_path = pathlib.Path(str(repo.get("path", ".")))
-        workspace_root = str(repo.get("workspace_root", "."))
-        worktrees_config = repo.get("worktrees", [])
-
-        if not worktrees_config:
-            continue
-
-        workspace_path = expand_dir(pathlib.Path(workspace_root))
-
-        formatter.emit_text(
-            f"\n{colors.highlight(repo_label(repo_name, repo.get('alias')))} "
-            f"({PrivatePath(repo_path)})"
-        )
+    plans = (
+        plan_worktrees(repos, timeout=timeout or DEFAULT_STATUS_TIMEOUT)
+        if dry_run
+        else []
+    )
+    for index, repo in enumerate(repos):
+        _emit_repo_header(repo, formatter, colors)
 
         interrupted = False
         try:
-            result = sync_all_worktrees(
-                repo_path,
-                worktrees_config,
-                workspace_path,
-                dry_run=dry_run,
-                allow_discard=allow_discard,
-                repo_config=repo,
-                timeout=timeout,
-                cancel_event=cancel_event,
-            )
+            if dry_run:
+                result = WorktreeSyncResult()
+                for entry in plans[index][1]:
+                    result.add(entry)
+            else:
+                result = sync_all_worktrees(
+                    pathlib.Path(str(repo.get("path", "."))),
+                    repo.get("worktrees") or [],
+                    expand_dir(pathlib.Path(str(repo.get("workspace_root", ".")))),
+                    allow_discard=allow_discard,
+                    repo_config=repo,
+                    timeout=timeout,
+                    cancel_event=cancel_event,
+                )
         except WorktreeInterrupted as error:
             result = error.result
             interrupted = True
@@ -537,7 +564,9 @@ def _handle_sync(
                     "error": str(error),
                 }
             )
-            formatter.emit_text(colors.error(str(error)))
+            if formatter.mode == OutputMode.HUMAN:
+                errors = Colors(colors.mode, sys.stderr)
+                write_stderr(f"{errors.error(str(error))}\n")
             continue
 
         for entry in result.entries:

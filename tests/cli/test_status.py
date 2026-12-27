@@ -864,12 +864,41 @@ def test_map_in_threads_keeps_order_and_limit() -> None:
         limit=3,
         timeout=5,
         on_result=seen.append,
-        on_timeout=lambda repo: "too late",
+        on_failure=lambda repo, error: str(error),
     )
 
     assert results == [repo["name"] for repo in repos]
     assert sorted(seen) == sorted(results)
     assert peak == 3
+
+
+def test_map_in_threads_survives_an_unexpected_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A parse error in one repository, or a system without ``ps``, lost every row."""
+    repos = t.cast("list[ConfigDict]", [{"name": n} for n in ("one", "bad", "hung")])
+    release = threading.Event()
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    def check(repo: ConfigDict) -> str:
+        if repo["name"] == "bad":
+            message = "not well-formed"
+            raise SyntaxError(message)
+        if repo["name"] == "hung":
+            release.wait()
+        return repo["name"]
+
+    results = map_in_threads(
+        check,
+        repos,
+        limit=3,
+        timeout=0.2,
+        on_result=lambda result: None,
+        on_failure=lambda repo, error: str(error),
+    )
+    release.set()
+
+    assert results == ["one", "not well-formed", "no answer within 0.2 seconds"]
 
 
 def test_status_repos_concurrent_mode(

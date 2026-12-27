@@ -53,6 +53,8 @@ class SyncOutcome:
     left_commits : tuple[tuple[str, str], ...]
         Hash and subject of commits that no branch or tag holds, which the sync
         moved away from.
+    drift : str | None
+        How the checkout differs from the config, if ``drift: warn`` left it so.
     before, after : WorkingCopyPosition | None
         Where the checkout was and is, as far as the worker could read it.
     """
@@ -65,6 +67,7 @@ class SyncOutcome:
     retained_recoveries: tuple[SyncResult, ...] = ()
     worktree: dict[str, t.Any] | None = None
     left_commits: tuple[tuple[str, str], ...] = ()
+    drift: str | None = None
     before: WorkingCopyPosition | None = None
     after: WorkingCopyPosition | None = None
 
@@ -229,11 +232,18 @@ def stop_descendants(pid: int) -> None:
     """Kill every process below *pid*, such as the helpers of a hung ``git fetch``.
 
     They share the terminal's process group, so that Ctrl-C reaches them. That
-    leaves no group to signal without *pid* itself.
+    leaves no group to signal without *pid* itself. Without a ``ps`` program, as in
+    small container images, they end on their own.
     """
-    listing = subprocess.run(
-        ["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=False
-    ).stdout
+    try:
+        listing = subprocess.run(
+            ["ps", "-A", "-o", "pid=", "-o", "ppid="],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+    except OSError:
+        return
     children: dict[int, list[int]] = {}
     for line in listing.splitlines():
         child, parent = map(int, line.split())
@@ -599,6 +609,10 @@ def run_sync_process(
         result=result,
         retained_recoveries=retained,
         worktree=terminal.get("worktree"),
+        left_commits=tuple(
+            (commit, subject) for commit, subject in terminal.get("left_commits", ())
+        ),
+        drift=terminal.get("drift"),
         before=_position_from_data(terminal.get("before")),
         after=_position_from_data(terminal.get("after")),
     )
@@ -712,6 +726,8 @@ def _main() -> None:
                 )
                 return
 
+            from vcspull._internal.worktree_sync import unreferenced_commits
+            from vcspull.cli.status import check_repo_status, describe_position
             from vcspull.cli.sync import SyncFailedError, update_repo
 
             sync_failure_type = SyncFailedError
@@ -726,11 +742,25 @@ def _main() -> None:
                 ),
                 yes=request["yes"],
             )
+            before = execution.before
+            checkout = pathlib.Path(request["repo"]["path"])
+            policy = (request["repo"].get("working_copy") or {}).get("sync", {})
+            status = (
+                check_repo_status(request["repo"])
+                if policy.get("drift") == "warn"
+                else None
+            )
             send(
                 {
                     "event": "result",
                     "ok": True,
                     "result": _result_data(execution.result),
+                    "left_commits": unreferenced_commits(checkout, before.revision)
+                    if before and not before.follows and (checkout / ".git").exists()
+                    else [],
+                    "drift": describe_position(status)
+                    if status and status["drifted"]
+                    else None,
                     "before": _position_data(execution.before),
                     "after": _position_data(execution.after),
                 }

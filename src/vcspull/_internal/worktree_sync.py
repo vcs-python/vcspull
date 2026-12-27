@@ -170,6 +170,20 @@ class WorktreeSyncResult:
     blocked: int = 0
     errors: int = 0
 
+    def add(self, entry: WorktreePlanEntry) -> None:
+        """Append *entry* and count its action."""
+        self.entries.append(entry)
+        if entry.action == WorktreeAction.CREATE:
+            self.created += 1
+        elif entry.action == WorktreeAction.UPDATE:
+            self.updated += 1
+        elif entry.action == WorktreeAction.UNCHANGED:
+            self.unchanged += 1
+        elif entry.action == WorktreeAction.BLOCKED:
+            self.blocked += 1
+        elif entry.action == WorktreeAction.ERROR:
+            self.errors += 1
+
 
 class WorktreeInterrupted(KeyboardInterrupt):
     """Carry completed and interrupted entries to the CLI before exiting."""
@@ -196,6 +210,7 @@ def worktree_entry_data(entry: WorktreePlanEntry) -> dict[str, t.Any]:
         if entry.target_position
         else None,
         "drifted": entry.drifted,
+        "left_commits": entry.left_commits,
         "checks": [
             {"name": check.name, "passed": check.passed, "detail": check.detail}
             for check in entry.checks
@@ -224,6 +239,7 @@ def _worktree_entry_from_data(
         "position",
         "target_position",
         "drifted",
+        "left_commits",
         "checks",
     }
     if fields.keys() != expected:
@@ -244,6 +260,9 @@ def _worktree_entry_from_data(
     for key in ("exists", "is_dirty", "drifted"):
         if fields[key] is not None and type(fields[key]) is not bool:
             raise TypeError(key)
+    fields["left_commits"] = [
+        (str(commit), str(subject)) for commit, subject in fields["left_commits"]
+    ]
     fields["worktree_path"] = path
     fields["action"] = WorktreeAction(fields["action"])
     for name in ("position", "target_position"):
@@ -617,6 +636,32 @@ def _worktree_exists(repo_path: pathlib.Path, worktree_path: pathlib.Path) -> bo
     return False
 
 
+def failed_worktree_plan(
+    worktrees_config: list[WorktreeConfigDict],
+    workspace_root: pathlib.Path,
+    error: Exception,
+) -> list[WorktreePlanEntry]:
+    """Return one entry per configured worktree of a repository that can't be read.
+
+    >>> [entry] = failed_worktree_plan(
+    ...     [{"dir": "../v1", "tag": "v1"}], pathlib.Path("/w"), TimeoutError("late")
+    ... )
+    >>> str(entry.worktree_path), entry.action.value, entry.error
+    ('/v1', 'error', 'late')
+    """
+    return [
+        WorktreePlanEntry(
+            _resolve_worktree_path(wt_config, workspace_root),
+            *(worktree_ref(wt_config) or ("unknown", "unknown")),
+            WorktreeAction.ERROR,
+            error=str(error),
+            exists=None,
+            is_dirty=None,
+        )
+        for wt_config in worktrees_config
+    ]
+
+
 def _resolve_worktree_path(
     wt_config: WorktreeConfigDict,
     workspace_root: pathlib.Path,
@@ -897,6 +942,7 @@ def sync_worktree(
     entry = entries[0]
     if dry_run or not (repo_path / ".git").exists():
         return entry
+    recorded = _recorded_heads(repo_path)
     try:
         validate_worktree_config(wt_config)
         target, policy = checkout_settings(wt_config, worktree=True)
@@ -982,6 +1028,7 @@ def sync_worktree(
         if entry.result is None:
             entry.result = SyncResult()
         entry.result.add_error("worktree", str(error), error)
+    _find_left_commits(entry, repo_path, recorded)
     return entry
 
 
@@ -1082,7 +1129,6 @@ def sync_all_worktrees(
     if not dry_run:
         require_worktree_authorization(worktrees_config, allow_discard=allow_discard)
     result = WorktreeSyncResult()
-    recorded = _recorded_heads(repo_path)
 
     for wt_config in worktrees_config:
         if cancel_event is not None and cancel_event.is_set():
@@ -1106,19 +1152,7 @@ def sync_all_worktrees(
                 allow_discard=allow_discard,
                 repo_config=repo_config,
             )
-        result.entries.append(entry)
-        _find_left_commits(entry, repo_path, recorded)
-
-        if entry.action == WorktreeAction.CREATE:
-            result.created += 1
-        elif entry.action == WorktreeAction.UPDATE:
-            result.updated += 1
-        elif entry.action == WorktreeAction.UNCHANGED:
-            result.unchanged += 1
-        elif entry.action == WorktreeAction.BLOCKED:
-            result.blocked += 1
-        elif entry.action == WorktreeAction.ERROR:
-            result.errors += 1
+        result.add(entry)
         if entry.status == "interrupted":
             raise WorktreeInterrupted(result)
         if entry.status == "timed_out":
@@ -1137,6 +1171,7 @@ def _find_left_commits(
     *recorded* has the commit of each worktree that Git knows, by its path. It is all
     that is left of a worktree whose folder was deleted.
     """
+    entry.left_commits = []
     before = entry.position
     if entry.action == WorktreeAction.UPDATE and before and not before.follows:
         entry.left_commits = unreferenced_commits(repo_path, before.revision)

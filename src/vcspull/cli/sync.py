@@ -64,7 +64,6 @@ from vcspull._internal.worktree_sync import (
     WorktreeInterrupted,
     WorktreeSyncResult,
     left_commits_text,
-    plan_worktree_sync,
     require_worktree_authorization,
     sync_all_worktrees,
     unreferenced_commits,
@@ -120,7 +119,7 @@ from .status import (
     map_in_threads,
     ref_label,
 )
-from .worktree import _emit_worktree_entry, repo_fields
+from .worktree import _emit_worktree_entry, plan_worktrees, repo_fields
 
 log = logging.getLogger(__name__)
 
@@ -537,8 +536,9 @@ def _refusal(repo_path: pathlib.Path) -> str | None:
     return None
 
 
-def _failed_plan_entry(repo: ConfigDict, detail: str) -> PlanEntry:
+def _failed_plan_entry(repo: ConfigDict, error: Exception) -> PlanEntry:
     """Construct a plan entry for a repository that could not be read."""
+    detail = hide_private(str(error))
     return PlanEntry(
         name=str(repo.get("name", "unknown")),
         alias=repo.get("alias"),
@@ -551,14 +551,6 @@ def _failed_plan_entry(repo: ConfigDict, detail: str) -> PlanEntry:
     )
 
 
-def _plan_or_error(repo: ConfigDict, *, config: SyncPlanConfig) -> PlanEntry:
-    """Plan one repository; its failure must not lose the rows of the others."""
-    try:
-        return _build_plan_entry(repo, config=config)
-    except (OSError, ValueError, vcs_exc.LibVCSException) as error:
-        return _failed_plan_entry(repo, hide_private(str(error)))
-
-
 def _build_plan_entry(
     repo: ConfigDict,
     *,
@@ -567,7 +559,7 @@ def _build_plan_entry(
     """Construct a plan entry for a repository configuration."""
     url = str(repo.get("url") or repo.get("pip_url") or "")
     if not repo.get("vcs") and guess_vcs(url) is None:
-        return _failed_plan_entry(repo, str(CouldNotGuessVCSFromURL(url)))
+        return _failed_plan_entry(repo, CouldNotGuessVCSFromURL(url))
     repo_path = _get_repo_path(repo)
     workspace_root = str(repo.get("workspace_root", ""))
 
@@ -644,14 +636,12 @@ def _build_plan_result(
     # Asking the server and reading the checkout have this long each.
     timeout = config.timeout * (2 if asks_servers else 1)
     entries = map_in_threads(
-        functools.partial(_plan_or_error, config=config),
+        functools.partial(_build_plan_entry, config=config),
         repos,
         limit=config.jobs if asks_servers else DEFAULT_PLAN_CONCURRENCY,
         timeout=timeout,
         on_result=count,
-        on_timeout=functools.partial(
-            _failed_plan_entry, detail=f"no answer within {timeout} seconds"
-        ),
+        on_failure=_failed_plan_entry,
     )
     return PlanResult(entries=entries, summary=summary)
 
@@ -1302,6 +1292,9 @@ def stop_on_termination() -> collections.abc.Generator[None]:
     def on_termination(signum: int, _frame: types.FrameType | None) -> None:
         global _exit_signal
         _exit_signal = signal.Signals(signum)
+        if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+            # A shell script starts its background jobs like this.
+            raise KeyboardInterrupt
         signal.raise_signal(signal.SIGINT)
 
     handled = [
@@ -1453,9 +1446,7 @@ def _sync_repo_with_watchdog(
     cancel_event: CancelFlag | None = None,
 ) -> _SyncOutcome:
     """Run sync in an owned process and stop its descendants before returning."""
-    repo_path = _get_repo_path(repo)
-    detached = _read_detached_head(repo_path)
-    outcome = run_sync_process(
+    return run_sync_process(
         repo,
         progress_callback=progress_callback,
         timeout=timeout,
@@ -1463,31 +1454,16 @@ def _sync_repo_with_watchdog(
         yes=yes,
         cancel_event=cancel_event,
     )
-    if detached and outcome.status == "synced":
-        left = tuple(unreferenced_commits(repo_path, detached))
-        return dataclasses.replace(outcome, left_commits=left)
-    return outcome
-
-
-def _read_head(repo_path: pathlib.Path) -> str:
-    """Return the ``HEAD`` of a git checkout, or an empty text without one."""
-    try:
-        return (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
-        return ""
 
 
 def _current_branch(repo_path: pathlib.Path) -> str | None:
     """Return the branch that a git checkout is on, else ``None``."""
-    head = _read_head(repo_path)
+    try:
+        head = (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
     prefix = "ref: refs/heads/"
     return head.removeprefix(prefix) if head.startswith(prefix) else None
-
-
-def _read_detached_head(repo_path: pathlib.Path) -> str | None:
-    """Return the commit of a git checkout that is not on a branch, else ``None``."""
-    head = _read_head(repo_path)
-    return None if head.startswith("ref:") else head or None
 
 
 def _emit_rerun_recipe(
@@ -2123,19 +2099,10 @@ def _sync_impl(
         problems = plan_result.summary.errors + plan_result.summary.blocked
         # Show worktree plans if --include-worktrees is set
         if include_worktrees:
-            for repo in found_repos:
-                worktrees_config = repo.get("worktrees")
-                if not worktrees_config:
-                    continue
-
-                repo_path = _get_repo_path(repo)
-                workspace_label = str(repo.get("workspace_root", ""))
-                workspace_path = expand_dir(pathlib.Path(workspace_label))
-
-                wt_entries = plan_worktree_sync(
-                    repo_path, worktrees_config, workspace_path, repo_config=repo
-                )
-
+            with_worktrees = [repo for repo in found_repos if repo.get("worktrees")]
+            for repo, wt_entries in plan_worktrees(
+                with_worktrees, timeout=repo_timeout
+            ):
                 for entry in wt_entries:
                     _emit_worktree_entry(entry, repo, formatter, colors)
                     problems += entry.action in {
@@ -2555,13 +2522,8 @@ def _record_repo_outcome(
             f"{'it' if len(left) == 1 else 'them'}: "
             f"git -C {path} branch NAME {left[0][0][:8]}"
         )
-    working_copy = repo.get("working_copy") or {}
-    if working_copy.get("sync", {}).get("drift") == "warn":
-        status = check_repo_status(repo)
-        if status["drifted"]:
-            formatter.emit_text(
-                f"  {colors.warning('⚠')} {describe_position(status)} (drift: warn)"
-            )
+    if outcome.drift:
+        formatter.emit_text(f"  {colors.warning('⚠')} {outcome.drift} (drift: warn)")
     _emit_recoveries(formatter, outcome)
     return False
 
