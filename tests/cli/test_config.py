@@ -1003,14 +1003,17 @@ def test_two_home_dotfiles_are_both_named(
 
 
 @pytest.mark.parametrize("command", ["list", "fmt"])
+@pytest.mark.parametrize("root", ["2026", "2026-01-01", "on", "null"])
 def test_workspace_root_that_is_not_text_is_named(
+    root: str,
     command: str,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A root YAML reads as a number is named instead of ending in a traceback."""
+    """A root YAML reads as a number, say, is named the way the file spells it."""
     config_file = write_config(
-        tmp_path / "repos.yaml", "2026:\n  flask: git+https://e.com/flask\n"
+        tmp_path / "repos.yaml",
+        f"~/code/:\n  flask: git+https://e.com/flask\n{root}:\n  a: git+https://e.com/a\n",
     )
 
     with pytest.raises(SystemExit) as error:
@@ -1018,6 +1021,7 @@ def test_workspace_root_that_is_not_text_is_named(
 
     assert error.value.code == 1
     printed = capsys.readouterr()
-    assert "repos.yaml: workspace root 2026 is not read as text; put it in quotes" in (
-        printed.out + printed.err
-    )
+    assert (
+        "repos.yaml: the workspace root on line 3 is not read as text; "
+        f"write it as '{root}'\n"
+    ) in printed.out + printed.err

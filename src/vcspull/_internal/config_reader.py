@@ -650,3 +650,24 @@ class DuplicateAwareConfigReader(ConfigReader):
         finally:
             loader.dispose()
         return [(key, copy.deepcopy(value)) for key, value in pairs]
+
+    @staticmethod
+    def misread_root(content: str) -> tuple[int, str] | None:
+        r"""Return the line and text of the first YAML root that is not a string.
+
+        Examples
+        --------
+        >>> DuplicateAwareConfigReader.misread_root("~:\n  x: u\non:\n  y: u\n")
+        (3, 'on')
+        >>> DuplicateAwareConfigReader.misread_root("~/a/:\n  x: u\n")
+        """
+        loader = yaml.SafeLoader(content)
+        try:
+            root = loader.get_single_node()
+            for node, _section in root.value if root is not None else ():
+                if not isinstance(_root_key(loader, node), str):
+                    line: int = node.start_mark.line + 1
+                    return line, str(node.value)
+        finally:
+            loader.dispose()
+        return None

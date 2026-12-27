@@ -1080,18 +1080,35 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
         log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
 
 
-def _root_problem(root: object) -> str | None:
-    """Return what is wrong with a workspace *root* that is not text.
+def _check_roots_are_text(
+    file: pathlib.Path,
+    roots: Iterable[object],
+    text: str | None = None,
+) -> None:
+    r"""Raise if YAML reads one of the *roots* of *file* as something else.
+
+    *text* is what the file is about to hold, if that is not what it holds now.
 
     Examples
     --------
-    >>> _root_problem(2026)
-    'workspace root 2026 is not read as text; put it in quotes'
-    >>> _root_problem("~/code/")
+    >>> _check_roots_are_text(
+    ...     pathlib.Path("/repos.yaml"), [True], "on:\n  flask: u\n"
+    ... )
+    Traceback (most recent call last):
+    ...
+    vcspull.exc.VCSPullError: /repos.yaml: the workspace root on line 1 is not read
+    as text; write it as 'on'
     """
-    if isinstance(root, (str, pathlib.Path)):
-        return None
-    return f"workspace root {root!r} is not read as text; put it in quotes"
+    if all(isinstance(root, str) for root in roots):
+        return
+    content = file.read_text(encoding="utf-8") if text is None else text
+    if misread := DuplicateAwareConfigReader.misread_root(content):
+        line, written = misread
+        msg = (
+            f"{PrivatePath(file)}: the workspace root on line {line} is not read as "
+            f"text; write it as {written!r}"
+        )
+        raise exc.VCSPullError(msg)
 
 
 def check_workspace_roots(
@@ -1118,10 +1135,8 @@ def check_workspace_roots(
     if problem := misplaced_conditions(sections):
         misplaced_message = f"{PrivatePath(file)}: {problem}"
         raise exc.VCSPullError(misplaced_message)
+    _check_roots_are_text(file, [label for label, _section in sections])
     for label, _section in sections:
-        if problem := _root_problem(label):
-            root_message = f"{PrivatePath(file)}: {problem}"
-            raise exc.VCSPullError(root_message)
         try:
             canonicalize_workspace_path(label, cwd=cwd)
         except exc.UnknownHomeError as error:
@@ -1151,8 +1166,6 @@ def _shape_problem(config: Mapping[str, object]) -> str:
     """
     advice = "groups go on each entry, next to 'repo'"
     for root, entries in config.items():
-        if problem := _root_problem(root):
-            return problem
         if root == "groups" and not is_valid_config({root: entries}):
             return f"'groups': {advice}"
         for name, entry in entries.items() if isinstance(entries, dict) else ():
@@ -1202,6 +1215,7 @@ def _load_file_repos(
     except OSError as error:
         read_message = f"{file}: {error.strerror or error}"
         raise exc.VCSPullError(read_message) from error
+    _check_roots_are_text(file, config_content, text)
 
     if duplicate_roots:
         full_occurrences: list[tuple[object, object]] = []
