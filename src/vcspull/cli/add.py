@@ -2739,10 +2739,11 @@ def add_repo(
         raw_config = {}
         duplicate_root_occurrences = {}
         top_level_items = []
-        log.info(
-            "Config file %s not found. A new one will be created.",
-            display_config_path,
-        )
+        if conditional_file is None:
+            log.info(
+                "Config file %s not found. A new one will be created.",
+                display_config_path,
+            )
 
     check_workspace_roots(
         config_file_path, top_level_items or list(raw_config.items()), cwd=cwd

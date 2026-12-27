@@ -2097,8 +2097,9 @@ def test_add_finds_a_conditional_entry_by_its_checkout(home: pathlib.Path) -> No
         "{0}-dev: {{repo: {1}, name: {0}, if: {{username: root}}}}",
         "{0}: {{url: {1}, if: {{username: root}}}}",
         "{0}: {{rep: {1}, if: {{username: root}}}}",
+        "{2}: {{repo: {1}, name: {0}, if: {{username: root}}}}",
     ],
-    ids=["path", "name", "url", "no-url"],
+    ids=["path", "name", "url", "no-url", "number"],
 )
 @pytest.mark.parametrize("mistaken", ["flask", "django"], ids=["same", "other"])
 @pytest.mark.parametrize("command", ["add", "discover", "import"])
@@ -2110,10 +2111,10 @@ def test_mistake_in_a_file_hides_no_condition(
 ) -> None:
     """``user`` is no condition, so the file does not load until it is corrected."""
     entries = [
-        entry.format(name, url).replace(
+        entry.format(name, url, number).replace(
             "username", "user" if name == mistaken else "username"
         )
-        for name, url in (("flask", FLASK), ("django", DJANGO))
+        for number, (name, url) in enumerate((("flask", FLASK), ("django", DJANGO)))
     ]
     write_config(
         home / ".config" / "vcspull" / "work.yaml",
@@ -2179,6 +2180,7 @@ def test_naming_a_new_file_does_not_lift_a_condition(
     command: str,
     home: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The file is not in use yet, and will be as soon as it is written."""
     write_config(
@@ -2202,6 +2204,8 @@ def test_naming_a_new_file_does_not_lift_a_condition(
     write(home / new)
     [flask] = load_scoped_configs()
     assert "skip_reason" in flask
+    if command == "add":
+        assert "will be created" not in caplog.text
 
     # Only a file that stays out of use can have a definition of its own.
     write(home / "server.yaml")
@@ -2209,7 +2213,11 @@ def test_naming_a_new_file_does_not_lift_a_condition(
 
 
 @pytest.mark.parametrize("command", ["add", "discover", "import"])
+@pytest.mark.parametrize("exists", [True, False], ids=["there", "not-yet"])
+@pytest.mark.parametrize("link", [".vcspull.yaml", ".config/vcspull/dotfiles.yaml"])
 def test_naming_a_linked_file_does_not_lift_a_condition(
+    link: str,
+    exists: bool,
     command: str,
     home: pathlib.Path,
 ) -> None:
@@ -2218,8 +2226,11 @@ def test_naming_a_linked_file_does_not_lift_a_condition(
         home / ".config" / "vcspull" / "work.yaml",
         f"~/code/: {{flask: {{repo: {FLASK}{ELSEWHERE}}}}}\n",
     )
-    target = write_config(home / "dotfiles.yaml", "{}\n")
-    (home / ".vcspull.yaml").symlink_to(target)
+    target = home / "dotfiles" / "vcspull.yaml"
+    target.parent.mkdir()
+    if exists:
+        write_config(target, "{}\n")
+    (home / link).symlink_to(target)
     checkout = str(home / "code" / "flask")
     subprocess.run(["git", "init", "-q", checkout], check=True)
     subprocess.run(
@@ -2232,7 +2243,8 @@ def test_naming_a_linked_file_does_not_lift_a_condition(
         source = checkout if command == "add" else "~/code"
         cli([command, source, "--file", str(target), "--yes"])
 
-    assert target.read_text(encoding="utf-8") == "{}\n"
+    [flask] = load_scoped_configs()
+    assert "skip_reason" in flask
 
 
 def test_project_file_named_without_project_files_is_not_in_use(

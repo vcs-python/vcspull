@@ -2907,14 +2907,14 @@ def _conditional_entries(
         if not isinstance(section, dict):
             continue
         places = {
-            key: {
+            str(key): {
                 "repo": "git+https://example.com/any.git",
                 **{name: value[name] for name in ("name", "path") if name in value},
             }
             for key, value in section.items()
             if isinstance(value, dict) and "if" in value
         }
-        for repo in _expand_leniently({label: places}, cwd=cwd):
+        for repo in _expand_leniently({str(label): places}, cwd=cwd):
             repo["if"] = {}
             entries.append(repo)
     return entries

@@ -483,14 +483,16 @@ def reads_new_file(
         directories.append(candidate)
         if candidate.is_dir():
             break
-    if path.name in _PROJECT_FILENAMES:
-        directories.append(home)
-        if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
-            ceilings = ceiling_paths(environ, home=home)
-            directories.extend(project_dirs(cwd, ceilings=ceilings))
-    return path.suffix in CONFIG_SUFFIXES and _real(path.parent) in {
-        _real(directory) for directory in directories
-    }
+    # A link that leads nowhere yet is read once its target is written.
+    files = [entry for place in directories for entry in _config_entries_in(place)]
+    files += [home / ".vcspull.yaml", home / ".vcspull.json"]
+    if include_project and not env_flag("VCSPULL_NO_PROJECT", environ):
+        places = project_dirs(cwd, ceilings=ceiling_paths(environ, home=home))
+        files += [place / name for place in places for name in _PROJECT_FILENAMES]
+    real = _real(path)
+    return real in map(_real, files) or (
+        real.suffix in CONFIG_SUFFIXES and real.parent in map(_real, directories)
+    )
 
 
 def _posix_norm(

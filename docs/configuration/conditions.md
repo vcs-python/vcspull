@@ -244,10 +244,10 @@ the entry again.
 A project's `.vcspull.yaml` can use every condition except `env`. Which
 repositories a file syncs is visible to the servers it names, so a project you
 cloned could learn the value of a variable by listing one repository per guess.
-vcspull skips such a file and says so. `worktree prune` keeps the worktrees that
-the file names. Pass it with `--file` if you trust it. A
-project can find out your hostname, username, or groups in the same way. vcspull
-accepts that, because they are not meant to be secret.
+vcspull skips such a file and says so. If you trust the file, pass it with
+`--file`. Until then, `worktree prune` keeps the worktrees it names. A project
+can find out your hostname, username, or groups in the same way. vcspull accepts
+that, because they are not meant to be secret.
 
 Conditions are a convenience, not protection. Anyone who can edit the file or
 set `LOGNAME` can change what they decide.
@@ -263,7 +263,7 @@ here counts as configured in the same way as one that applies, and keeps its
 `if:`. That also goes for an entry in another of your files. `add`, `discover`,
 and `import` do not write a second one, because it would have no `if:` and apply
 on every machine. They cannot check a file with a YAML or JSON syntax error, and
-warn about it.
+warn about it, except in `import` with `--json` or `--ndjson`.
 
 When two files define an entry, `add --alias` edits the stronger definition,
 also where that one is skipped, and says so if it has an `if:`. To give the

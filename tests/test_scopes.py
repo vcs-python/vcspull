@@ -1038,10 +1038,12 @@ def test_new_file_is_read_if_it_would_be_found(
     names = [
         "etc/new.yaml",
         "home/.vcspull.json",
+        "home/.vcspull.yml",
         "home/.vcspull/new.yaml",
         "home/.config/vcspull/new.yaml",
         "home/.config/vcspull/notes.txt",
         "home/server.yaml",
+        "home/link.yaml",
         "home/code/.vcspull.yaml",
         "home/code/app/.vcspull.yml",
         "home/code/app/docs/.vcspull.yaml",
@@ -1057,6 +1059,10 @@ def test_new_file_is_read_if_it_would_be_found(
         if config_dir is not None:
             (home / config_dir).mkdir(parents=True)
         path = home.parent / name
+        if name == "home/link.yaml":
+            target = home / ".config" / "vcspull" / "linked.yaml"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(target)
         expected = scopes.reads_new_file(
             path, cwd=cwd, environ=environ, include_project=include_project
         )
@@ -1065,6 +1071,7 @@ def test_new_file_is_read_if_it_would_be_found(
         found = scopes.resolve_sources(
             cwd=cwd, environ=environ, include_project=include_project
         )
-        assert expected == (path in [source.path for source in found]), name
+        reals = [source.path.resolve() for source in found]
+        assert expected == (path.resolve() in reals), name
         read |= {name} if expected else set()
     assert {"etc/new.yaml", "home/.vcspull.json"} < read < set(names)
