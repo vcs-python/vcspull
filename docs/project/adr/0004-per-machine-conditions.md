@@ -228,7 +228,8 @@ $ vcspull list
     [Letting project files use `env`](#letting-project-files-use-env). This
     extends {ref}`ADR 0002 <adr-structural-project-containment>`: vcspull skips
     the file with a warning that names the entry, and `add`, `discover`, `fmt`,
-    and `migrate` leave the file as it is, as they do for `hg.ssh`. `--file`
+    and `migrate` leave the file as it is, as they do for `hg.ssh`. `worktree
+    prune` keeps the worktrees it names, as rule 11 says for an entry. `--file`
     still loads it.
 14. The commands that write configuration do not check conditions. `add`,
     `discover`, `import`, `fmt`, and `migrate` see the same entries on every

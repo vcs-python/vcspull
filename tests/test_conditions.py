@@ -890,6 +890,37 @@ def test_worktree_prune_keeps_what_a_skipped_entry_of_another_name_names(
     assert not list(worktrees.glob("flask-*"))
 
 
+def test_worktree_prune_keeps_what_a_skipped_project_file_names(
+    home: pathlib.Path,
+    remote: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file may not use ``env``, which must not cost it a worktree."""
+    user = f"~/proj/vendor/:\n  flask: git+file://{remote}\n"
+    write_config(home / ".vcspull.yaml", user)
+    entry = f"""\
+./vendor/:
+  flask:
+    repo: git+file://{remote}
+    worktrees: [{{dir: ../flask-3.0, tag: 3.0.0}}]
+"""
+    (home / "proj").mkdir()
+    project = write_config(home / "proj" / ".vcspull.yaml", entry)
+    monkeypatch.chdir(home / "proj")
+    cli(["sync", "--all", "--include-worktrees"])
+    worktree = home / "proj" / "flask-3.0"
+    assert worktree.is_dir()
+
+    write_config(project, f"{entry}    if: {{env: {{VCSPULL_ROLE: web}}}}\n")
+    cli(["worktree", "prune"])
+    assert worktree.is_dir()
+
+    # Nothing names it any more, so it is an orphan.
+    project.unlink()
+    cli(["worktree", "prune"])
+    assert not worktree.exists()
+
+
 @pytest.mark.parametrize("action", ["list", "sync", "prune"])
 def test_worktree_commands_skip_an_entry_that_does_not_apply(
     action: str,

@@ -45,8 +45,9 @@ $ vcspull worktree prune 'myproject'
 ```
 
 If an entry does not apply on this machine, prune keeps the worktrees it names,
-and all others of that repository unless another definition is in use. See
-{ref}`config-conditions-skipped`.
+and all others of that repository unless another definition is in use. It also
+keeps those that a project file names if the file is skipped for an `env`
+condition. See {ref}`config-conditions-skipped`.
 
 ## JSON output
 

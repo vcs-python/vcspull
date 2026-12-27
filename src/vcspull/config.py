@@ -1418,6 +1418,9 @@ def _merge_files(
         # override its destination with ``path:`` and never touch the
         # workspace root the key declares.
         if gate is not None and not gate(file, repos):
+            if any("env" in repo.get("if", {}) for repo in repos):
+                for repo in repos:
+                    keep_worktrees(repo)
             continue
         for emit_fn, emit_args, emit_kwargs in pending_logs:
             emit_fn(*emit_args, **emit_kwargs)

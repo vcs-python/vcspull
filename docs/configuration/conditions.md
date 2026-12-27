@@ -244,7 +244,8 @@ the entry again.
 A project's `.vcspull.yaml` can use every condition except `env`. Which
 repositories a file syncs is visible to the servers it names, so a project you
 cloned could learn the value of a variable by listing one repository per guess.
-vcspull skips such a file and says so. Pass it with `--file` if you trust it. A
+vcspull skips such a file and says so. `worktree prune` keeps the worktrees that
+the file names. Pass it with `--file` if you trust it. A
 project can find out your hostname, username, or groups in the same way. vcspull
 accepts that, because they are not meant to be secret.
 
