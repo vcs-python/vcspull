@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections.abc as cabc
 import json
 import os
+import shutil
 import subprocess
 import typing as t
 
@@ -16,17 +17,15 @@ from libvcs.pytest_plugin import (
 
 from vcspull.cli import cli
 from vcspull.cli._output import PlanAction
-from vcspull.cli.sync import SyncPlanConfig, _determine_plan_action, _maybe_fetch, sync
+from vcspull.cli.sync import SyncPlanConfig, _build_plan_entry, _maybe_fetch, sync
 
 if t.TYPE_CHECKING:
     import pathlib
 
     from libvcs.pytest_plugin import CreateRepoFn
+    from libvcs.sync.git import GitSync
 
-    from vcspull.cli.status import StatusResult
 
-
-StatusOverride: t.TypeAlias = dict[str, bool | int | None]
 CompletedProcessArgs: t.TypeAlias = (
     str
     | bytes
@@ -34,30 +33,6 @@ CompletedProcessArgs: t.TypeAlias = (
     | os.PathLike[bytes]
     | cabc.Sequence[str | bytes | os.PathLike[str] | os.PathLike[bytes]]
 )
-
-
-def _build_status(overrides: StatusOverride) -> StatusResult:
-    """Build a StatusResult with defaults for required keys."""
-    base: dict[str, object] = {
-        "name": "repo",
-        "path": "/tmp/repo",
-        "workspace_root": "/tmp",
-        "exists": False,
-        "is_git": False,
-        "vcs": None,
-        "position": None,
-        "target_position": None,
-        "configured_target": False,
-        "policy": None,
-        "drifted": None,
-        "errors": [],
-        "clean": None,
-        "branch": None,
-        "ahead": None,
-        "behind": None,
-    }
-    base.update(overrides)
-    return t.cast("StatusResult", base)
 
 
 class MaybeFetchFixture(t.NamedTuple):
@@ -206,114 +181,300 @@ def test_maybe_fetch_behaviour(
         assert result == expected_result
 
 
-class DeterminePlanActionFixture(t.NamedTuple):
-    """Fixture for _determine_plan_action outcomes."""
+def _build_state(checkout: pathlib.Path, other: pathlib.Path, state: str) -> None:
+    """Bring a checkout of ``main`` into one state."""
+
+    def commit(path: pathlib.Path, name: str) -> None:
+        (path / name).write_text(name, encoding="utf-8")
+        _git(path, "add", name)
+        _git(path, "commit", "--quiet", "--message", name)
+
+    if "behind" in state:
+        commit(other, "theirs")
+        _git(other, "push", "--quiet", "origin", "main")
+    if state == "commits on no branch":
+        _git(checkout, "checkout", "--quiet", "--detach")
+    if state == "on another branch":
+        _git(checkout, "checkout", "--quiet", "-b", "topic")
+    if "ahead" in state or state == "commits on no branch":
+        commit(checkout, "mine")
+    if "dirty" in state:
+        (checkout / "file").write_text("changed", encoding="utf-8")
+    if "folder" in state or state == "missing":
+        shutil.rmtree(checkout)
+    if "folder" in state:
+        checkout.mkdir()
+    if state == "folder with files":
+        (checkout / "file").write_text("mine", encoding="utf-8")
+
+
+def _git(path: pathlib.Path, *args: str) -> str:
+    """Run git as a user of its own, and return the output."""
+    identity = ["-c", "user.name=a", "-c", "user.email=a@example.com"]
+    return subprocess.run(
+        ["git", "-C", str(path), *identity, *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _build_checkout(
+    tmp_path: pathlib.Path,
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """Sync a checkout, and return another clone, the checkout, and the config."""
+    server, other = tmp_path / "server.git", tmp_path / "other"
+    checkout = tmp_path / "code" / "flask"
+    _git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=main", str(server))
+    _git(tmp_path, "clone", "--quiet", server.as_uri(), str(other))
+    _git(other, "checkout", "--quiet", "-B", "main")
+    for name in ("file", "file2"):
+        (other / name).write_text(name, encoding="utf-8")
+        _git(other, "add", name)
+        _git(other, "commit", "--quiet", "--message", name)
+        if name == "file":
+            _git(other, "tag", "v1")
+    _git(other, "push", "--quiet", "--tags", "origin", "main")
+    config = tmp_path / "repos.yaml"
+    text = f"{checkout.parent}/:\n  flask:\n    repo: git+{server.as_uri()}\n"
+    config.write_text(text, encoding="utf-8")
+    cli(["sync", "--all", "--file", str(config)])
+    return other, checkout, config
+
+
+class PreviewFixture(t.NamedTuple):
+    """A state of a checkout, and what ``vcspull sync --dry-run`` says of it."""
 
     test_id: str
-    status: StatusOverride
-    config: SyncPlanConfig
-    expected_action: PlanAction
-    expected_detail: str
+    state: str
+    working_copy: str
+    action: PlanAction
+    detail: str
 
 
-DETERMINE_PLAN_ACTION_FIXTURES: list[DeterminePlanActionFixture] = [
-    DeterminePlanActionFixture(
-        test_id="missing-repo",
-        status={"exists": False},
-        config=SyncPlanConfig(fetch=False, offline=False),
-        expected_action=PlanAction.CLONE,
-        expected_detail="missing",
+_KEEP = "{branch: main, sync: {drift: keep}}"
+_WARN = "{branch: main, sync: {drift: warn}}"
+_PRESERVE = "{branch: main, sync: {dirty: preserve}}"
+_UPDATE, _SAME = PlanAction.UPDATE, PlanAction.UNCHANGED
+_BLOCKED, _ERROR, _CLONE = PlanAction.BLOCKED, PlanAction.ERROR, PlanAction.CLONE
+
+PREVIEW_FIXTURES = [
+    PreviewFixture("same", "", "", _SAME, "up to date"),
+    PreviewFixture("behind", "behind", "", _UPDATE, "behind by 1"),
+    PreviewFixture("ahead", "ahead", "", _SAME, "ahead by 1 (not pushed)"),
+    PreviewFixture(
+        "diverged", "ahead behind", "", _BLOCKED, "diverged (ahead 1, behind 1)"
     ),
-    DeterminePlanActionFixture(
-        test_id="not-git",
-        status={"exists": True, "is_git": False},
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.UPDATE,
-        expected_detail="non-git VCS (detailed plan not available)",
+    PreviewFixture(
+        "diverged-from-branch",
+        "ahead behind",
+        "{branch: main}",
+        _BLOCKED,
+        "diverged (ahead 1, behind 1)",
     ),
-    DeterminePlanActionFixture(
-        test_id="dirty-working-tree",
-        status={"exists": True, "is_git": True, "clean": False},
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.BLOCKED,
-        expected_detail="working tree has local changes",
+    PreviewFixture(
+        "dirty", "dirty behind", "", _BLOCKED, "working tree has local changes"
     ),
-    DeterminePlanActionFixture(
-        test_id="diverged",
-        status={"exists": True, "is_git": True, "clean": True, "ahead": 2, "behind": 3},
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.BLOCKED,
-        expected_detail="diverged (ahead 2, behind 3)",
+    PreviewFixture(
+        "dirty-preserve",
+        "dirty behind",
+        _PRESERVE,
+        _UPDATE,
+        "preserve local changes during update",
     ),
-    DeterminePlanActionFixture(
-        test_id="behind-remote",
-        status={"exists": True, "is_git": True, "clean": True, "ahead": 0, "behind": 4},
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.UPDATE,
-        expected_detail="behind 4",
+    PreviewFixture("keep", "behind", _KEEP, _SAME, "behind by 1 (drift: keep)"),
+    PreviewFixture("warn", "behind", _WARN, _SAME, "behind by 1 (drift: warn)"),
+    PreviewFixture("tag", "", "{tag: v1}", _UPDATE, "main → v1"),
+    PreviewFixture(
+        "no-such-tag", "", "{tag: v9}", _ERROR, "no tag 'v9' as of the last fetch"
     ),
-    DeterminePlanActionFixture(
-        test_id="ahead-remote",
-        status={"exists": True, "is_git": True, "clean": True, "ahead": 1, "behind": 0},
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.BLOCKED,
-        expected_detail="ahead by 1",
+    PreviewFixture(
+        "other-branch", "on another branch", "{branch: main}", _UPDATE, "topic → main"
     ),
-    DeterminePlanActionFixture(
-        test_id="up-to-date",
-        status={"exists": True, "is_git": True, "clean": True, "ahead": 0, "behind": 0},
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.UNCHANGED,
-        expected_detail="up to date",
+    PreviewFixture(
+        "branch-not-pushed",
+        "on another branch",
+        "",
+        _ERROR,
+        "no branch 'topic' on origin as of the last fetch",
     ),
-    DeterminePlanActionFixture(
-        test_id="offline-remote-unknown",
-        status={
-            "exists": True,
-            "is_git": True,
-            "clean": True,
-            "ahead": None,
-            "behind": None,
-        },
-        config=SyncPlanConfig(fetch=True, offline=True),
-        expected_action=PlanAction.UPDATE,
-        expected_detail="remote state unknown (offline)",
+    PreviewFixture(
+        "no-branch", "commits on no branch", "", _SAME, "not on a branch (HEAD)"
     ),
-    DeterminePlanActionFixture(
-        test_id="needs-fetch",
-        status={
-            "exists": True,
-            "is_git": True,
-            "clean": True,
-            "ahead": None,
-            "behind": None,
-        },
-        config=SyncPlanConfig(fetch=True, offline=False),
-        expected_action=PlanAction.UPDATE,
-        expected_detail="remote state unknown; use --fetch",
+    PreviewFixture(
+        "no-branch-moved",
+        "commits on no branch",
+        "{branch: main}",
+        _UPDATE,
+        'HEAD → main; leaves 1 commit that no branch or tag holds, HEAD "mine"',
+    ),
+    PreviewFixture("missing", "missing", "", _CLONE, "missing"),
+    PreviewFixture("empty-folder", "empty folder", "", _CLONE, "empty folder"),
+    PreviewFixture(
+        "folder",
+        "folder with files",
+        "",
+        _BLOCKED,
+        "folder is not empty and not a checkout",
     ),
 ]
 
 
 @pytest.mark.parametrize(
-    list(DeterminePlanActionFixture._fields),
-    DETERMINE_PLAN_ACTION_FIXTURES,
-    ids=[fixture.test_id for fixture in DETERMINE_PLAN_ACTION_FIXTURES],
+    list(PreviewFixture._fields),
+    PREVIEW_FIXTURES,
+    ids=[fixture.test_id for fixture in PREVIEW_FIXTURES],
 )
-def test_determine_plan_action(
+def test_preview_says_what_sync_does(
     test_id: str,
-    status: StatusOverride,
-    config: SyncPlanConfig,
-    expected_action: PlanAction,
-    expected_detail: str,
+    state: str,
+    working_copy: str,
+    action: PlanAction,
+    detail: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Verify _determine_plan_action handles edge cases."""
-    action, detail = _determine_plan_action(
-        _build_status(status),
-        config=config,
+    """A blocked or failing preview is a sync that fails; ✓ leaves the checkout."""
+    other, checkout, config = _build_checkout(tmp_path)
+    command = ["sync", "--all", "--file", str(config)]
+    _build_state(checkout, other, state)
+    if working_copy:
+        with config.open("a", encoding="utf-8") as file:
+            file.write(f"    working_copy: {working_copy}\n")
+
+    def head() -> tuple[str, str]:
+        if not (checkout / ".git").exists():
+            return "", ""
+        revision = _git(checkout, "rev-parse", "--short=8", "HEAD")
+        return revision, _git(checkout, "rev-parse", "--abbrev-ref", "HEAD")
+
+    def fails(*options: str) -> bool:
+        try:
+            cli([*command, *options, "--exit-on-error"])
+        except SystemExit as error:
+            return bool(error.code)
+        return False
+
+    before = head()
+    capsys.readouterr()
+    preview_fails = fails("--dry-run", "--fetch", "--show-unchanged", "--json")
+    plan = json.loads(capsys.readouterr().out)[0]
+    assert plan["detail"] == detail.replace("HEAD", before[0])
+    assert plan["action"] == action.value
+    assert head() == before
+
+    sync_fails = fails()
+    assert sync_fails is (action in {_BLOCKED, _ERROR})
+    assert preview_fails is sync_fails
+    if action in {_SAME, _BLOCKED, _ERROR}:
+        assert head() == before
+    elif state != "dirty behind" or test_id == "dirty-preserve":
+        assert head() != before
+    output = capsys.readouterr().out
+    assert ("no branch or tag holds" in output) is ("no branch or tag" in detail)
+    assert ("behind by 1 (drift: warn)" in output) is (test_id == "warn")
+
+
+@pytest.mark.parametrize(
+    ("state", "hint"),
+    [
+        ("dirty", "Commit or stash them, or set 'dirty: preserve' to carry them over"),
+        ("ahead behind", "git -C CHECKOUT rebase origin/main"),
+        ("folder with files", "CHECKOUT is not a checkout. Move it away"),
+        ("on another branch", "This branch has no matching remote branch."),
+    ],
+)
+def test_failed_sync_says_what_to_do(
+    state: str,
+    hint: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sync that stops to protect local work names the next step."""
+    other, checkout, config = _build_checkout(tmp_path)
+    _build_state(checkout, other, state)
+    capsys.readouterr()
+
+    cli(["sync", "--all", "--file", str(config)])
+
+    output = capsys.readouterr().out
+    assert "✗ Failed syncing flask" in output
+    assert hint.replace("CHECKOUT", str(checkout)) in output
+
+
+def test_sync_that_leaves_commits_behind_names_them(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The JSON has each commit that no branch holds, and the text a command."""
+    other, checkout, config = _build_checkout(tmp_path)
+    _build_state(checkout, other, "commits on no branch")
+    left = _git(checkout, "rev-parse", "HEAD")
+    with config.open("a", encoding="utf-8") as file:
+        file.write("    working_copy: {branch: main}\n")
+    capsys.readouterr()
+
+    cli(["sync", "--all", "--file", str(config), "--json"])
+    [event, _summary] = json.loads(capsys.readouterr().out)
+    assert event["left_commits"] == [left]
+
+    _git(checkout, "checkout", "--quiet", left)
+    cli(["sync", "--all", "--file", str(config)])
+    output = capsys.readouterr().out
+    assert f"To keep it: git -C {checkout} branch NAME {left[:8]}" in output
+
+
+@pytest.mark.parametrize(
+    ("arguments", "code", "message"),
+    [
+        (["--all", "--offline"], 2, "--offline needs --dry-run"),
+        (["nope", "--dry-run", "--exit-on-error"], 1, "No repo found in config(s) for"),
+    ],
+    ids=["offline-sync", "unmatched-preview"],
+)
+def test_sync_options_that_end_in_an_error(
+    arguments: list[str],
+    code: int,
+    message: str,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An option that cannot do what it says stops the command."""
+    config = tmp_path / "repos.yaml"
+    config.write_text("~/code/: {flask: git+https://e.com/f}\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as error:
+        cli(["sync", *arguments, "--file", str(config)])
+    assert error.value.code == code
+    captured = capsys.readouterr()
+    assert message in captured.out + captured.err
+
+
+@pytest.mark.parametrize("name", ["git", "httpx", "svn-tools", "hg"])
+def test_sync_selects_a_name_that_looks_like_a_url(
+    name: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A repository may be called what a URL starts with."""
+    config = tmp_path / "repos.yaml"
+    config.write_text(
+        f"~/code/:\n  {name}: git+https://e.com/x\n  flask: git+https://e.com/f\n",
+        encoding="utf-8",
     )
-    assert action is expected_action
-    assert detail == expected_detail
+    cli(["sync", name, "--dry-run", "--json", "--file", str(config)])
+    [plan, _summary] = json.loads(capsys.readouterr().out)
+    assert plan["name"] == name
+
+
+def test_preview_of_a_tag_that_a_fetch_may_bring(git_repo: GitSync) -> None:
+    """Without --fetch, a tag that is not here yet is not an error."""
+    repo: t.Any = {
+        "name": "flask",
+        "path": str(git_repo.path),
+        "url": git_repo.url,
+        "vcs": "git",
+        "working_copy": {"tag": "v9"},
+    }
+    plan = _build_plan_entry(repo, config=SyncPlanConfig(fetch=False, offline=False))
+    assert plan.action is PlanAction.UPDATE
+    assert plan.detail == "no tag 'v9' as of the last fetch; sync fetches first"
 
 
 def test_maybe_fetch_passes_no_prompt_env(
@@ -426,10 +587,6 @@ class RemoteChangeFixture(t.NamedTuple):
     changes_remotes: bool
 
 
-_KEEP = "{branch: main, sync: {drift: keep}}"
-_WARN = "{branch: main, sync: {drift: warn}}"
-_PRESERVE = "{branch: main, sync: {dirty: preserve}}"
-
 REMOTE_CHANGE_FIXTURES = [
     RemoteChangeFixture(
         test_id="same-url",
@@ -437,7 +594,7 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[],
         preview=[],
         action="unchanged",
-        detail="configured target matches",
+        detail="up to date",
         changes_remotes=False,
     ),
     RemoteChangeFixture(
@@ -479,7 +636,10 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[],
         preview=[],
         action="update",
-        detail="add remote fork NEW; target unknown until fetched",
+        detail=(
+            "add remote fork NEW; no branch 'topic' on fork as of the last fetch; "
+            "sync fetches first"
+        ),
         changes_remotes=True,
     ),
     RemoteChangeFixture(
@@ -500,7 +660,7 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[["config", "url.ssh://mirror/.insteadOf", "file:///"]],
         preview=[],
         action="unchanged",
-        detail="configured target matches",
+        detail="up to date",
         changes_remotes=False,
     ),
     RemoteChangeFixture(
@@ -509,7 +669,7 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[["commit", "--allow-empty", "--message", "local"]],
         preview=[],
         action="update",
-        detail="change origin from OLD to NEW; ahead by 1",
+        detail="change origin from OLD to NEW",
         changes_remotes=True,
     ),
     RemoteChangeFixture(
@@ -536,7 +696,7 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[],
         preview=[],
         action="unchanged",
-        detail="policy leaves checkout unchanged",
+        detail="up to date (drift: keep)",
         changes_remotes=False,
     ),
     RemoteChangeFixture(
@@ -545,7 +705,7 @@ REMOTE_CHANGE_FIXTURES = [
         prepare=[],
         preview=[],
         action="unchanged",
-        detail="policy leaves checkout unchanged",
+        detail="up to date (drift: warn)",
         changes_remotes=False,
     ),
 ]

@@ -17,7 +17,7 @@ import time
 import typing as t
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from libvcs import exc as vcs_exc
+from libvcs import SyncTarget, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
 
 from vcspull._internal.private_path import PrivatePath
@@ -310,6 +310,143 @@ def _exists(path: pathlib.Path) -> bool:
         return False
 
 
+def unreferenced_commits(
+    repo_path: pathlib.Path, revision: str = "HEAD"
+) -> list[tuple[str, str]]:
+    """Return the hash and subject of commits that only *revision* leads to.
+
+    Git deletes such commits after a while, once the checkout has moved on. The
+    newest comes first.
+    """
+    kept = ["--branches", "--tags", "--remotes"]
+    if revision != "HEAD":
+        kept.append("HEAD")
+    result = _run_git_command(
+        repo_path, "log", "--format=%H%x00%s", revision, "--not", *kept
+    )
+    if result is None:
+        return []
+    pairs = (line.split("\0", 1) for line in result.stdout.splitlines())
+    return [(commit, subject) for commit, subject in pairs]
+
+
+def left_commits_text(commits: list[tuple[str, str]]) -> str:
+    """Describe commits that a sync leaves without a branch or tag.
+
+    Examples
+    --------
+    >>> left_commits_text([("1f0c9d2ab4", "Try a cache"), ("77aa01c3de", "Tidy")])
+    'leaves 2 commits that no branch or tag holds, newest 1f0c9d2a "Try a cache"'
+    """
+    commit, subject = commits[0]
+    count = "1 commit" if len(commits) == 1 else f"{len(commits)} commits"
+    newest = "" if len(commits) == 1 else "newest "
+    return (
+        f'leaves {count} that no branch or tag holds, {newest}{commit[:8]} "{subject}"'
+    )
+
+
+def ref_label(position: PositionDict) -> str:
+    """Return the short name of what a checkout is on.
+
+    Examples
+    --------
+    >>> from libvcs.sync.base import WorkingCopyPosition
+    >>> def label(*args):
+    ...     return ref_label(dataclasses.asdict(WorkingCopyPosition(*args)))
+    >>> label("1f0c9d2ab4", "main", "branch", True)
+    'main'
+    >>> label("1f0c9d2ab4", "1f0c9d2ab4", "commit", False)
+    '1f0c9d2a'
+    >>> label("42", "https://svn.example.org/trunk", "url", False)
+    'r42'
+    """
+    if position["ref_kind"] == "commit":
+        return position["revision"][:8]
+    if position["ref_kind"] == "url":
+        return f"r{position['revision']}"
+    return position["ref_name"]
+
+
+def is_elsewhere(status: StatusResult) -> bool:
+    """Return whether the config asks for another branch, tag, or commit."""
+    position, target = status["position"], status["target_position"]
+    if position is None or target is None:
+        return False
+    if status["vcs"] == "svn":
+        return status["drifted"] is True
+    if target["follows"]:
+        names = [(ref["ref_name"], ref["ref_kind"]) for ref in (position, target)]
+        return names[0] != names[1]
+    return position["revision"] != target["revision"] or (
+        status["is_git"] and position["follows"]
+    )
+
+
+def count_commits(
+    repo_path: pathlib.Path, target: str, ref: str = "HEAD"
+) -> tuple[int, int] | None:
+    """Return how many commits *ref* is ahead of and behind *target*, in git."""
+    result = _run_git_command(
+        repo_path, "rev-list", "--left-right", "--count", f"{target}...{ref}"
+    )
+    parts = result.stdout.split() if result is not None else []
+    if len(parts) != 2 or not all(part.isdecimal() for part in parts):
+        return None
+    behind, ahead = map(int, parts)
+    return ahead, behind
+
+
+def describe_position(status: StatusResult) -> str:
+    """Say where a checkout is, compared with what ``vcspull sync`` checks out."""
+    position, target = status["position"], status["target_position"]
+    if position is None:
+        return "status unavailable"
+    if target is None:
+        if status["vcs"] == "svn":
+            return f"{ref_label(position)}; server not checked"
+        return f"on {ref_label(position)}"
+    if is_elsewhere(status):
+        return f"on {ref_label(position)}; config wants {ref_label(target)}"
+    if status["is_git"] and not status["configured_target"] and not target["follows"]:
+        return f"not on a branch ({ref_label(position)})"
+    ahead, behind = status["ahead"] or 0, status["behind"] or 0
+    if ahead and behind:
+        return f"diverged (ahead {ahead}, behind {behind})"
+    if ahead:
+        return f"ahead by {ahead}"
+    if behind:
+        return f"behind by {behind}"
+    if status["drifted"]:
+        return f"at {position['revision'][:8]}; newest is {target['revision'][:8]}"
+    return "up to date"
+
+
+def _missing_ref(target: SyncTarget | None, position: PositionDict) -> str:
+    """Say which branch, tag, or commit a git checkout does not have.
+
+    Examples
+    --------
+    >>> from libvcs.sync.base import SyncTarget
+    >>> _missing_ref(SyncTarget(tag="v2.0"), {})
+    "no tag 'v2.0' as of the last fetch"
+    >>> _missing_ref(None, {"ref_name": "topic"})
+    "no branch 'topic' on origin as of the last fetch"
+    """
+    if target is None:
+        kind, name = "branch", position["ref_name"]
+    else:
+        kind, name = next(
+            (kind, getattr(target, kind))
+            for kind in ("branch", "tag", "commit", "rev")
+            if getattr(target, kind) is not None
+        )
+    remote = (target.remote if target else None) or "origin"
+    where = f" on {remote}" if kind == "branch" else ""
+    kind = "revision" if kind == "rev" else kind
+    return f"no {kind} {str(name)!r}{where} as of the last fetch"
+
+
 def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
     """Check the status of a single repository.
 
@@ -363,8 +500,10 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         return status
 
     step = "configuration"
+    target: SyncTarget | None = None
     try:
         target, policy = checkout_settings(repo.get("working_copy"))
+        status["configured_target"] = target is not None
         status["policy"] = {
             "drift": policy.drift,
             "dirty": policy.dirty,
@@ -408,16 +547,21 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
         NotImplementedError,
         vcs_exc.LibVCSException,
     ) as error:
-        status["errors"].append({"step": step, "message": str(error)})
+        message = str(error)
+        position_read = status["position"]
+        if (
+            vcs == "git"
+            and step == "target"
+            and position_read is not None
+            and isinstance(error, vcs_exc.CommandError)
+        ):
+            message = _missing_ref(target, position_read)
+        status["errors"].append({"step": step, "message": message})
 
-    if detailed and vcs == "git":
-        counts = _run_git_command(
-            repo_path, "rev-list", "--left-right", "--count", "@{upstream}...HEAD"
-        )
+    if vcs == "git" and status["target_position"] is not None:
+        counts = count_commits(repo_path, status["target_position"]["revision"])
         if counts is not None:
-            parts = counts.stdout.strip().split()
-            if len(parts) == 2 and all(part.isdecimal() for part in parts):
-                status["behind"], status["ahead"] = map(int, parts)
+            status["ahead"], status["behind"] = counts
 
     return status
 
@@ -611,47 +755,38 @@ def _format_status_line(
         symbol = colors.error("✗")
         message = "missing"
         status_color = colors.error(message)
-    elif status.get("vcs") or status["is_git"]:
-        symbol = colors.success("✓")
-        clean_state = status["clean"]
-        ahead = status.get("ahead")
-        behind = status.get("behind")
-        if clean_state is None:
-            message = "status unavailable"
-            status_color = colors.warning(message)
-        elif clean_state is False:
-            message = "dirty"
-            status_color = colors.warning(message)
-        elif isinstance(ahead, int) and isinstance(behind, int):
-            if ahead > 0 and behind > 0:
-                message = f"diverged (ahead {ahead}, behind {behind})"
-                status_color = colors.warning(message)
-            elif ahead > 0:
-                message = f"ahead by {ahead}"
-                status_color = colors.info(message)
-            elif behind > 0:
-                message = f"behind by {behind}"
-                status_color = colors.warning(message)
-            else:
-                message = "up to date"
-                status_color = colors.success(message)
-        else:
-            message = "up to date" if clean_state else "dirty"
-            status_color = (
-                colors.success(message)
-                if clean_state in {True, None}
-                else colors.warning(message)
-            )
-    else:
+    elif status["vcs"] is None:
         symbol = colors.warning("⚠")
-        message = "not a supported VCS checkout"
-        status_color = colors.warning(message)
+        status_color = colors.warning("not a supported VCS checkout")
+    else:
+        notes = [describe_position(status)]
+        if status["clean"] is False:
+            notes = ["dirty", *(note for note in notes if note != "up to date")]
+        # The server of a Subversion checkout is only asked by sync.
+        errors = [
+            error["message"]
+            for error in status["errors"]
+            if status["vcs"] != "svn" or status["target_position"] is not None
+        ]
+        notes.extend(errors)
+        behind_only = bool(status["behind"]) and not status["ahead"]
+        if (
+            errors
+            or status["clean"] is not True
+            or (status["ahead"] and status["behind"] and not is_elsewhere(status))
+        ):
+            symbol, paint = "⚠", colors.warning
+        elif is_elsewhere(status) or behind_only:
+            symbol, paint = "~", colors.warning
+        else:
+            symbol, paint = "✓", colors.success
+        policy = status["policy"]
+        if symbol == "~" and policy is not None and policy["drift"] != "follow":
+            symbol, paint = "✓", colors.success
+            notes[-1] += f" (drift: {policy['drift']})"
+        symbol = paint(symbol)
+        status_color = paint("; ".join(notes))
 
-    drifted = status.get("drifted")
-    if drifted is True:
-        status_color += colors.warning("; target drifted")
-    elif status.get("errors"):
-        status_color += colors.warning("; target unavailable")
     formatter.emit_text(f"{symbol} {colors.info(name)}: {status_color}")
 
     if detailed:

@@ -1813,10 +1813,10 @@ def test_sync_dry_run_plan_human(
                 errors=sum(entry.action is PlanAction.ERROR for entry in plan_entries),
             )
 
-        async def _fake_plan(*args: object, **kwargs: object) -> PlanResult:
+        def _fake_plan(*args: object, **kwargs: object) -> PlanResult:
             return PlanResult(entries=plan_entries, summary=computed_summary)
 
-        monkeypatch.setattr(sync_module, "_build_plan_result_async", _fake_plan)
+        monkeypatch.setattr(sync_module, "_build_plan_result", _fake_plan)
 
     with contextlib.suppress(SystemExit):
         cli(cli_args)
@@ -2002,10 +2002,10 @@ def test_sync_dry_run_plan_machine(
                 errors=sum(entry.action is PlanAction.ERROR for entry in plan_entries),
             )
 
-        async def _fake_plan(*args: object, **kwargs: object) -> PlanResult:
+        def _fake_plan(*args: object, **kwargs: object) -> PlanResult:
             return PlanResult(entries=plan_entries, summary=computed_summary)
 
-        monkeypatch.setattr(sync_module, "_build_plan_result_async", _fake_plan)
+        monkeypatch.setattr(sync_module, "_build_plan_result", _fake_plan)
 
     with contextlib.suppress(SystemExit):
         cli(cli_args)

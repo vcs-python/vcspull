@@ -330,6 +330,9 @@ class PlanRenderOptions:
     relative_paths : bool
         Render paths relative to the workspace root (``--relative-paths``)
         instead of contracting the home directory to ``~``.
+    fetched : bool
+        Whether the plan asked the remotes (``--fetch``) or was told not to
+        (``--offline``). If neither, the plan ends with a note about ``--fetch``.
     """
 
     show_unchanged: bool = False
@@ -338,6 +341,7 @@ class PlanRenderOptions:
     long: bool = False
     verbosity: int = 0
     relative_paths: bool = False
+    fetched: bool = False
 
 
 @dataclass

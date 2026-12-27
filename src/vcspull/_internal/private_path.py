@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
+import shlex
 import typing as t
 
 if t.TYPE_CHECKING:
@@ -83,4 +85,36 @@ class PrivatePath(PrivatePathBase):
         return f"{self.__class__.__name__}({str(self)!r})"
 
 
-__all__ = ["PrivatePath"]
+def hide_home(text: str) -> str:
+    """Return *text* with the home directory as ``~`` in every path under it.
+
+    Examples
+    --------
+    >>> home = pathlib.Path.home()
+    >>> hide_home(f"git clone https://example.org/flask.git {home}/code/flask")
+    'git clone https://example.org/flask.git ~/code/flask'
+    >>> hide_home(f"{home}s/flask") == f"{home}s/flask"
+    True
+    """
+    home = str(pathlib.Path.home())
+    return re.sub(rf"(?<![\w/]){re.escape(home)}(?=/|\W|$)", "~", text)
+
+
+def shell_path(path: str | os.PathLike[str]) -> str:
+    """Return *path* for a command to paste, with the home directory as ``~``.
+
+    Examples
+    --------
+    >>> shell_path(pathlib.Path.home() / "code" / "flask")
+    '~/code/flask'
+    >>> shell_path(pathlib.Path.home() / "my code" / "flask")
+    "~/'my code/flask'"
+    """
+    text = str(PrivatePath(path))
+    home, separator, rest = text.partition("/")
+    if home == "~":  # A shell does not expand a quoted ~.
+        return home + separator + (shlex.quote(rest) if rest else "")
+    return shlex.quote(text)
+
+
+__all__ = ["PrivatePath", "hide_home", "shell_path"]

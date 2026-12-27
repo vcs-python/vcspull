@@ -774,7 +774,7 @@ def test_cli_status_concurrent_tty_progress_vt_snapshot(
     vt_factory: TerminalFactory,
     vt_snapshot: SnapshotAssertion,
 ) -> None:
-    """Concurrent ``vcspull status --detailed`` on a TTY renders ``Progress:`` row."""
+    """The ``Progress:`` row of ``vcspull status`` makes way for the results."""
     fake_home, cfg_file = _copy_deterministic_workspace(workspace_seed_dir, tmp_path)
     raw = _run_cli_into_stream(
         monkeypatch,
@@ -794,7 +794,8 @@ def test_cli_status_concurrent_tty_progress_vt_snapshot(
 
     term = vt_factory(rows=8, cols=74)
     term.feed(b"\x1b[20h" + raw)
-    assert "Progress: 1/1" in term.frame[0].text
+    assert b"Progress: 1/1" in raw
+    assert not any("Progress" in row.text for row in term.frame)
     assert term == vt_snapshot
 
 

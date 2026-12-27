@@ -110,8 +110,10 @@ def test_status_reports_native_subversion_state(
     (svn_repo.path / "unknown").unlink()
     plan = _build_plan_entry(repo, config=SyncPlanConfig(fetch=False, offline=True))
     assert plan.action is (
-        PlanAction.UNCHANGED if target == "current" else PlanAction.ERROR
+        PlanAction.UNCHANGED if target == "current" else PlanAction.UPDATE
     )
+    if target == "HEAD":
+        assert plan.detail == f"r{revision}; server not checked"
 
 
 @pytest.mark.parametrize(

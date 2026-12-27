@@ -49,6 +49,9 @@ class SyncOutcome:
         Retained recovery records discovered by post-failure inspection.
     worktree : dict[str, t.Any] | None
         Serialized worktree plan entry returned by a ``"worktree"`` worker.
+    left_commits : tuple[tuple[str, str], ...]
+        Hash and subject of commits that no branch or tag holds, which the sync
+        moved away from.
     """
 
     status: t.Literal["synced", "failed", "timed_out"]
@@ -58,6 +61,7 @@ class SyncOutcome:
     result: SyncResult | None = None
     retained_recoveries: tuple[SyncResult, ...] = ()
     worktree: dict[str, t.Any] | None = None
+    left_commits: tuple[tuple[str, str], ...] = ()
 
 
 class CancelFlag:

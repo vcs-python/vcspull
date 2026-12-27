@@ -28,7 +28,7 @@ from libvcs._internal.types import VCSLiteral
 
 from vcspull import exc
 from vcspull._internal import preview
-from vcspull._internal.private_path import PrivatePath
+from vcspull._internal.private_path import PrivatePath, hide_home, shell_path
 from vcspull._internal.sync import (
     RemoteChange,
     SyncExecution,
@@ -47,6 +47,7 @@ from vcspull._internal.sync_process import (
     run_sync_process,
 )
 from vcspull._internal.worktree_sync import (
+    WorktreeAction,
     WorktreeInterrupted,
     WorktreeSyncResult,
     plan_worktree_sync,
@@ -84,7 +85,18 @@ from ._output import (
 )
 from ._progress import SyncStatusIndicator, build_indicator, drain_complete_lines
 from ._workspaces import add_group_argument, drop_skipped, filter_by_workspace
-from .status import StatusResult, _exists, check_repo_status, map_in_threads
+from .status import (
+    StatusResult,
+    _exists,
+    check_repo_status,
+    count_commits,
+    describe_position,
+    is_elsewhere,
+    left_commits_text,
+    map_in_threads,
+    ref_label,
+    unreferenced_commits,
+)
 from .worktree import _emit_worktree_entry
 
 log = logging.getLogger(__name__)
@@ -112,6 +124,9 @@ PLAN_TIP_MESSAGE = (
     "Tip: run without --dry-run to apply. Use --show-unchanged to include ✓ rows."
 )
 PLAN_TIP_MESSAGE_FILTERED = "Tip: run without --dry-run to apply."
+PLAN_FETCH_MESSAGE = (
+    "Compared with the last fetch. Use --fetch to ask the remotes first."
+)
 
 DEFAULT_PLAN_CONCURRENCY = max(1, min(32, (os.cpu_count() or 4) * 2))
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -274,19 +289,28 @@ def _determine_plan_action(
     config: SyncPlanConfig,
 ) -> tuple[PlanAction, str | None]:
     """Decide which plan action applies to a repository."""
-    if not status.get("exists"):
+    if not status["exists"]:
         return PlanAction.CLONE, "missing"
+    if status["vcs"] is None:
+        return PlanAction.BLOCKED, "folder is not empty and not a checkout"
 
-    if errors := status.get("errors"):
-        return PlanAction.ERROR, str(errors[0]["message"])
+    position, target = status["position"], status["target_position"]
+    policy = status["policy"] or {"drift": "follow", "dirty": "abort"}
+    follow = policy["drift"] == "follow"
+    if errors := status["errors"]:
+        message = errors[0]["message"]
+        if errors[0]["step"] == "target":
+            if status["vcs"] == "svn":
+                return PlanAction.UPDATE, describe_position(status)
+            if status["configured_target"] and follow and not config.fetch:
+                return PlanAction.UPDATE, f"{message}; sync fetches first"
+        return PlanAction.ERROR, message
 
-    policy = status.get("policy") or {"drift": "follow", "dirty": "abort"}
-    if policy["drift"] in {"keep", "warn"}:
-        detail = "target drifted; " if status.get("drifted") else ""
-        return PlanAction.UNCHANGED, detail + "policy leaves checkout unchanged"
+    if not follow:
+        detail = f"{describe_position(status)} (drift: {policy['drift']})"
+        return PlanAction.UNCHANGED, detail
 
-    clean_state = status.get("clean")
-    if clean_state is False:
+    if status["clean"] is False:
         if policy["dirty"] == "abort":
             return PlanAction.BLOCKED, "working tree has local changes"
         detail = (
@@ -296,52 +320,22 @@ def _determine_plan_action(
         )
         return PlanAction.UPDATE, detail
 
-    position = status.get("position")
-    target = status.get("target_position")
-    ahead = status.get("ahead")
-    behind = status.get("behind")
-    if (
-        not status.get("configured_target")
-        and isinstance(ahead, int)
-        and isinstance(behind, int)
-        and ahead > 0
-    ):
-        detail = (
-            f"diverged (ahead {ahead}, behind {behind})"
-            if behind
-            else f"ahead by {ahead}"
-        )
-        return PlanAction.BLOCKED, detail
-    if position and target:
-        if status["drifted"] is None:
-            return PlanAction.ERROR, "configured target state is unknown"
-        attachment_changes = (
-            target["follows"]
-            and (
-                position["ref_name"] != target["ref_name"]
-                or position["ref_kind"] != target["ref_kind"]
-            )
-        ) or (status.get("is_git") and not target["follows"] and position["follows"])
-        if status["drifted"] or attachment_changes:
-            return PlanAction.UPDATE, "follow configured target"
-        return PlanAction.UNCHANGED, "configured target matches"
-
-    if not status.get("is_git"):
-        return PlanAction.UPDATE, "non-git VCS (detailed plan not available)"
-
-    if isinstance(ahead, int) and isinstance(behind, int):
-        if ahead > 0 and behind > 0:
-            return PlanAction.BLOCKED, f"diverged (ahead {ahead}, behind {behind})"
-        if behind > 0:
-            return PlanAction.UPDATE, f"behind {behind}"
-        if ahead > 0:
-            return PlanAction.BLOCKED, f"ahead by {ahead}"
-        return PlanAction.UNCHANGED, "up to date"
-
-    if config.offline:
-        return PlanAction.UPDATE, "remote state unknown (offline)"
-
-    return PlanAction.UPDATE, "remote state unknown; use --fetch"
+    if position is None or target is None:
+        return PlanAction.ERROR, "status unavailable"
+    if is_elsewhere(status):
+        return PlanAction.UPDATE, f"{ref_label(position)} → {ref_label(target)}"
+    detail = describe_position(status)
+    if status["is_git"]:
+        ahead, behind = status["ahead"], status["behind"]
+        if ahead and behind and target["follows"]:
+            return PlanAction.BLOCKED, detail
+        if behind:
+            return PlanAction.UPDATE, detail
+        if ahead:
+            detail += " (not pushed)"
+    elif status["drifted"]:
+        return PlanAction.UPDATE, detail
+    return PlanAction.UNCHANGED, detail
 
 
 def _planned_remote_changes(repo: ConfigDict) -> list[RemoteChange]:
@@ -395,6 +389,25 @@ def _update_summary(summary: PlanSummary, action: PlanAction) -> None:
         summary.errors += 1
 
 
+def _check_switch(
+    repo_path: pathlib.Path, status: StatusResult, detail: str | None
+) -> tuple[PlanAction, str | None]:
+    """Add what a switch to another branch or tag of a git checkout runs into."""
+    position, target = status["position"], status["target_position"]
+    if position is None or target is None or not is_elsewhere(status):
+        return PlanAction.UPDATE, detail
+    if target["follows"]:
+        branch = target["ref_name"]
+        counts = count_commits(repo_path, target["revision"], f"refs/heads/{branch}")
+        if counts and all(counts):
+            ahead, behind = counts
+            text = f"{branch} has diverged (ahead {ahead}, behind {behind})"
+            return PlanAction.BLOCKED, text
+    if not position["follows"] and (left := unreferenced_commits(repo_path)):
+        detail = f"{detail}; {left_commits_text(left)}"
+    return PlanAction.UPDATE, detail
+
+
 def _build_plan_entry(
     repo: ConfigDict,
     *,
@@ -416,11 +429,16 @@ def _build_plan_entry(
 
     action: PlanAction
     detail: str | None
-    if not fetch_ok:
+    policy = status["policy"]
+    if not fetch_ok and (policy is None or policy["drift"] == "follow"):
         action = PlanAction.ERROR
         detail = fetch_error or "failed to refresh remotes"
     else:
         action, detail = _determine_plan_action(status, config=config)
+        if status["exists"] and status["vcs"] is None and not any(repo_path.iterdir()):
+            action, detail = PlanAction.CLONE, "empty folder"
+        if action is PlanAction.UPDATE and status["is_git"]:
+            action, detail = _check_switch(repo_path, status, detail)
         if changes:
             action, detail = _add_remote_changes(status, action, detail, changes)
 
@@ -490,8 +508,6 @@ def _format_detail_text(
     extra_bits: list[str] = []
 
     if include_extras:
-        if entry.action is PlanAction.UPDATE and entry.behind:
-            extra_bits.append(f"behind {entry.behind}")
         if entry.action is PlanAction.CLONE and entry.url:
             extra_bits.append(entry.url)
         if entry.action is PlanAction.BLOCKED and entry.error:
@@ -541,9 +557,19 @@ def _render_plan(
         formatter.emit_text(colors.warning("No repositories matched the criteria."))
         return
 
+    tip = (
+        PLAN_TIP_MESSAGE_FILTERED
+        if render_options.has_explicit_patterns
+        else PLAN_TIP_MESSAGE
+    )
+    if not render_options.fetched and any(
+        entry.action is not PlanAction.CLONE for entry in plan.entries
+    ):
+        tip += f"\n{PLAN_FETCH_MESSAGE}"
+
     if render_options.summary_only:
         if dry_run:
-            formatter.emit_text(colors.muted(PLAN_TIP_MESSAGE))
+            formatter.emit_text(colors.muted(tip))
         return
 
     display_entries = _filter_entries_for_display(
@@ -562,7 +588,7 @@ def _render_plan(
     if not display_entries:
         formatter.emit_text(colors.muted("All repositories are up to date."))
         if dry_run:
-            formatter.emit_text(colors.muted(PLAN_TIP_MESSAGE))
+            formatter.emit_text(colors.muted(tip))
         return
 
     formatter.emit_text("")
@@ -629,11 +655,6 @@ def _render_plan(
                     formatter.emit_text(f"    {colors.muted(msg)}")
 
     if dry_run:
-        tip = (
-            PLAN_TIP_MESSAGE_FILTERED
-            if render_options.has_explicit_patterns
-            else PLAN_TIP_MESSAGE
-        )
         formatter.emit_text(colors.muted(tip))
 
 
@@ -750,35 +771,35 @@ def create_sync_subparser(parser: argparse.ArgumentParser) -> argparse.ArgumentP
     parser.add_argument(
         "--show-unchanged",
         action="store_true",
-        help="include repositories that are already up to date",
+        help="with --dry-run: include repositories that are already up to date",
     )
     parser.add_argument(
         "--summary-only",
         action="store_true",
         dest="summary_only",
-        help="print only the plan summary line",
+        help="with --dry-run: print only the plan summary line",
     )
     parser.add_argument(
         "--long",
         action="store_true",
         dest="long_view",
-        help="show extended details for each repository",
+        help="with --dry-run: show extended details for each repository",
     )
     parser.add_argument(
         "--relative-paths",
         action="store_true",
         dest="relative_paths",
-        help="display repository paths relative to the workspace root",
+        help="with --dry-run: show paths relative to the workspace root",
     )
     parser.add_argument(
         "--fetch",
         action="store_true",
-        help="refresh remote tracking information before planning",
+        help="with --dry-run: ask the remotes before planning (sync always does)",
     )
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="skip network access while planning (overrides --fetch)",
+        help="with --dry-run: stay off the network (overrides --fetch)",
     )
     parser.add_argument(
         "-v",
@@ -1213,7 +1234,9 @@ def _sync_repo_with_watchdog(
     cancel_event: CancelFlag | None = None,
 ) -> _SyncOutcome:
     """Run sync in an owned process and stop its descendants before returning."""
-    return run_sync_process(
+    repo_path = _get_repo_path(repo)
+    detached = _read_detached_head(repo_path)
+    outcome = run_sync_process(
         repo,
         progress_callback=progress_callback,
         timeout=timeout,
@@ -1221,6 +1244,19 @@ def _sync_repo_with_watchdog(
         yes=yes,
         cancel_event=cancel_event,
     )
+    if detached and outcome.status == "synced":
+        left = tuple(unreferenced_commits(repo_path, detached))
+        return dataclasses.replace(outcome, left_commits=left)
+    return outcome
+
+
+def _read_detached_head(repo_path: pathlib.Path) -> str | None:
+    """Return the commit of a git checkout that is not on a branch, else ``None``."""
+    try:
+        head = (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return None if head.startswith("ref:") else head
 
 
 def _emit_rerun_recipe(
@@ -1283,7 +1319,7 @@ def _emit_rerun_recipe(
         *,
         verbose: bool,
     ) -> str:
-        workspace_arg = f"--workspace {shlex.quote(str(PrivatePath(workspace_root)))}"
+        workspace_arg = f"--workspace {shell_path(workspace_root)}"
         flag_str = f"--timeout {suggested_timeout}" + (" -vv" if verbose else "")
         prefix = f"    vcspull sync {workspace_arg} {flag_str}"
         if len(repos) <= preview.LIST_PREVIEW_LIMIT:
@@ -1336,10 +1372,9 @@ def _emit_rerun_recipe(
         f"({colors.muted('these should return in under 10s')}):",
     )
     for repo in shown_probes:
-        display_path = str(PrivatePath(repo.path))
         formatter.emit_text(
             f"    GIT_TERMINAL_PROMPT=0 timeout 10 "
-            f"git -C {shlex.quote(display_path)} fetch --dry-run",
+            f"git -C {shell_path(repo.path)} fetch --dry-run",
         )
     if remaining_probes > 0:
         more_probes = preview.more_noun(
@@ -1401,10 +1436,9 @@ def _looks_like_branch_error(err_msg: str, *, has_rev: bool) -> bool:
         True if the failure resembles a missing branch or revision.
     """
     lowered = err_msg.lower()
-    if has_rev and (
-        "git checkout" in lowered
-        or ("git rev-parse" in lowered and "needed a single revision" in lowered)
-    ):
+    if has_rev and "git checkout" in lowered:
+        return True
+    if "git rev-parse" in lowered and "needed a single revision" in lowered:
         return True
     return any(signature in lowered for signature in _BRANCH_ERROR_SIGNATURES)
 
@@ -1452,6 +1486,42 @@ def _list_remote_branches(repo_path: pathlib.Path) -> list[str]:
     return branches
 
 
+def _failure_hint(repo: ConfigDict, err_msg: str) -> str | None:
+    """Return what the user can do about a sync that stopped to protect their work.
+
+    Examples
+    --------
+    >>> repo = {"path": pathlib.Path.home() / "code" / "flask", "vcs": "git"}
+    >>> _failure_hint(repo, "dirty: working copy has local changes")
+    "Commit or stash them, or set 'dirty: preserve' to carry them over: \
+cd ~/code/flask && git status"
+    >>> _failure_hint(repo, "fetch: timed out") is None
+    True
+    """
+    repo_path = _get_repo_path(repo)
+    path = shell_path(repo_path)
+    if "working copy has local changes" in err_msg:
+        vcs = repo.get("vcs") or "git"
+        return (
+            "Commit or stash them, or set 'dirty: preserve' to carry them over: "
+            f"cd {path} && {vcs} status"
+        )
+    if "fast-forward required" in err_msg:
+        target = repo.get("working_copy", {})
+        remote = target.get("remote") or "origin"
+        branch = target.get("branch") or "BRANCH"
+        with contextlib.suppress(OSError):
+            head = (repo_path / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+            branch = target.get("branch") or head.removeprefix("ref: refs/heads/")
+        return (
+            f"You and {remote} both have new commits. Rebase or merge yours, "
+            f"then sync again: git -C {path} rebase {remote}/{branch}"
+        )
+    if "already exists and is not an empty directory" in err_msg:
+        return f"{path} is not a checkout. Move it away, then sync again."
+    return None
+
+
 def _emit_branch_error_guidance(
     formatter: OutputFormatter,
     colors: Colors,
@@ -1480,7 +1550,6 @@ def _emit_branch_error_guidance(
         return
 
     repo_path = pathlib.Path(str(repo.get("path", "")))
-    display_path = str(PrivatePath(repo_path))
 
     formatter.emit_text("")
     if rev:
@@ -1494,7 +1563,7 @@ def _emit_branch_error_guidance(
         )
     formatter.emit_text(
         f"    Select a branch with {colors.muted('working_copy.branch')}, or run "
-        f"{colors.muted(f'git -C {shlex.quote(display_path)} checkout <branch>')}",
+        f"{colors.muted(f'git -C {shell_path(repo_path)} checkout <branch>')}",
     )
 
     branches = _list_remote_branches(repo_path)
@@ -1620,6 +1689,11 @@ def sync(
             teardown_file_logger(log_file_handler)
 
 
+def _is_path_term(term: str) -> bool:
+    """Return whether a ``sync`` term selects by path, not by name or URL."""
+    return term.startswith(("./", "/", "~", "$HOME"))
+
+
 def _sync_impl(
     *,
     repo_patterns: list[str],
@@ -1653,6 +1727,12 @@ def _sync_impl(
     Kept separate so log-file teardown runs through ``finally`` regardless of
     where the caller exits the sync.
     """
+    if offline and not dry_run:
+        msg = "--offline needs --dry-run: a sync asks the remotes"
+        if parser is not None:
+            parser.error(msg)
+        raise SystemExit(msg)
+
     # Show help if nothing is selected
     if not repo_patterns and not sync_all and not groups:
         if parser is not None:
@@ -1679,6 +1759,7 @@ def _sync_impl(
         long=long_view,
         verbosity=verbosity_level,
         relative_paths=relative_paths,
+        fetched=fetch or offline,
     )
     plan_config = SyncPlanConfig(
         fetch=bool(fetch and not offline),
@@ -1687,13 +1768,7 @@ def _sync_impl(
     )
 
     name_terms = (
-        ()
-        if sync_all
-        else tuple(
-            p
-            for p in (repo_patterns or ())
-            if not p.startswith(("./", "/", "~", "$HOME", "http", "git", "svn", "hg"))
-        )
+        () if sync_all else tuple(p for p in repo_patterns if not _is_path_term(p))
     )
     configs = load_scoped_configs(
         config,
@@ -1719,22 +1794,21 @@ def _sync_impl(
         found_repos = list(configs)
     else:
         for repo_pattern in repo_patterns:
-            path, vcs_url, name = None, None, None
-            if any(repo_pattern.startswith(n) for n in ["./", "/", "~", "$HOME"]):
-                path = repo_pattern
-            elif any(repo_pattern.startswith(n) for n in ["http", "git", "svn", "hg"]):
-                vcs_url = repo_pattern
+            if _is_path_term(repo_pattern):
+                found = filter_repos(configs, path=repo_pattern)
             else:
-                name = repo_pattern
-
-            found = filter_repos(configs, path=path, vcs_url=vcs_url, name=name)
+                is_url = repo_pattern.startswith(("http", "git", "svn", "hg"))
+                found = filter_repos(
+                    configs,
+                    vcs_url=repo_pattern if is_url else None,
+                    name=repo_pattern,  # which may be git or httpx
+                )
             if not found:
-                search_term = name or path or vcs_url or repo_pattern
-                log.debug('No repo found in config(s) for "%s"', search_term)
+                log.debug('No repo found in config(s) for "%s"', repo_pattern)
                 if not summary_only:
                     formatter.emit_text(
                         f"{colors.error('✗')} "
-                        f"{NO_REPOS_FOR_TERM_MSG.format(name=search_term)}{within}",
+                        f"{NO_REPOS_FOR_TERM_MSG.format(name=repo_pattern)}{within}",
                     )
                 unmatched_count += 1
             found_repos.extend(found)
@@ -1795,6 +1869,7 @@ def _sync_impl(
             total_repos=total_repos,
         )
 
+        problems = plan_result.summary.errors + plan_result.summary.blocked
         # Show worktree plans if --include-worktrees is set
         if include_worktrees:
             for repo in found_repos:
@@ -1812,8 +1887,16 @@ def _sync_impl(
 
                 for entry in wt_entries:
                     _emit_worktree_entry(entry, formatter, colors)
+                    problems += entry.action in {
+                        WorktreeAction.BLOCKED,
+                        WorktreeAction.ERROR,
+                    }
 
         formatter.finalize()
+        if exit_on_error and (problems or unmatched_count):
+            if parser is not None:
+                parser.exit(status=1, message=EXIT_ON_ERROR_MSG)
+            raise SystemExit(EXIT_ON_ERROR_MSG)
         return
 
     if total_repos == 0:
@@ -2093,6 +2176,8 @@ def _record_repo_outcome(
         event["retained_recoveries"] = [
             sync_result_data(result) for result in outcome.retained_recoveries
         ]
+    if outcome.left_commits:
+        event["left_commits"] = [commit for commit, _ in outcome.left_commits]
 
     if outcome.status == "timed_out":
         summary["timed_out"] += 1
@@ -2125,7 +2210,7 @@ def _record_repo_outcome(
         summary["failed"] += 1
         err = outcome.error
         raw_err = (str(err).strip() if err is not None else "") or "unknown error"
-        err_msg = raw_err.removeprefix(f"Sync failed for {repo_name}: ")
+        err_msg = hide_home(raw_err.removeprefix(f"Sync failed for {repo_name}: "))
         event["status"] = "error"
         event["error"] = err_msg
         if outcome.captured_output:
@@ -2152,6 +2237,8 @@ def _record_repo_outcome(
                 repo=repo,
                 err_msg=err_msg,
             )
+            if hint := _failure_hint(repo, err_msg):
+                formatter.emit_text(f"{colors.info('→')} {hint}")
         return True
 
     summary["synced"] += 1
@@ -2164,6 +2251,20 @@ def _record_repo_outcome(
     formatter.emit(event)
     if not wrote_final:
         formatter.emit_text(permanent)
+    if left := outcome.left_commits:
+        path = shell_path(display_repo_path)
+        formatter.emit_text(
+            f"  {colors.warning('⚠')} This {left_commits_text(list(left))}. To keep "
+            f"{'it' if len(left) == 1 else 'them'}: "
+            f"git -C {path} branch NAME {left[0][0][:8]}"
+        )
+    working_copy = repo.get("working_copy") or {}
+    if working_copy.get("sync", {}).get("drift") == "warn":
+        status = check_repo_status(repo)
+        if status["drifted"]:
+            formatter.emit_text(
+                f"  {colors.warning('⚠')} {describe_position(status)} (drift: warn)"
+            )
     _emit_recoveries(formatter, outcome)
     return False
 
