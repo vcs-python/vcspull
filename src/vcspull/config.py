@@ -101,6 +101,37 @@ ScopeLabel: t.TypeAlias = t.Literal["system", "user", "project", "explicit"]
 GroupNames: t.TypeAlias = list[str] | tuple[str, ...]
 
 
+def _checkout_as_written(repo: ConfigDict, cwd: pathlib.Path) -> pathlib.Path:
+    """Return the checkout of *repo*, as the file has it if its home is unknown.
+
+    For commands that only show an entry, which an unknown user must not stop.
+
+    Examples
+    --------
+    >>> _checkout_as_written({"path": pathlib.Path("~nosuchuser/x")}, tmp_path)
+    PosixPath('~nosuchuser/x')
+    """
+    try:
+        return entry_directory(repo, cwd)
+    except exc.UnknownHomeError:
+        return pathlib.Path(repo["path"])
+
+
+def _root_as_written(repo: ConfigDict, cwd: pathlib.Path) -> pathlib.Path:
+    """Return the workspace root of *repo*, as the file has it if it is unknown.
+
+    Examples
+    --------
+    >>> _root_as_written({"workspace_root": "~nosuchuser/code/"}, tmp_path)
+    PosixPath('~nosuchuser/code')
+    """
+    root = pathlib.Path(repo["workspace_root"])
+    try:
+        return expand_dir(root, cwd=cwd)
+    except exc.UnknownHomeError:
+        return root
+
+
 def _unknown_home_in_entry(
     error: exc.UnknownHomeError,
     file: pathlib.Path,
@@ -1349,6 +1380,12 @@ def _merge_files(
     }
     texts_by_real = {os.path.realpath(f): text for f, text in (texts or {}).items()}
 
+    def keep_worktrees(repo: ConfigDict) -> None:
+        # By checkout, because entries of different names can share one.
+        skipped_worktrees.setdefault(_checkout_as_written(repo, cwd), []).extend(
+            _worktree_destinations(repo.get("worktrees"), _root_as_written(repo, cwd))
+        )
+
     for file in files:
         if isinstance(file, str):
             file = pathlib.Path(file)
@@ -1395,10 +1432,7 @@ def _merge_files(
             key = _identity(repo)
             displaced = merged.get(key)
             if "skip_reason" in repo:
-                root = expand_dir(pathlib.Path(repo["workspace_root"]), cwd=cwd)
-                skipped_worktrees.setdefault(entry_directory(repo, cwd), []).extend(
-                    _worktree_destinations(repo.get("worktrees"), root)
-                )
+                keep_worktrees(repo)
                 skipped_groups.setdefault(key, {}).update(
                     dict.fromkeys(repo.get("groups", []), repo["skip_reason"])
                 )
@@ -1475,9 +1509,8 @@ def _merge_files(
                 *details,
             )
     if any(skipped_worktrees.values()):
-        # By checkout, because entries of different names can share one.
         for key, repo in merged.items():
-            if paths := skipped_worktrees.get(entry_directory(repo, cwd)):
+            if paths := skipped_worktrees.get(_checkout_as_written(repo, cwd)):
                 merged[key] = copy.copy(repo)
                 merged[key]["skipped_worktrees"] = paths
     for key, named in skipped_groups.items():
@@ -1604,10 +1637,7 @@ def _lost_group_notices(
     for origin, definition in definitions:
         if origin != file and lost.isdisjoint(definition["groups"]):
             continue
-        try:
-            checkout = entry_directory(definition, cwd)
-        except exc.UnknownHomeError:
-            checkout = pathlib.Path(definition["path"])
+        checkout = _checkout_as_written(definition, cwd)
         scope = scope_labels.get(origin)
         holders.append(
             _holder_of(definition, "name", origin, scope, cwd, checkout=checkout)

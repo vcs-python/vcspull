@@ -1004,6 +1004,46 @@ def test_commands_that_write_accept_the_home_of_another_machines_user(
     assert "'app' -> path: no home directory for '~nosuch" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("root", "entries", "commands"),
+    [
+        (
+            "~/code/",
+            (
+                f"django: {{repo: {DJANGO}, path: ~nosuchuser/django}}, "
+                f"flask: {{repo: {FLASK}, worktrees: [{{dir: ../f, tag: 3.0.0}}]{{}}}}"
+            ),
+            ["list", "status", "search o"],
+        ),
+        (
+            "~nosuchuser/code/",
+            (
+                f"django: {{repo: {DJANGO}, path: ~/django}}, "
+                f"flask: {{repo: {FLASK}, path: ~/flask{{}}}}"
+            ),
+            ["list", "status"],
+        ),
+    ],
+    ids=["path-of-another-entry", "root-with-paths"],
+)
+def test_condition_does_not_stop_a_command_over_an_unknown_home(
+    root: str,
+    entries: str,
+    commands: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """These commands show an entry in such a home, with or without ``if:``."""
+    path = home / ".vcspull.yaml"
+    for condition in ("", ", if: {username: nosuchuser}"):
+        write_config(path, f"{root}: {{{entries.replace('{}', condition)}}}\n")
+        for command in commands:
+            cli(command.split())
+            output = capsys.readouterr().out
+            assert "django" in output
+            assert "flask" in output
+
+
 def test_unknown_home_is_reported_in_the_definition_that_applies(
     home: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
