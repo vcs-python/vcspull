@@ -58,7 +58,10 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
         "--file",
         dest="config",
         metavar="FILE",
-        help="path to config file (default: ~/.vcspull.yaml, else ./.vcspull.yaml)",
+        help=(
+            "path to config file "
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+        ),
     )
     parser.add_argument(
         "--write",

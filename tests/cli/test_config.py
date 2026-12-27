@@ -1057,6 +1057,18 @@ def test_two_home_dotfiles_are_both_named(
         assert printed.err == f"vcspull: {message}"
 
 
+@pytest.mark.parametrize("command", ["add", "discover", "fmt", "migrate", "import"])
+def test_help_names_both_home_files(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default for ``--file`` is whichever home file exists."""
+    arguments = [command, "github"] if command == "import" else [command]
+    with contextlib.suppress(SystemExit):
+        cli([*arguments, "--help"])
+    printed = " ".join(capsys.readouterr().out.split())
+    assert "(default: ~/.vcspull.yaml or .json" in printed
+
+
 @pytest.mark.parametrize("command", ["list", "fmt"])
 @pytest.mark.parametrize("root", ["2026", "2026-01-01", "on", "null"])
 def test_workspace_root_that_is_not_text_is_named(

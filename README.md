@@ -160,7 +160,7 @@ $ vcspull discover ~/code --recursive
 The scan shows each repository before import unless you opt into `--yes`.
 Each repository is added under the directory that holds it. Add
 `--workspace ~/code/` to put them all under one workspace root, or
-`-f/--file` to write somewhere other than the default `~/.vcspull.yaml`.
+`-f/--file` to write somewhere other than the default, `~/.vcspull.yaml` or `~/.vcspull.json`.
 Duplicate workspace roots are merged by default; include `--no-merge` to
 keep them separate while you review the log.
 
