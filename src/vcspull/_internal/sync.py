@@ -8,6 +8,7 @@ import datetime as dt
 import os
 import pathlib
 import re
+import subprocess
 import typing as t
 
 from libvcs import BaseSync, RecoveryToken, SyncPolicy, SyncResult, SyncTarget
@@ -264,3 +265,67 @@ def require_discard_authorization(policy: SyncPolicy, *, allow_discard: bool) ->
     if policy.dirty == "discard" and not allow_discard:
         message = "dirty: discard requires --yes before synchronization"
         raise exc.VCSPullError(message)
+
+
+#: What ``.git`` holds while a command that sync won't interrupt is unfinished.
+_UNFINISHED_GIT: t.Final = {
+    "index.lock": "another git command is running",
+    "MERGE_HEAD": "merge in progress",
+    "CHERRY_PICK_HEAD": "cherry-pick in progress",
+    "REVERT_HEAD": "revert in progress",
+    "rebase-merge": "rebase in progress",
+    "rebase-apply": "rebase in progress",
+    "sequencer": "cherry-pick or revert in progress",
+}
+
+
+def unfinished_git_command(repo_path: pathlib.Path) -> str | None:
+    """Return the git command that a checkout is in the middle of."""
+    git_dir = repo_path / ".git"
+    for name, text in _UNFINISHED_GIT.items():
+        if (git_dir / name).exists():
+            return text
+    return None
+
+
+#: The folder, or in a git worktree the file, that makes a folder a checkout.
+_METADATA: t.Final = frozenset({".git", ".hg", ".svn"})
+
+
+def find_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
+    """Return a checkout inside *repo_path* that isn't one of its git submodules.
+
+    libvcs refuses to sync a checkout with another one inside it, ignored or not.
+    """
+    submodules: set[pathlib.Path] | None = None
+    for folder, dirs, files in os.walk(repo_path):
+        path = pathlib.Path(folder)
+        found = _METADATA.intersection(dirs) or _METADATA.intersection(files)
+        if path != repo_path and found:
+            if submodules is None:
+                submodules = _submodule_paths(repo_path)
+            if path not in submodules:
+                return path
+            dirs.clear()
+        dirs[:] = sorted(set(dirs) - _METADATA)
+    return None
+
+
+def _submodule_paths(repo_path: pathlib.Path) -> set[pathlib.Path]:
+    """Return where the submodules of a git checkout are."""
+    try:
+        listing = subprocess.run(
+            ["git", "ls-files", "--stage", "-z"],
+            cwd=repo_path,
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=True,
+        ).stdout
+    except (subprocess.CalledProcessError, OSError):
+        return set()
+    return {
+        repo_path / entry.partition("\t")[2]
+        for entry in listing.split("\0")
+        if entry.startswith("160000 ")
+    }

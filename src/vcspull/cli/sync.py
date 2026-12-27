@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import collections.abc
 import contextlib
 import copy
@@ -34,10 +35,12 @@ from vcspull._internal.sync import (
     SyncExecution,
     checkout_settings,
     create_sync_project,
+    find_inner_checkout,
     format_recovery_lines,
     remote_changes,
     require_discard_authorization,
     sync_result_data,
+    unfinished_git_command,
 )
 from vcspull._internal.sync_process import (
     CancelFlag,
@@ -421,6 +424,15 @@ def _check_switch(
     return PlanAction.UPDATE, detail
 
 
+def _refusal(repo_path: pathlib.Path) -> str | None:
+    """Say why sync won't touch a checkout, wherever the config wants it."""
+    if unfinished := unfinished_git_command(repo_path):
+        return unfinished
+    if inner := find_inner_checkout(repo_path):
+        return f"has another checkout inside: {inner.relative_to(repo_path)}"
+    return None
+
+
 def _build_plan_entry(
     repo: ConfigDict,
     *,
@@ -454,6 +466,8 @@ def _build_plan_entry(
             action, detail = _check_switch(repo_path, status, detail)
         if changes:
             action, detail = _add_remote_changes(status, action, detail, changes)
+        if status["vcs"] is not None and (reason := _refusal(repo_path)):
+            action, detail = PlanAction.BLOCKED, reason
 
     position = status.get("position")
     target_position = status.get("target_position")
@@ -1528,6 +1542,15 @@ cd ~/code/flask && git status"
         )
     if "already exists and is not an empty directory" in err_msg:
         return f"{path} is not a checkout. Move it away, then sync again."
+    if "nested repository prevents" in err_msg:
+        inner = find_inner_checkout(repo_path) or repo_path / "..."
+        return (
+            f"{shell_path(inner)} is a checkout inside this one, and vcspull can't "
+            f"sync around it. Move it out of {path}, then sync again."
+        )
+    if "native Git activity prevents" in err_msg:
+        unfinished = unfinished_git_command(repo_path) or "git command in progress"
+        return f"Finish or abort it first ({unfinished}): git -C {path} status"
     return None
 
 
@@ -1920,6 +1943,7 @@ def _sync_impl(
         return
 
     is_human = formatter.mode == OutputMode.HUMAN
+    found_repos = _outer_checkouts_first(found_repos)
     effective_jobs = 1 if jobs <= 1 else min(jobs, len(found_repos))
 
     summary = {
@@ -2410,6 +2434,25 @@ def _run_sync_loop(
                 return
 
 
+def _outer_checkouts_first(repos: list[ConfigDict]) -> list[ConfigDict]:
+    """Order a checkout before the ones inside it, and keep the rest as listed.
+
+    Cloning ``~/code/app/plugin`` creates ``~/code/app``, and ``git clone`` refuses
+    a folder that has something in it.
+
+    Examples
+    --------
+    >>> repos = [{"path": f"/code/{name}"} for name in ("app/plugin", "zlib", "app")]
+    >>> [repo["path"] for repo in _outer_checkouts_first(repos)]
+    ['/code/zlib', '/code/app', '/code/app/plugin']
+    """
+    paths = {pathlib.Path(repo["path"]) for repo in repos}
+    return sorted(
+        repos,
+        key=lambda repo: len(paths.intersection(pathlib.Path(repo["path"]).parents)),
+    )
+
+
 def _run_sync_parallel(
     *,
     found_repos: list[ConfigDict],
@@ -2529,31 +2572,34 @@ def _run_sync_parallel(
     for thread in threads:
         thread.start()
 
-    repo_iter = iter(found_repos)
+    waiting = collections.deque(found_repos)
+    idle_slots = collections.deque(range(effective_jobs))
+    syncing: set[pathlib.Path] = set()
     dispatched = 0
     handled = 0
     stopping = False
 
-    def _dispatch_next(slot_id: int) -> bool:
+    def _dispatch() -> None:
+        """Fill idle slots; a checkout waits for the one that it is inside."""
         nonlocal dispatched
-        repo = next(repo_iter, None)
-        if repo is None:
-            return False
-        repo_name = str(repo.get("name", "unknown"))
-        summary["total"] += 1
-        indicator.heartbeat()
-        indicator.start_slot(slot_id, repo_label(repo_name, repo.get("alias")))
-        task_queue.put((slot_id, repo))
-        dispatched += 1
-        return True
+        while waiting and idle_slots:
+            path = pathlib.Path(waiting[0]["path"])
+            if not syncing.isdisjoint(path.parents):
+                return
+            repo = waiting.popleft()
+            slot_id = idle_slots.popleft()
+            syncing.add(path)
+            repo_name = str(repo.get("name", "unknown"))
+            summary["total"] += 1
+            indicator.heartbeat()
+            indicator.start_slot(slot_id, repo_label(repo_name, repo.get("alias")))
+            task_queue.put((slot_id, repo))
+            dispatched += 1
 
     interrupted = False
     pending_fatal: BaseException | None = None
     try:
-        for slot_id in range(effective_jobs):
-            if not _dispatch_next(slot_id):
-                break
-
+        _dispatch()
         while handled < dispatched:
             while handled == len(finished) and not cancel_event.is_set():
                 try:
@@ -2614,8 +2660,10 @@ def _run_sync_parallel(
             if exit_on_error and (repo_failed or wt_failed):
                 stopping = True
 
+            syncing.discard(pathlib.Path(done.repo["path"]))
+            idle_slots.append(done.slot_id)
             if not stopping and not cancel_event.is_set():
-                _dispatch_next(done.slot_id)
+                _dispatch()
     except KeyboardInterrupt:
         interrupted = True
     finally:

@@ -1137,6 +1137,42 @@ def test_parallel_human_mode_six_repos_jobs_two(
     assert "Summary: 6 repos, 6 synced, 0 failed" in out
 
 
+@pytest.mark.parametrize("jobs", [1, 2, 8])
+def test_a_checkout_is_synced_before_the_ones_inside_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: pathlib.Path,
+    jobs: int,
+) -> None:
+    """An inner checkout waits, as its clone would create the outer folder."""
+    from libvcs import SyncResult
+
+    names = ("app/plugin", "zlib", "app", "flask")
+    repos = [
+        {
+            "name": name,
+            "path": str(tmp_path / name),
+            "url": f"git+https://example.com/{name}.git",
+            "workspace_root": str(tmp_path),
+        }
+        for name in names
+    ]
+    monkeypatch.setattr(sync_module, "load_scoped_configs", lambda *_a, **_kw: repos)
+    events: list[tuple[str, str]] = []
+
+    def _fake_watchdog(repo: ConfigDict, **_kwargs: object) -> sync_process.SyncOutcome:
+        events.append(("start", str(repo["name"])))
+        time.sleep(0.05)
+        events.append(("end", str(repo["name"])))
+        return sync_process.SyncOutcome(status="synced", result=SyncResult())
+
+    monkeypatch.setattr(sync_module, "_sync_repo_with_watchdog", _fake_watchdog)
+    _run_sync_all(jobs=jobs)
+
+    assert events.index(("end", "app")) < events.index(("start", "app/plugin"))
+    assert "Summary: 4 repos, 4 synced, 0 failed" in capsys.readouterr().out
+
+
 def test_parallel_exit_on_error_stops_dispatch_and_skips_post_failure_worktrees(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

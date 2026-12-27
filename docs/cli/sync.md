@@ -377,6 +377,23 @@ discard for other entries. Successful preservation and failures print the
 retained recovery location. A recovery token stays available until explicitly
 released through libvcs; a failed operation never deletes it.
 
+### Checkouts that sync leaves alone
+
+Whatever the policy, `sync` stops at a checkout that is in the middle of a merge,
+rebase, or cherry-pick, and at one with another checkout inside it. Submodules are
+fine; a worktree in a subfolder is not, even if Git ignores the folder. The error
+names it, and `--dry-run` lists such a checkout as blocked:
+
+```vcspull-console
+$ vcspull sync --dry-run flask
+Plan: 0 to clone (+), 0 to update (~), 0 unchanged (✓), 1 blocked (⚠), 0 errors (✗)
+
+~/code/
+  ⚠ flask  ~/code/flask  has another checkout inside: trees/fix-cache
+Tip: run without --dry-run to apply.
+Compared with the last fetch. Use --fetch to ask the remotes first.
+```
+
 ## JSON and NDJSON output
 
 `--json` buffers events into a single JSON array written on completion;

@@ -78,6 +78,8 @@ List the worktrees under a repository entry. Each needs a `dir` and one of `tag`
 | `lock_reason` | no | Reason for locking (implies `lock: true`) |
 
 Exactly one of `tag`, `branch`, `commit`, or `rev` must be specified per entry.
+Keep `dir` out of the repository's own folder: {ref}`cli-sync` does not update a
+checkout that has another one inside it.
 Worktrees inherit the parent repository's Git transport options and remotes.
 
 ## Integration with vcspull sync

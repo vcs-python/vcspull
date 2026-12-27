@@ -200,6 +200,16 @@ def _build_state(checkout: pathlib.Path, other: pathlib.Path, state: str) -> Non
         commit(checkout, "mine")
     if "dirty" in state:
         (checkout / "file").write_text("changed", encoding="utf-8")
+    if state == "worktree inside":
+        with (checkout / ".git" / "info" / "exclude").open("a") as file:
+            file.write("trees/\n")
+        _git(checkout, "worktree", "add", "--quiet", "--detach", "trees/fix")
+    if state == "unfinished cherry-pick":
+        _git(checkout, "checkout", "--quiet", "-b", "topic", "v1")
+        commit(checkout, "mine")
+        _git(checkout, "checkout", "--quiet", "main")
+        _git(checkout, "cherry-pick", "--no-commit", "topic")
+        _git(checkout, "update-ref", "CHERRY_PICK_HEAD", "topic")
     if "folder" in state or state == "missing":
         shutil.rmtree(checkout)
     if "folder" in state:
@@ -308,6 +318,20 @@ PREVIEW_FIXTURES = [
         _UPDATE,
         'HEAD → main; leaves 1 commit that no branch or tag holds, HEAD "mine"',
     ),
+    PreviewFixture(
+        "worktree-inside",
+        "worktree inside",
+        "",
+        _BLOCKED,
+        "has another checkout inside: trees/fix",
+    ),
+    PreviewFixture(
+        "cherry-pick",
+        "unfinished cherry-pick",
+        "",
+        _BLOCKED,
+        "cherry-pick in progress",
+    ),
     PreviewFixture("missing", "missing", "", _CLONE, "missing"),
     PreviewFixture("empty-folder", "empty folder", "", _CLONE, "empty folder"),
     PreviewFixture(
@@ -382,6 +406,8 @@ def test_preview_says_what_sync_does(
         ("ahead behind", "git -C CHECKOUT rebase origin/main"),
         ("folder with files", "CHECKOUT is not a checkout. Move it away"),
         ("on another branch", "This branch has no matching remote branch."),
+        ("worktree inside", "CHECKOUT/trees/fix is a checkout inside this one"),
+        ("unfinished cherry-pick", "(cherry-pick in progress): git -C CHECKOUT status"),
     ],
 )
 def test_failed_sync_says_what_to_do(

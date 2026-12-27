@@ -400,6 +400,15 @@ them with a command that keeps them. A sync that stops because of uncommitted ch
 diverged branches, or a folder in the way says what to do next. If a revision is
 missing from a clone with `git.depth`, it says how to fetch the rest.
 
+#### `sync` says why a checkout cannot be updated
+
+- `sync` and `sync --dry-run` name a worktree or another checkout inside the one to
+  update, which libvcs refuses to work around. The dry run used to promise an update.
+- Both say if a merge, rebase, or cherry-pick is unfinished.
+- A checkout listed inside another, such as `~/code/app/plugin` and `~/code/app`, is
+  cloned after it. Parallel syncs could clone the inner one first, and then never the
+  outer one.
+
 #### A stopped `sync` leaves nothing running
 
 If vcspull was killed or its terminal closed, a sync went on in the background and
