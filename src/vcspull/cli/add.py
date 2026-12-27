@@ -39,7 +39,7 @@ from vcspull.config import (
     entry_directory,
     expand_dir,
     expand_single_entry,
-    find_home_config_files,
+    find_default_config_file,
     get_pin_reason,
     in_active_stack,
     is_pinned_for_op,
@@ -645,16 +645,12 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
             creates_new_default=False,
         )
 
-    home_configs = find_home_config_files()
-    if not home_configs:
-        local_config = pathlib.Path.cwd() / ".vcspull.yaml"
-        return ConfigFileResolution(
-            path=local_config,
-            creates_new_default=(
-                not local_config.exists() and not local_config.is_symlink()
-            ),
-        )
-    return ConfigFileResolution(path=home_configs[0], creates_new_default=False)
+    if existing := find_default_config_file(pathlib.Path.cwd()):
+        return ConfigFileResolution(path=existing, creates_new_default=False)
+    new_file = pathlib.Path.cwd() / ".vcspull.yaml"
+    return ConfigFileResolution(
+        path=new_file, creates_new_default=not new_file.is_symlink()
+    )
 
 
 def _declared_workspace_labels(config_file_path: pathlib.Path) -> list[str]:

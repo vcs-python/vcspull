@@ -354,14 +354,14 @@ def _config_files_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
     )
 
 
-def _project_files_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
+def project_files_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
     """Return the project configs directly inside *directory*.
 
     Examples
     --------
     >>> _ = (tmp_path / ".vcspull.yaml").write_text("", encoding="utf-8")
     >>> _ = (tmp_path / ".vcspull.json").write_text("{}", encoding="utf-8")
-    >>> [path.name for path in _project_files_in(tmp_path)]
+    >>> [path.name for path in project_files_in(tmp_path)]
     ['.vcspull.yaml', '.vcspull.json']
     """
     found: list[pathlib.Path] = []
@@ -449,7 +449,7 @@ def resolve_sources(
         seen_non_project = {_real(source.path) for source in sources}
         ceilings = ceiling_paths(environ, home=resolved_home)
         for directory in project_dirs(cwd, ceilings=ceilings):
-            for path in _project_files_in(directory):
+            for path in project_files_in(directory):
                 if _real(path) in seen_non_project:
                     continue
                 sources.append(ConfigSource("project", path, directory))

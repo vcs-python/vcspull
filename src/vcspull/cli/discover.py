@@ -23,7 +23,7 @@ from vcspull.config import (
     check_workspace_roots,
     conditional_checkouts,
     expand_dir,
-    find_home_config_files,
+    find_default_config_file,
     find_raw_entry_at_checkout,
     get_pin_reason,
     in_active_stack,
@@ -393,16 +393,7 @@ def discover_repos(
             pathlib.Path(config_file_path_str)
         )
     else:
-        home_configs = find_home_config_files()
-        if not home_configs:
-            config_file_path = cwd / ".vcspull.yaml"
-            log.info(
-                "%s No config specified and no default home config, will use/create %s",
-                colors.info("i"),
-                colors.muted(str(PrivatePath(config_file_path))),
-            )
-        else:
-            config_file_path = home_configs[0]
+        config_file_path = find_default_config_file(cwd) or cwd / ".vcspull.yaml"
 
     display_config_path = str(PrivatePath(config_file_path))
     allow_relative_workspace = (

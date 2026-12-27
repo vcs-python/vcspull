@@ -63,8 +63,8 @@ than an intent, and the system scope already covers the machine-wide case.
 Override the stop set with `VCSPULL_CEILING_PATHS`, a `:`-separated list of
 directories.
 
-A relative workspace root, such as `./vendor/`, starts from the directory you run
-vcspull in, not from the file that names it. Run commands in the directory of that
+A relative workspace root, such as `./vendor/`, or `path:` starts from the directory
+you run vcspull in, not from the file that names it. Run commands in the directory of that
 file, or write the root in full
 ([#562](https://github.com/vcs-python/vcspull/issues/562)).
 

@@ -1742,6 +1742,41 @@ def test_two_home_dotfiles_are_both_named(
         assert printed.err == f"vcspull: {message}"
 
 
+@pytest.mark.parametrize("name", [".vcspull.yaml", ".vcspull.yml", ".vcspull.json"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "add git+https://e.com/flask --workspace ./vendor/ --yes",
+        "discover . --recursive --yes",
+        "fmt --write",
+        "migrate --write",
+    ],
+)
+def test_without_a_home_file_the_project_file_is_edited(
+    command: str,
+    name: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """These commands used to know ``.vcspull.yaml`` only, and ``add`` created it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "project"
+    jinja = str(project / "vendor" / "jinja")
+    subprocess.run(["git", "init", "--quiet", jinja], check=True)
+    remote = ["remote", "add", "origin", "https://e.com/jinja"]
+    subprocess.run(["git", "-C", jinja, *remote], check=True)
+    entry = {"url": "git+https://e.com/click", "rev": "v1"}
+    (project / name).write_text(json.dumps({"./vendor/": {"click": entry}}))
+    before = (project / name).read_text(encoding="utf-8")
+    monkeypatch.chdir(project)
+
+    with contextlib.suppress(SystemExit):
+        cli(command.split())
+
+    assert (project / name).read_text(encoding="utf-8") != before
+    assert [path.name for path in project.glob(".vcspull*")] == [name]
+
+
 @pytest.mark.parametrize("command", ["add", "discover", "fmt", "migrate", "import"])
 def test_help_names_both_home_files(
     command: str, capsys: pytest.CaptureFixture[str]

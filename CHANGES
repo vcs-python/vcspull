@@ -328,6 +328,18 @@ This also applies inside a project, where these commands used to edit
 `./.vcspull.yaml` if the home file was JSON. Pass `--file .vcspull.yaml` to edit
 the project's file.
 
+#### `.vcspull.yml` and `.vcspull.json` count in a project (#573)
+
+Without a home file, {ref}`cli-add`, {ref}`cli-discover`, {ref}`cli-fmt`, and
+{ref}`cli-migrate` edit the `.vcspull.yml` or `.vcspull.json` of the current
+directory. They knew `.vcspull.yaml` only, and `add` and `discover` created it beside
+the other file.
+
+#### A relative `path:` works
+
+`path: ./vendor/flask` starts from the current directory, as a relative workspace root
+does. `sync` used to clone it into a folder inside itself and then fail.
+
 #### `~:` is the home directory (#664)
 
 A file with the workspace root `~:` now loads, and the root means the same as

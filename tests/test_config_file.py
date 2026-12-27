@@ -563,8 +563,7 @@ def test_find_config_include_home_config_files(
             match="*",
             include_home=True,
         )
-        expected_in = config_file3
-        assert expected_in in results
+        assert results[-1] == config_file3, "load_configs() lets the last file win"
         assert yaml_config in results
         assert json_config in results
 

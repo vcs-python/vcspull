@@ -478,8 +478,12 @@ def extract_repos(
             else:
                 # An unknown ``~user`` stays as written: commands that only read
                 # the entry still work, and the others name it in their error.
+                conf["path"] = pathlib.Path(conf["path"])
                 with contextlib.suppress(exc.UnknownHomeError):
-                    conf["path"] = expand_user(pathlib.Path(conf["path"]))
+                    path = expand_user(conf["path"])
+                    if not path.is_absolute():
+                        path = pathlib.Path(os.path.normpath(_resolve_cwd(cwd) / path))
+                    conf["path"] = path
 
             if "remotes" in conf:
                 assert isinstance(conf["remotes"], dict)
@@ -581,6 +585,28 @@ def find_home_config_files(
     return configs
 
 
+def find_default_config_file(cwd: pathlib.Path) -> pathlib.Path | None:
+    """Return the file that ``add``, ``discover``, ``fmt``, and ``migrate`` edit.
+
+    That is the home file or, without one, the project file in *cwd*.
+
+    Raises
+    ------
+    vcspull.exc.MultipleConfigError
+        When more than one home file exists.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path / "home"))
+    ...     (tmp_path / ".vcspull.yml").touch()
+    ...     find_default_config_file(tmp_path).name
+    '.vcspull.yml'
+    """
+    files = find_home_config_files() or scopes.project_files_in(cwd)
+    return files[0] if files else None
+
+
 def find_config_files(
     path: list[pathlib.Path] | pathlib.Path | None = None,
     match: list[str] | str | None = None,
@@ -589,18 +615,22 @@ def find_config_files(
     | None = None,
     include_home: bool = False,
 ) -> list[pathlib.Path]:
-    """Return repos from a directory and match. Not recursive.
+    """Return the configuration files in a directory, not in its subfolders.
+
+    :func:`load_scoped_configs` finds and loads what the CLI does, project files
+    included.
 
     Parameters
     ----------
     path : list
-        list of paths to search
+        Directories to search; by default the one that holds the user's files.
     match : list
-        list of globs to search against
-    filetype: list
-        of filetypes to search against
+        Globs for the file name without its suffix, such as ``work*``.
+    filetype : list
+        Suffixes to search for, without the dot.
     include_home : bool
-        Include home configuration files
+        Add the home file, such as ``~/.vcspull.yaml``. It comes last, as
+        :func:`load_configs` lets a later file win.
 
     Raises
     ------
@@ -621,9 +651,6 @@ def find_config_files(
     if path is None:
         path = get_config_dir()
 
-    if include_home is True:
-        config_files.extend(find_home_config_files())
-
     if isinstance(path, list):
         for p in path:
             config_files.extend(find_config_files(p, match, filetype))
@@ -638,6 +665,9 @@ def find_config_files(
         else:
             match = f"{match}.{filetype}"
             config_files = list(path.glob(match))
+
+    if include_home is True:
+        config_files.extend(find_home_config_files())
 
     return config_files
 

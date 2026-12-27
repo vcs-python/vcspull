@@ -22,7 +22,7 @@ from vcspull.config import (
     duplicate_alias_drops,
     file_handle_notices,
     file_scope,
-    find_home_config_files,
+    find_default_config_file,
     is_pinned_for_op,
     merge_duplicate_workspace_roots,
     migrate_repo_entry,
@@ -911,23 +911,16 @@ def format_config_file(
             config_file_path = normalize_config_file_path(
                 pathlib.Path(config_file_path_str)
             )
+        elif default_file := find_default_config_file(pathlib.Path.cwd()):
+            config_file_path = default_file
         else:
-            home_configs = find_home_config_files()
-            if not home_configs:
-                # Try local .vcspull.yaml
-                local_config = pathlib.Path.cwd() / ".vcspull.yaml"
-                if local_config.exists():
-                    config_file_path = local_config
-                else:
-                    log.error(
-                        "%s✗%s No configuration file found at ~/.vcspull.yaml or "
-                        "./.vcspull.yaml. Name one with --file.",
-                        Fore.RED,
-                        Style.RESET_ALL,
-                    )
-                    return 1
-            else:
-                config_file_path = home_configs[0]
+            log.error(
+                "%s✗%s No configuration file found at ~/.vcspull.yaml or "
+                "./.vcspull.yaml. Name one with --file.",
+                Fore.RED,
+                Style.RESET_ALL,
+            )
+            return 1
 
         return int(
             not format_single_config(

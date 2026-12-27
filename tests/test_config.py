@@ -1383,7 +1383,8 @@ def test_duplicate_workspace_section_validates_dropped_aliases_and_ignores_self_
         ("~/src/hello", "{home}/src/hello"),
         ("/srv/hello", "/srv/hello"),
         ("/srv/~/hello", "/srv/~/hello"),
-        ("$HOME/hello", "$HOME/hello"),
+        ("$HOME/hello", "{cwd}/$HOME/hello"),
+        ("../lib/./hello", "{cwd.parent}/lib/hello"),
         ("~nosuchuser/hello", "~nosuchuser/hello"),
     ],
 )
@@ -1393,15 +1394,17 @@ def test_entry_path_expands_only_the_home_directory(
     tmp_path: pathlib.Path,
     user_path: pathlib.Path,
 ) -> None:
-    """``path:`` expands a leading ``~`` and keeps everything else as written."""
+    """``path:`` expands a leading ``~``, and starts from the current folder."""
     config_file = write_config(
         tmp_path / "repos.yaml",
         f"~/code/:\n  hello: {{repo: git+https://e.com/hello.git, path: {path}}}\n",
     )
 
-    [repo] = config.load_configs([config_file])
+    cwd = tmp_path / "project"
+    [repo] = config.load_configs([config_file], cwd=cwd)
 
-    assert str(repo["path"]) == expected.format(home=user_path)
+    assert not isinstance(repo["path"], str)
+    assert str(repo["path"]) == expected.format(home=user_path, cwd=cwd)
 
 
 def test_entry_paths_that_reach_one_checkout_are_one_entry(

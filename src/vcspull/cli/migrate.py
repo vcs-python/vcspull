@@ -16,7 +16,7 @@ from vcspull._internal.config_reader import (
 )
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
-    find_home_config_files,
+    find_default_config_file,
     migrate_repo_entry,
     normalize_config_file_path,
     project_config_contained,
@@ -394,22 +394,16 @@ def migrate_config_file(
         config_file_path = normalize_config_file_path(
             pathlib.Path(config_file_path_str)
         )
+    elif default_file := find_default_config_file(pathlib.Path.cwd()):
+        config_file_path = default_file
     else:
-        home_configs = find_home_config_files()
-        if not home_configs:
-            local_config = pathlib.Path.cwd() / ".vcspull.yaml"
-            if local_config.exists():
-                config_file_path = local_config
-            else:
-                log.error(
-                    "%s✗%s No configuration file found at ~/.vcspull.yaml or "
-                    "./.vcspull.yaml. Name one with --file.",
-                    Fore.RED,
-                    Style.RESET_ALL,
-                )
-                return 1
-        else:
-            config_file_path = home_configs[0]
+        log.error(
+            "%s✗%s No configuration file found at ~/.vcspull.yaml or "
+            "./.vcspull.yaml. Name one with --file.",
+            Fore.RED,
+            Style.RESET_ALL,
+        )
+        return 1
 
     return int(
         not migrate_single_config(
