@@ -35,7 +35,7 @@ Before:
 $ yes | vcspull discover ~/code
 ```
 
-After:
+After 1.75.0:
 
 ```console
 $ vcspull discover ~/code --yes
@@ -57,7 +57,7 @@ Before:
 $ vcspull worktree prune '*'
 ```
 
-After:
+After 1.75.0:
 
 ```console
 $ vcspull worktree prune --yes '*'
@@ -78,7 +78,7 @@ Before:
 $ vcspull import gh myorg --mode org --workspace ~/code/ --sync --json
 ```
 
-After:
+After 1.75.0:
 
 ```console
 $ vcspull import gh myorg --mode org --workspace ~/code/ --sync --json --yes
@@ -120,7 +120,7 @@ Before:
   env: /srv/git/env.git
 ```
 
-After:
+After 1.75.0:
 
 ```yaml
 ~/code/:
@@ -190,7 +190,7 @@ except (FileNotFoundError, NotImplementedError, yaml.YAMLError):
     repos = []
 ```
 
-After:
+After 1.75.0:
 
 ```python
 from vcspull.exc import VCSPullError
@@ -226,7 +226,7 @@ Before:
 $ vcspull trust ~/work/meta && vcspull sync --trust-project --all
 ```
 
-After:
+After 1.74.0:
 
 ```console
 $ vcspull sync --file ~/work/meta/.vcspull.yaml --all
@@ -261,7 +261,7 @@ except VCSPullException:
     ...
 ```
 
-After:
+After 1.70.0:
 
 ```python
 from vcspull.exc import MultipleConfigError, VCSPullError
@@ -373,7 +373,7 @@ Before:
         import: true
 ```
 
-After:
+After 1.69.0:
 
 ```yaml
 ~/code/:
@@ -438,7 +438,7 @@ Before:
     shallow: true
 ```
 
-After:
+After 1.62.0:
 
 ```yaml
 ~/code/:

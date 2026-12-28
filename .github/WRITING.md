@@ -356,8 +356,9 @@ changelog.
 `### Dependencies`, `### What's new`, `### Fixes`, `### Documentation`,
 `### Development`. Dev tooling (helper scripts, internal automation) lives
 under `### Development`. For breaking changes, show the migration path with
-concrete inline code (a `# Before` / `# After` fenced block). Dependency floor
-bumps use the form ``Minimum `pkg>=X.Y.Z` (was `>=X.Y.W`)``.
+concrete code in two blocks, one under `Before:` and one under `After X.Y.Z:`,
+here and in `MIGRATION`. Dependency floor bumps use the form
+``Minimum `pkg>=X.Y.Z` (was `>=X.Y.W`)``.
 
 **PR refs `(#NN)`** sit in each deliverable's `####` heading.
 

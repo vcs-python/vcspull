@@ -48,13 +48,17 @@ repository URL, because it looks like a misplaced condition. vcspull could never
 sync such an entry, but it loaded the file and synced the others. Remove the
 entry, or give it a URL that vcspull can clone.
 
+Before:
+
 ```yaml
-# Before
 ~/code/:
   jq: git+https://github.com/jqlang/jq.git
   env: /srv/git/env.git
+```
 
-# After
+After 1.75.0:
+
+```yaml
 ~/code/:
   jq: git+https://github.com/jqlang/jq.git
   env: git+file:///srv/git/env.git
@@ -68,11 +72,15 @@ on standard error, and exit 1. They used to take the next line of standard input
 the answer. In a shell loop over a list of URLs, that was the next URL, so nothing
 was added and the loop still succeeded.
 
-```console
-# Before
-$ yes | vcspull discover ~/code
+Before:
 
-# After
+```console
+$ yes | vcspull discover ~/code
+```
+
+After 1.75.0:
+
+```console
 $ vcspull discover ~/code --yes
 ```
 
@@ -92,14 +100,18 @@ Neither creates a file in a folder that does not exist, or one that is not `.yam
 A file that is missing, cannot be parsed, or is not YAML or JSON now raises
 {exc}`~vcspull.exc.VCSPullError`, with the file and the reason in the message.
 
+Before:
+
 ```python
-# Before
 try:
     repos = load_configs([path])
 except (FileNotFoundError, NotImplementedError, yaml.YAMLError):
     repos = []
+```
 
-# After
+After 1.75.0:
+
+```python
 try:
     repos = load_configs([path])
 except VCSPullError:
@@ -114,11 +126,15 @@ terminal, or with `--json` or `--ndjson`, it needs `--yes`. It keeps a worktree 
 uncommitted changes, with a lock, or with commits that no branch or tag holds, and
 then exits 1.
 
-```console
-# Before
-$ vcspull worktree prune '*'
+Before:
 
-# After, in a script
+```console
+$ vcspull worktree prune '*'
+```
+
+After 1.75.0, in a script:
+
+```console
 $ vcspull worktree prune --yes '*'
 ```
 
@@ -811,7 +827,7 @@ Before:
 $ vcspull trust ~/work/meta && vcspull sync --trust-project --all
 ```
 
-After:
+After 1.74.0:
 
 ```console
 $ vcspull sync --file ~/work/meta/.vcspull.yaml --all
@@ -980,12 +996,16 @@ convention (pep8-naming `N818`), with no aliases kept:
 
 Update `except` clauses accordingly:
 
+Before:
+
 ```python
-# Before
 except vcspull.exc.VCSPullException:
     ...
+```
 
-# After
+After 1.70.0:
+
+```python
 except vcspull.exc.VCSPullError:
     ...
 ```
@@ -1098,11 +1118,15 @@ changes are present unless `sync.dirty` is set to `preserve` or `discard` (with
 POSIX process groups. In Python, {func}`vcspull.cli.sync.update_repo` now
 returns {class}`~vcspull.cli.sync.SyncExecution` instead of `BaseSync`.
 
-```python
-# Before
-project = update_repo(repo_dict)
+Before:
 
-# After
+```python
+project = update_repo(repo_dict)
+```
+
+After 1.69.0:
+
+```python
 execution = update_repo(repo_dict, yes=False)
 project = execution.project
 result = execution.result
@@ -1118,8 +1142,9 @@ Run {ref}`cli-migrate` with `--write` to rewrite legacy `options` and
 `<vcs>_options` entries into `working_copy`, backend blocks, and entry-level
 `pin` fields.
 
+Before:
+
 ```yaml
-# Before
 ~/code/:
   libvcs:
     repo: git+https://github.com/vcs-python/libvcs.git
@@ -1128,8 +1153,11 @@ Run {ref}`cli-migrate` with `--write` to rewrite legacy `options` and
       shallow: true
       pin:
         import: true
+```
 
-# After
+After 1.69.0:
+
+```yaml
 ~/code/:
   libvcs:
     repo: git+https://github.com/vcs-python/libvcs.git
@@ -1437,14 +1465,18 @@ The per-repository `rev`, `shallow`, and new `depth` keys are written under an
 v1.61.0 is still read, but {ref}`cli-sync` warns when it encounters it. Run
 {ref}`cli-migrate` to rewrite existing configs:
 
+Before:
+
 ```yaml
-# Before
 ~/code/:
   flask:
     repo: git+https://github.com/pallets/flask.git
     shallow: true
+```
 
-# After
+After 1.62.0:
+
+```yaml
 ~/code/:
   flask:
     repo: git+https://github.com/pallets/flask.git
