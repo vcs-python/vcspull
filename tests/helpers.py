@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import typing as t
 from typing import Self
 
 if t.TYPE_CHECKING:
     import pathlib
+    from collections.abc import Iterator
 
 
 class EnvironmentVarGuard:
@@ -53,3 +55,12 @@ def write_config(config_path: pathlib.Path, content: str) -> pathlib.Path:
     """Write configuration file."""
     config_path.write_text(content, encoding="utf-8")
     return config_path
+
+
+def walk_parsers(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
+    """Yield *parser* and the parsers of its subcommands."""
+    yield parser
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for subparser in dict.fromkeys(action.choices.values()):
+                yield from walk_parsers(subparser)

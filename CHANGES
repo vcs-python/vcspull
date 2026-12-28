@@ -734,6 +734,7 @@ first option were accepted.
   it is for.
 - {ref}`cli-status` shows the paths of repositories with the same name.
 - {ref}`cli-fmt` says that it moves options such as `rev`.
+- The examples in `vcspull add --help` color the value of `--alias`.
 - {ref}`cli-discover` says so if you pass it a repository instead of a folder of them.
 - `worktree list`, `worktree sync`, and `worktree prune` accept `--no-project` after
   their name, and `sync` and `worktree sync` accept `-y`.

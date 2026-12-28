@@ -7,7 +7,9 @@ import typing as t
 
 import pytest
 
-from vcspull.cli._formatter import VcspullHelpFormatter
+from tests.helpers import walk_parsers
+from vcspull.cli import create_parser
+from vcspull.cli._formatter import OPTIONS_EXPECTING_VALUE, VcspullHelpFormatter
 
 if t.TYPE_CHECKING:
     from vcspull.cli._formatter import _HelpTheme
@@ -218,3 +220,16 @@ def test_colorize_example_line(
         assert fragment not in result.text, (
             f"Unexpected {fragment!r} found in {result.text!r}"
         )
+
+
+def test_examples_color_the_value_of_every_option() -> None:
+    """The value of an option that the list lacks stays plain in ``--help``."""
+    take_a_value = {
+        option
+        for parser in walk_parsers(create_parser())
+        for action in parser._actions
+        if action.nargs != 0
+        for option in action.option_strings
+    }
+
+    assert take_a_value - OPTIONS_EXPECTING_VALUE == set()

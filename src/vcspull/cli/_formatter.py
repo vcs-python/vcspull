@@ -36,7 +36,10 @@ OPTIONS_EXPECTING_VALUE = {
     "--timeout",
     "--panel-lines",
     "--log-file",
+    "--group",
     "--skip-group",
+    "--alias",
+    "--style",
 }
 
 OPTIONS_FLAG_ONLY = {

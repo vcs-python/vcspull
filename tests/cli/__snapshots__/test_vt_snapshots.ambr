@@ -2028,6 +2028,7 @@
   style 8,2:9 fg=ansi:magenta bg=default bold
   style 8,10:14 fg=ansi:green bg=default bold
   style 8,15:22 fg=ansi:cyan bg=default bold
+  style 8,23:26 fg=ansi:yellow bg=default bold
   row 9 used=40 written=40
   style 9,2:9 fg=ansi:magenta bg=default bold
   style 9,10:14 fg=ansi:green bg=default bold
