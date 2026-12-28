@@ -152,7 +152,7 @@ def _frames(path: pathlib.Path) -> dict[tuple[str, ...], Frame]:
 
 
 def recorded_frame(session: str) -> Frame | None:
-    """Return the frame of *session*: a command line, then all it printed.
+    """Return the frame of *session*: the lines typed, then all they printed.
 
     The frame is the one whose lines are the session's, so an example that no
     longer says what its command prints has none.
@@ -162,17 +162,17 @@ def recorded_frame(session: str) -> Frame | None:
 
 
 def output_tokens(
-    frame: Frame, output: str, start: int
+    styles: Sequence[tuple[Style, ...]], output: str, start: int
 ) -> Iterator[tuple[int, _TokenType, str]]:
-    """Yield *output*, the text under the command of *frame*, in its styles.
+    """Yield *output* with the *styles* of its lines.
 
     *start* is where *output* begins in the text being tokenized.
     """
     rows = output.splitlines(keepends=True)
-    for row, styles in zip(rows, frame.styles[1:], strict=False):
+    for row, runs in zip(rows, styles, strict=False):
         width = len(row.rstrip("\n"))
         column = 0
-        for begin, end, token in styles:
+        for begin, end, token in runs:
             if row[column:begin]:
                 yield start + column, Token.Text, row[column:begin]
             if row[begin : min(end, width)]:
@@ -181,5 +181,5 @@ def output_tokens(
         if row[column:]:
             yield start + column, Token.Text, row[column:]
         start += len(row)
-    if rest := "".join(rows[len(frame.styles) - 1 :]):
+    if rest := "".join(rows[len(styles) :]):
         yield start, Token.Text, rest

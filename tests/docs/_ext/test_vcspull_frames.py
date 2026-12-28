@@ -259,3 +259,30 @@ def test_style_past_the_text_stops_at_the_end_of_the_line(
         (Token.Vt.Green, "✓ ok"),
         (Token.Text, "\n"),
     ]
+
+
+def test_line_that_changes_directory_is_typed_too(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each leading ``$`` line is a command, and the styles start below them."""
+    path = tmp_path / "frames.ambr"
+    _record(
+        path,
+        "libvt-frame 2 3x12\n┌────────────┐\n│$ cd ~/work │\n│$ x         │\n"
+        "│✓ ok        │\n└────────────┘\nstyle 2,0:1 fg=ansi:green bg=default\n",
+    )
+    monkeypatch.setattr(vcspull_frames, "FRAMES", path)
+    session = "$ cd ~/work\n$ x\n✓ ok\n"
+
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(session))
+
+    assert "".join(value for _, _, value in tokens) == session
+    assert all(session.startswith(value, start) for start, _, value in tokens)
+    assert [value for _, token, value in tokens if token is Token.Generic.Prompt] == [
+        "$ ",
+        "$ ",
+    ]
+    assert [(token, value) for _, token, value in tokens if token in Token.Vt] == [
+        (Token.Vt.Green, "✓")
+    ]

@@ -74,9 +74,15 @@ class VcspullConsoleLexer(Lexer):
         session._ps1rgx = self._ps1rgx
         shell: Lexer = session
         if (frame := recorded_frame(text)) is not None:
-            command = text.partition("\n")[0] + "\n"
-            yield from shell.get_tokens_unprocessed(command)
-            yield from output_tokens(frame, text[len(command) :], len(command))
+            lines = text.splitlines(keepends=True)
+            typed = 0
+            while typed < len(lines) and lines[typed].startswith("$ "):
+                typed += 1
+            commands = "".join(lines[:typed])
+            yield from shell.get_tokens_unprocessed(commands)
+            yield from output_tokens(
+                frame.styles[typed:], text[len(commands) :], len(commands)
+            )
             return
         output = VcspullOutputLexer(**self.options)
         for start, token, value in shell.get_tokens_unprocessed(text):
