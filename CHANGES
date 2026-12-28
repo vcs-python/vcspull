@@ -161,6 +161,15 @@ wrong. JSON output has not changed.
 - `rev: 1.0` is refused, because YAML reads it as a number, and `sync` checked out
   revision `1`. Put it in quotes.
 
+#### Commands edit the file in `~/.config/vcspull/` (#677)
+
+{ref}`cli-add` and {ref}`cli-discover` created `./.vcspull.yaml`, and {ref}`cli-import`
+created `~/.vcspull.yaml`, even if your only configuration file was
+`~/.config/vcspull/work.yaml`. {ref}`cli-fmt` and {ref}`cli-migrate` said that you had
+none. All five now edit that file. If the folder holds several files, they name them and
+exit 1. A home file still comes first, and so does the project file in the current
+directory, except for `import`. See {ref}`config-scopes-writing`.
+
 #### `~/.vcspull.yml` is a home file
 
 Every command now reads `~/.vcspull.yml`, as they do `.vcspull.yml` in a project. If
@@ -533,6 +542,17 @@ A file with the workspace root `~:` now loads, and the root means the same as
 `~/:`. YAML reads an unquoted `~` as null, so such a file did not load. A root
 that YAML reads as a number, a date, or a boolean, such as `on:`, is an error that
 gives its line and says to quote it.
+
+#### Relative workspace roots stay relative (#677)
+
+`vcspull fmt --write` and {ref}`cli-discover` replaced a root such as `./vendor/` with
+that folder's path on your machine, such as `~/proj/vendor/`. Run with `--file` from
+another folder, `fmt` wrote the path of the wrong folder. A relative root now stays as
+you wrote it.
+
+{ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` did the opposite in a home file
+or in `~/.config/vcspull/`: they could write the current directory as `./`, which is
+another folder for the next command. They now write it in full there.
 
 #### Workspace roots in a home file stay absolute (#664)
 
