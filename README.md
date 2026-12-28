@@ -150,6 +150,16 @@ An entry can be in several
 [conditions](https://vcspull.git-pull.com/configuration/conditions/) also
 compare environment variables, the username, and Unix groups.
 
+`vcspull facts` prints what `if:` is compared with on this machine, ready to
+paste under it:
+
+```console
+$ vcspull facts
+hostname: workstation-2
+username: ana
+unix_group: [ana, docker]
+```
+
 ### Add repositories from the CLI
 
 Register a single repository by pointing at the checkout:

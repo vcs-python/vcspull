@@ -64,6 +64,10 @@ that shares the file first.
 | One account | `username: deploy` | `LOGNAME` or `USER`, or else your login name |
 | Where you may use a service | `unix_group: docker` | The group names `id -Gn` prints |
 
+To see these values as vcspull reads them, run
+{ref}`vcspull facts <cli-facts>` on the machine that the entry is for. What it
+prints can be pasted under `if:`.
+
 Every key under `if:` has to match. A key can take a list, and then one match is
 enough:
 

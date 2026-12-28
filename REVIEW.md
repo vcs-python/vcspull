@@ -12,7 +12,7 @@ Review the complete change against `<base>`, including untracked files. Report a
 
 | Layer | Modules | Owns | Must not own |
 | --- | --- | --- | --- |
-| CLI surface | `src/vcspull/cli/*` | Argument parsing (`sync`, `add`, `discover`, `import`, `list`, `search`, `status`, `fmt`, `migrate`, `worktree`), human/JSON formatting, exit codes, and dry-run output | Config merging rules, direct `git` subprocesses, or `libvcs._internal` imports |
+| CLI surface | `src/vcspull/cli/*` | Argument parsing (`sync`, `add`, `discover`, `import`, `list`, `search`, `status`, `fmt`, `migrate`, `facts`, `worktree`), human/JSON formatting, exit codes, and dry-run output | Config merging rules, direct `git` subprocesses, or `libvcs._internal` imports |
 | Orchestration and config | `src/vcspull/config.py`, `validator.py`, `types.py`, `_internal/*` | YAML/JSON manifest discovery, path expansion, deduplication, schema validation, and worktree plan orchestration | Re-implementing `libvcs` URL detection or calling `subprocess.run(["git", ...])` directly |
 | VCS substrate (`libvcs`) | External `vcs-python/libvcs` public API | Repository state, remotes, worktrees, rev-parse/status/fetch commands, and URL schemes | `vcspull` manifest schemas or terminal progress rendering |
 

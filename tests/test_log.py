@@ -436,6 +436,7 @@ def test_get_cli_logger_names_includes_base() -> None:
         "vcspull.cli.add",
         "vcspull.cli.config",
         "vcspull.cli.discover",
+        "vcspull.cli.facts",
         "vcspull.cli.fmt",
         "vcspull.cli.import_cmd",
         "vcspull.cli.import_cmd._common",

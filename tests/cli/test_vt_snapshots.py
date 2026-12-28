@@ -22,6 +22,7 @@ import typing as t
 import pytest
 from libvcs import RecoveryToken, SyncConflict, SyncResult
 
+from vcspull._internal.machine import Machine
 from vcspull._internal.sync_process import SyncOutcome
 from vcspull.cli import SYNC_DESCRIPTION, cli
 from vcspull.cli._colors import ColorMode, Colors, get_color_mode
@@ -923,6 +924,57 @@ def test_cli_search_mid_token_highlight_vt_snapshots(
         assert "style 0,2:9 fg=ansi:cyan" in rendered
         assert "style 0,9:13 fg=ansi:magenta" in rendered
         assert "style 0,13:23 fg=ansi:cyan" in rendered
+    assert term == vt_snapshot
+
+
+@pytest.mark.parametrize(
+    list(ColorModeCase._fields),
+    COLOR_MODE_CASES,
+    ids=[case.test_id for case in COLOR_MODE_CASES],
+)
+def test_cli_facts_vt_snapshots(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    vt_factory: TerminalFactory,
+    vt_snapshot: SnapshotAssertion,
+    test_id: str,
+    color_flag: str,
+    is_tty: bool,
+    no_color_env: bool,
+    expect_styles: bool,
+) -> None:
+    """``vcspull facts`` sets keys apart from what stays a comment."""
+    from libvt.testing import serialize_vt_snapshot
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".config").mkdir(parents=True)
+    cfg_file = fake_home / ".vcspull.yaml"
+    cfg_file.write_text(
+        "~/code/:\n  flask:\n    repo: git+https://github.com/pallets/flask.git\n"
+        "    if: {env: {VCSPULL_ROLE: work, CI: '*'}}\n",
+        encoding="utf-8",
+    )
+    # A made-up machine, so the snapshot does not hold the one that runs it.
+    machine = Machine(
+        env={"VCSPULL_ROLE": "work"},
+        hostname="workstation-2",
+        username="ana",
+        unix_groups=frozenset({"ana", "docker"}),
+    )
+    monkeypatch.setattr("vcspull.cli.facts.read_machine", lambda: machine)
+
+    raw = _run_cli_into_stream(
+        monkeypatch,
+        fake_home=fake_home,
+        argv=["facts", "--color", color_flag, "--file", str(cfg_file)],
+        is_tty=is_tty,
+        no_color_env=no_color_env,
+    )
+
+    term = vt_factory(rows=6, cols=74)
+    term.feed(b"\x1b[20h" + raw)
+    rendered = serialize_vt_snapshot(term)
+    assert ("\nstyle " in rendered) is expect_styles
     assert term == vt_snapshot
 
 

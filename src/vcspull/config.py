@@ -3273,6 +3273,97 @@ def conditional_checkouts(
     return found
 
 
+def condition_variables(
+    config_path: pathlib.Path | None = None,
+    *,
+    cwd: pathlib.Path | None = None,
+    include_project: bool = True,
+    report: bool = True,
+) -> list[str]:
+    r"""Return the names of the environment variables that ``if.env`` compares.
+
+    Every definition counts, also one that does not apply here or that another
+    replaces. A file that no command can use adds no names; it is logged as a
+    warning and does not raise.
+
+    Parameters
+    ----------
+    config_path : pathlib.Path, optional
+        File given to ``--file``, which replaces the scope stack.
+    cwd : pathlib.Path, optional
+        Working directory the project walk starts from.
+    include_project : bool
+        Set ``False`` to skip the project scope (``--no-project``).
+    report : bool
+        Warn about what is left out. Set ``False`` for JSON output.
+
+    Returns
+    -------
+    list of str
+        The names, sorted, each once. Their values are not read.
+
+    Raises
+    ------
+    exc.VCSPullError
+        When *config_path* does not exist.
+
+    Examples
+    --------
+    >>> file = tmp_path / "repos.yaml"
+    >>> _ = file.write_text(
+    ...     "/c/: {jq: {repo: git+https://example.com/jq.git,"
+    ...     " if: {env: {VCSPULL_ROLE: work}}}}",
+    ...     encoding="utf-8",
+    ... )
+    >>> condition_variables(file)
+    ['VCSPULL_ROLE']
+    """
+    cwd = cwd or pathlib.Path.cwd()
+    files: list[pathlib.Path] = []
+    if config_path is not None:
+        files.append(expand_config_path(config_path))
+    else:
+        try:
+            sources = scopes.resolve_sources(cwd=cwd, include_project=include_project)
+        except (exc.VCSPullError, OSError) as error:
+            sources = ()
+            if report:
+                log.warning("%s; variables in conditions are not listed", error)
+        for source in sources:
+            if skip := _project_skip_reason(source, cwd=cwd):
+                if report:
+                    _warn_escaping_project_source(source, skip)
+                continue
+            files.append(source.path)
+
+    names: set[str] = set()
+    for file in files:
+        try:
+            _load_silently(file, cwd)  # Raises for a file that no command uses.
+            items = DuplicateAwareConfigReader.load_items(file)
+        except _LOAD_ERRORS as error:
+            # Path.exists raises for a locked folder before Python 3.14.
+            if config_path is not None and not os.access(file, os.F_OK):
+                raise
+            if report:
+                reason = " ".join(str(error).split())
+                log.warning(
+                    "%s could not be read (%s); variables in its conditions are "
+                    "not listed",
+                    PrivatePath(file),
+                    shorten_reason(reason.removeprefix(f"{PrivatePath(file)}: ")),
+                )
+            continue
+        for _label, section in items:
+            if not isinstance(section, dict):
+                continue
+            for entry in section.values():
+                conditions = entry.get("if") if isinstance(entry, dict) else None
+                if isinstance(conditions, dict):
+                    names.update(conditions.get("env", ()))
+    return sorted(names)
+
+
 def check_entry_homes(
     repos: Iterable[ConfigDict],
     config_path: pathlib.Path | None = None,
