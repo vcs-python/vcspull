@@ -318,9 +318,14 @@ def map_in_threads(
                 threads.append(threading.Thread(target=run, args=(index,), daemon=True))
                 threads[-1].start()
             first, deadline = next(iter(deadlines.items()))
+            left = deadline - time.monotonic()
             try:
-                index, result = done.get(timeout=max(0, deadline - time.monotonic()))
+                # Python notices a signal between two waits, and may miss it as one
+                # begins. So Ctrl-C must not depend on a single long one.
+                index, result = done.get(timeout=min(max(0, left), 0.2))
             except queue.Empty:
+                if left > 0.2:
+                    continue
                 late = TimeoutError(f"no answer within {timeout:g} seconds")
                 index, result = first, on_failure(repos[first], late)
                 gave_up = True

@@ -931,6 +931,44 @@ def test_map_in_threads_stops_what_a_stopped_check_starts_next() -> None:
             command.kill()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX signal masks")
+def test_map_in_threads_notices_a_signal_that_does_not_wake_it() -> None:
+    """A signal just before the wait began was noticed only at the time limit.
+
+    One that another thread receives leaves the main thread in the same state.
+    """
+    over = threading.Event()
+
+    def interrupt() -> None:
+        time.sleep(0.2)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    def check(_repo: object) -> str:
+        over.wait(20)
+        return "done"
+
+    repo: t.Any = {"name": "flask"}
+    receiver = threading.Thread(target=interrupt)
+    receiver.start()
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    began = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            map_in_threads(
+                check,
+                [repo],
+                limit=1,
+                timeout=20,
+                on_result=lambda _: None,
+                on_failure=lambda _, error: str(error),
+            )
+    finally:
+        over.set()
+        receiver.join()
+        signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+    assert time.monotonic() - began < 10
+
+
 def test_map_in_threads_keeps_order_and_limit() -> None:
     """Results follow the config, and no more than ``limit`` checks overlap."""
     repos = t.cast("list[ConfigDict]", [{"name": f"repo{i}"} for i in range(10)])
