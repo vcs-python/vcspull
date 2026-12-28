@@ -299,11 +299,26 @@ $ vcspull add ~/code/django
 'django' is already in ~/.vcspull.yaml, under '~/code/', with the URL git+https://github.com/django/django.git. Nothing to add.
 ```
 
+An entry with another name can have the checkout too, if its `path:` points there. It
+counts in each of your files, and `add` names it:
+
+```vcspull-output
+~/code/django is already in ~/.vcspull.yaml as 'web', under '~/code/', with the URL git+https://github.com/django/django.git. Nothing to add.
+```
+
 If you asked to record something that the entry does not have, such as another
 `--url`, `--pin`, or `--depth`, `add` names it, changes nothing, and exits 1. Edit
 the entry by hand.
 
 `add` never replaces an entry with a {ref}`pin <config-pin>` on it.
+
+A {ref}`stronger file <config-scopes>`, such as the one of the project you are in, can
+have the same entry with another URL. The new entry then applies only outside of that
+project, and `add` says so before it asks:
+
+```vcspull-output
+! 'flask' has no effect here: ~/work/.vcspull.yaml overrides it, with the URL git+https://github.com/pallets/flask.git
+```
 
 If a workspace root is written twice in the file, `add` merges the two and says so.
 Pass `--no-merge` to keep both; each is then reported as a warning:

@@ -32,6 +32,7 @@ from vcspull.config import (
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
     normalize_workspace_roots,
+    override_warning,
     project_handle_warning,
     read_config,
     resolve_clone_depth,
@@ -617,7 +618,8 @@ def discover_repos(
                 (
                     entry.file
                     for entry in known
-                    if entry.where == checkout_dir and entry.alias is not None
+                    if entry.where == checkout_dir
+                    and (entry.alias is not None or entry.identity != checkout_dir)
                 ),
                 None,
             )
@@ -689,6 +691,17 @@ def discover_repos(
                 target=config_file_path,
             ):
                 log.warning("Adding '%s': %s", name, project_warning)
+            if target_in_stack and (
+                warning := override_warning(
+                    known,
+                    checkout_dir,
+                    url,
+                    target=config_file_path,
+                    cwd=cwd,
+                    include_project=include_project,
+                )
+            ):
+                log.warning("%s %s", colors.warning("!"), warning)
             repos_to_add.append(found)
             taken[checkout_dir] = url
 

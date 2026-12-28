@@ -1597,6 +1597,183 @@ def test_add_leaves_an_entry_that_exists_alone(
     assert file.read_text(encoding="utf-8") == f"{content}\n"
 
 
+_FORK = "git+https://example.com/fork/click.git"
+_WEB = f"~/code/: {{web: {{repo: {_CLICK}, path: ~/code/click}}}}\n"
+
+
+def _click_checkout(folder: str, url: str = _CLICK) -> pathlib.Path:
+    """Make a checkout with *url* as its ``origin`` below the home directory."""
+    checkout = pathlib.Path(folder).expanduser()
+    subprocess.run(["git", "init", "-q", checkout], check=True)
+    origin = url.removeprefix("git+")
+    subprocess.run(
+        ["git", "-C", checkout, "remote", "add", "origin", origin], check=True
+    )
+    return checkout
+
+
+@pytest.mark.parametrize("holder", ["~/.vcspull.yaml", "~/.config/vcspull/a.yaml"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "add ~/code/click --yes",
+        "add ~/code/click --yes --no-merge",
+        f"add {_CLICK} --workspace ~/code/ --yes",
+        "discover ~/code --yes",
+    ],
+)
+def test_a_checkout_is_not_recorded_under_a_second_name(
+    command: str,
+    holder: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An entry with ``path:`` has the checkout, whatever its name and file."""
+    home_file = write_config(pathlib.Path("~/.vcspull.yaml").expanduser(), "~/x/: {}\n")
+    file = pathlib.Path(holder).expanduser()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    write_config(file, _WEB)
+    before = home_file.read_text(encoding="utf-8")
+    _click_checkout("~/code/click")
+
+    assert _exit_status(command.split()) == 0
+
+    printed = capsys.readouterr().out
+    assert holder in printed
+    assert ("as 'web'" in printed) == command.startswith("add")
+    assert home_file.read_text(encoding="utf-8") == before
+    assert file.read_text(encoding="utf-8") == _WEB
+
+
+def test_add_names_the_entry_to_edit_for_what_it_did_not_record(
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The other entry keeps its settings, so a new pin is not dropped in silence."""
+    file = write_config(pathlib.Path("~/.vcspull.yaml").expanduser(), _WEB)
+    _click_checkout("~/code/click")
+
+    assert _exit_status(["add", "~/code/click", "--pin", "v1", "--yes"]) == 1
+
+    printed = capsys.readouterr()
+    assert (
+        f"~/code/click is already in ~/.vcspull.yaml as 'web', under '~/code/', "
+        f"with the URL {_CLICK}. Edit it there to record 'working_copy: {{rev: v1}}'."
+        in printed.out
+        + printed.err
+    )
+    assert file.read_text(encoding="utf-8") == _WEB
+
+
+def test_add_looks_again_after_a_root_was_chosen(
+    scoped_cli: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The answer decides on the checkout, so it can be one that is configured."""
+    text = f"~/a/: {{flask: git+https://e.com/flask.git}}\n{_WEB}"
+    file = write_config(pathlib.Path("~/.vcspull.yaml").expanduser(), text)
+    monkeypatch.setattr("vcspull.cli.add.stdin_is_terminal", lambda: True)
+    monkeypatch.setattr("vcspull.cli.add.ask", lambda *_, **__: "2")
+    url = "https://github.com/pallets/click.git"
+
+    assert _exit_status(["add", url]) == 0
+
+    assert "~/code/click is already in ~/.vcspull.yaml as 'web'" in (
+        capsys.readouterr().out
+    )
+    assert file.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize(
+    ("command", "warned"),
+    [
+        (f"add {_FORK} --workspace ~/work/proj/ --yes", True),
+        (f"add {_FORK} --workspace ~/work/proj/ --yes --no-project", False),
+        (f"add {_FORK} --workspace ~/work/proj/ --yes --file ~/other.yaml", False),
+        (f"add {_CLICK} --workspace ~/work/proj/ --yes", False),
+        ("discover ~/work/proj --yes", True),
+        ("discover ~/work/proj --yes --no-project", False),
+    ],
+    ids=[
+        "add",
+        "add-no-project",
+        "add-other-file",
+        "add-same-url",
+        "discover",
+        "discover-no-project",
+    ],
+)
+def test_a_new_entry_that_a_project_file_overrides_is_reported(
+    command: str,
+    warned: bool,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It is written, because it applies elsewhere, but it says so before it asks."""
+    file = write_config(pathlib.Path("~/.vcspull.yaml").expanduser(), "~/x/: {}\n")
+    write_config(scoped_cli / ".vcspull.yaml", f"./: {{click: {_CLICK}}}\n")
+    if command.startswith("discover"):
+        _click_checkout("~/work/proj/click", _FORK)
+
+    assert _exit_status(command.split()) == 0
+
+    captured = capsys.readouterr()
+    printed = captured.out + captured.err
+    note = (
+        "'click' has no effect here: ~/work/proj/.vcspull.yaml overrides it, "
+        f"with the URL {_CLICK}"
+    )
+    assert (note in printed) == warned
+    if "--file" not in command:
+        assert "click" in file.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("target", "warned"),
+    [("~/.vcspull.yaml", False), ("~/.config/vcspull/a.yaml", True)],
+)
+def test_only_a_stronger_file_overrides_a_new_entry(
+    target: str,
+    warned: bool,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``~/.vcspull.yaml`` is read after the files in ``~/.config/vcspull/``."""
+    for name in ("~/.vcspull.yaml", "~/.config/vcspull/a.yaml"):
+        file = pathlib.Path(name).expanduser()
+        file.parent.mkdir(parents=True, exist_ok=True)
+        write_config(
+            file, "~/x/: {}\n" if name == target else f"~/c/: {{click: {_CLICK}}}"
+        )
+
+    command = ["add", _FORK, "--workspace", "~/c/", "--file", target, "--yes"]
+    assert _exit_status(command) == 0
+
+    captured = capsys.readouterr()
+    assert ("has no effect here" in captured.out + captured.err) == warned
+
+
+@pytest.mark.parametrize("command", ["discover ~/code", "add ~/code/click"])
+def test_an_unknown_home_in_another_file_stops_no_new_entry(
+    command: str,
+    scoped_cli: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Another machine may have that user, and only ``sync`` needs the folder."""
+    file = write_config(pathlib.Path("~/.vcspull.yaml").expanduser(), "~/x/: {}\n")
+    other = pathlib.Path("~/.config/vcspull/other.yaml").expanduser()
+    other.parent.mkdir(parents=True)
+    write_config(other, f"~/x/: {{app: {{repo: {_FORK}, path: ~nosuchuser/app}}}}\n")
+    _click_checkout("~/code/click")
+
+    assert _exit_status([*command.split(), "--yes"]) == 0
+
+    assert "click" in file.read_text(encoding="utf-8")
+    captured = capsys.readouterr()
+    assert "nosuchuser" not in captured.out + captured.err
+
+
 @pytest.mark.parametrize(
     ("command", "message"),
     [

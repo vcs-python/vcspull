@@ -282,7 +282,8 @@ When syncing, vcspull replaces only the `repo` URL (migrating any legacy
 - `worktrees`
 
 `vcspull import` recognizes repository entries configured under a custom key or
-`path:` override by destination rather than duplicating them. If an incoming
+`path:` override in any of your files by destination rather than duplicating them. If
+an incoming
 repository's name collides with an {ref}`alias <config-aliases>` in your user,
 system, or explicit configuration, `vcspull import` warns and skips it rather
 than creating a shared handle; when only a project `.vcspull.*` file holds that

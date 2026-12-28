@@ -38,6 +38,25 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Fixes
+
+#### `add` does not record a checkout twice (#680)
+
+If an entry with another name has the checkout through `path:`, {ref}`cli-add` now names
+that entry and adds nothing. This also works across files, where {ref}`cli-discover` and
+{ref}`cli-import` recorded a second entry too.
+
+#### `add` says when another file overrides the new entry (#674)
+
+A project file can have the same entry with another URL, and then the new one is not
+used there. {ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` now name that file
+before they write the entry.
+
+#### An unknown `~user` in one file does not stop `discover`
+
+`path: ~deploy/app` in another config file made {ref}`cli-discover` exit with an error on
+a machine without that user. Only commands that need the folder do that now.
+
 ## vcspull v1.75.0 (2026-12-28)
 
 vcspull v1.75.0 ships repository groups and per-machine conditions.

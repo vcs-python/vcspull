@@ -266,8 +266,10 @@ When more than five existing entries match, `vcspull discover` prints a single
 summary count instead of listing each entry.
 
 `vcspull discover` also skips checkouts whose destination matches an existing
-repository entry under a custom key or `path:` override, with or without an
-{ref}`alias <config-aliases>`. If an unconfigured directory's name collides
+repository entry under a custom key or `path:` override in any of your files, with or
+without an {ref}`alias <config-aliases>`. If a stronger file has the same entry with
+another URL, `vcspull discover` adds the checkout and warns that the new entry has no
+effect here. If an unconfigured directory's name collides
 with an `alias` in your user, system, or explicit configuration, `vcspull
 discover` logs a warning and skips it rather than creating a shared handle;
 when only a project `.vcspull.*` file holds that alias, it warns and adds the

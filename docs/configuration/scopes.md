@@ -98,6 +98,9 @@ URL or VCS:
 ~/work/proj/.vcspull.yaml overrides ~/.vcspull.yaml for '~/work/proj/vendor/flask' (url or vcs differs)
 ```
 
+{ref}`cli-add`, {ref}`cli-discover`, and {ref}`cli-import` warn before they write an
+entry that such a file overrides.
+
 Identical entries across a user and a project file are the common, harmless
 case, and stay silent. If every sync warned about them, you would learn to
 ignore the channel.

@@ -2259,6 +2259,32 @@ def test_import_keeps_a_warning_out_of_json(
     assert warned != as_json
 
 
+def test_import_checks_the_entries_of_other_files(
+    home: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One has a checkout under another name, and one overrides the new entry."""
+    write_config(
+        home / ".config" / "vcspull" / "web.yaml",
+        f"~/code/: {{web: {{repo: {DJANGO}, path: ~/code/django}}}}\n",
+    )
+    path = write_config(home / ".vcspull.yaml", "{}\n")
+    project = home / "code"
+    project.mkdir(exist_ok=True)
+    write_config(project / ".vcspull.yaml", f"./: {{flask: {DJANGO}}}\n")
+    monkeypatch.chdir(project)
+
+    assert _import_flask(path, also="django") == 0
+
+    assert [repo["name"] for repo in load_configs([path])] == ["flask"]
+    [note] = [text for text in caplog.messages if "has no effect here" in text]
+    assert note == (
+        "! 'flask' has no effect here: ~/code/.vcspull.yaml overrides it, "
+        f"with the URL {DJANGO}"
+    )
+
+
 @pytest.mark.parametrize("command", ["add", "discover", "import"])
 @pytest.mark.parametrize(
     "new", [".vcspull.yaml", ".config/vcspull/new.yaml", "code/.vcspull.yaml"]

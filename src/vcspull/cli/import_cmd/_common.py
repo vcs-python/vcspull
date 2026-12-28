@@ -47,6 +47,7 @@ from vcspull.config import (
     merge_duplicate_workspace_roots,
     migrate_repo_entry,
     normalize_config_file_path,
+    override_warning,
     project_handle_warning,
     read_config,
     save_config,
@@ -1211,7 +1212,8 @@ def _run_import(
             and (
                 checkout_dir in conditional
                 or any(
-                    entry.where == checkout_dir and entry.alias is not None
+                    entry.where == checkout_dir
+                    and (entry.alias is not None or entry.identity != checkout_dir)
                     for entry in known
                 )
             )
@@ -1283,6 +1285,21 @@ def _run_import(
                 )
             ):
                 log.warning("Adding %s: %s", repo.name, project_warning)
+            if (
+                is_human
+                and target_in_stack
+                and (
+                    warning := override_warning(
+                        known,
+                        checkout_dir,
+                        incoming_url,
+                        target=config_file_path,
+                        cwd=cwd,
+                        include_project=include_project,
+                    )
+                )
+            ):
+                log.warning("%s %s", colors.warning("!"), warning)
             if not dry_run:
                 entry: dict[str, t.Any] = {"repo": incoming_url}
                 if import_source:

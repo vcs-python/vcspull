@@ -48,6 +48,7 @@ from vcspull.config import (
     loader_order,
     merge_duplicate_workspace_roots,
     normalize_config_file_path,
+    override_warning,
     project_config_contained,
     project_handle_warning,
     read_config,
@@ -1346,6 +1347,92 @@ def _unrecorded_options(
     return unrecorded
 
 
+def _configured_checkout(
+    checkout: pathlib.Path,
+    sections: collections.abc.Sequence[tuple[str, object]],
+    *,
+    file: pathlib.Path,
+    known: collections.abc.Iterable[KnownEntry],
+    cwd: pathlib.Path,
+) -> _Located | None:
+    """Return the entry that a new one for *checkout* would repeat.
+
+    It is among the *sections* of *file*, or another active file has it under
+    another name. With the same name there, one definition overrides the other.
+
+    Examples
+    --------
+    >>> web = {"repo": "git+https://e.com/flask.git", "path": "/c/flask"}
+    >>> found = _configured_checkout(
+    ...     pathlib.Path("/c/flask"), [("/c/", {"web": web})],
+    ...     file=pathlib.Path("/c.yaml"), known=[], cwd=tmp_path,
+    ... )
+    >>> found.name
+    'web'
+    """
+    own = _definitions_of(checkout, sections, file=file, scope="user", cwd=cwd)
+    if own:
+        return own[-1]
+    for entry in known:
+        if entry.where == checkout and entry.identity != checkout:
+            for found in _definitions_of(
+                checkout,
+                _read_items(entry.file),
+                file=entry.file,
+                scope=entry.scope,
+                cwd=cwd,
+            ):
+                if found.identity == entry.identity:
+                    return found
+    return None
+
+
+def _report_configured(
+    entry: _Located,
+    *,
+    name: str,
+    checkout: pathlib.Path,
+    file: pathlib.Path,
+    url: str | None,
+    rev: str | None,
+    depth: int | None,
+) -> bool:
+    """Say where *entry* is, and return whether it has all that was asked for.
+
+    Examples
+    --------
+    >>> caplog = getfixture("caplog")
+    >>> _ = caplog.set_level("INFO")
+    >>> web = {"repo": "git+https://e.com/flask.git", "path": "/c/flask"}
+    >>> _report_configured(
+    ...     _Located("/c/", {}, "web", web, pathlib.Path("/c/flask")), name="flask",
+    ...     checkout=pathlib.Path("/c/flask"), file=pathlib.Path("/c.yaml"),
+    ...     url=None, rev=None, depth=None,
+    ... )
+    True
+    >>> print(caplog.messages[0].partition(", with")[0])
+    /c/flask is already in /c.yaml as 'web', under '/c/'
+    """
+    pinned = is_pinned_for_op(entry.value, "add")
+    reason = get_pin_reason(entry.value)
+    unrecorded = _unrecorded_options(entry.value, url=url, rev=rev, depth=depth)
+    file = PrivatePath(entry.file or file)
+    log.log(
+        logging.ERROR if unrecorded else logging.INFO,
+        "%s, under '%s', with the URL %s%s.%s",
+        f"'{name}' is already in {file}"
+        if entry.key == name
+        else f"{PrivatePath(checkout)} is already in {file} as '{entry.name}'",
+        entry.label,
+        _entry_url(entry.value),
+        f" (pinned{f': {reason}' if reason else ''})" if pinned else "",
+        f" Edit it there to record {' and '.join(unrecorded)}."
+        if unrecorded
+        else " Nothing to add.",
+    )
+    return not unrecorded
+
+
 class _AttachFlags(t.NamedTuple):
     """CLI flags forbidden when attaching an alias to an existing entry.
 
@@ -2264,6 +2351,10 @@ def handle_add_command(args: argparse.Namespace) -> int:
     # already settled and previews in place.
     workspace_settled = not (offer_choice and interactive)
 
+    include_project = not getattr(args, "no_project", False)
+    known: list[KnownEntry] = []
+    expanded: dict[str, list[ConfigDict]] = {}
+
     def announce_placement() -> None:
         """Log where the entry lands, reading the settled workspace root."""
         placement = _resolve_placement(
@@ -2288,6 +2379,15 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 colors.warning("!"),
                 PrivatePath(repo_path),
             )
+        if warning := override_warning(
+            known,
+            placement.path,
+            config_url,
+            target=config_file_path,
+            cwd=cwd,
+            include_project=include_project,
+        ):
+            log.warning("  %s %s", colors.warning("!"), warning)
 
     explicit_depth = getattr(args, "depth", None)
     if explicit_depth is not None and explicit_depth < 1:
@@ -2314,7 +2414,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
             checkout=checkout,
             config_file_path=config_file_path,
             explicit=bool(getattr(args, "config", None)),
-            include_project=not getattr(args, "no_project", False),
+            include_project=include_project,
             cwd=cwd,
             flags=_AttachFlags(
                 pin=pin_rev,
@@ -2367,10 +2467,29 @@ def handle_add_command(args: argparse.Namespace) -> int:
             cwd=cwd,
             explicit=explicit_arg,
         )
+        if alias_arg is None and (
+            not explicit_arg
+            or in_active_stack(
+                config_file_path, cwd=cwd, include_project=include_project
+            )
+        ):
+            known = known_entries_for_writer(
+                cwd=cwd,
+                include_project=include_project,
+                report=False,
+                expanded=expanded,
+            )
         # Nothing is asked about an entry that stays as it is.
         existing = (
             _find_key_collision(
                 sections, workspace_path=workspace_path, name=repo_name, cwd=cwd
+            )
+            or _configured_checkout(
+                workspace_path / repo_name,
+                sections,
+                file=config_file_path,
+                known=known,
+                cwd=cwd,
             )
             if alias_arg is None and workspace_settled
             else None
@@ -2383,27 +2502,16 @@ def handle_add_command(args: argparse.Namespace) -> int:
             if elsewhere is not None and _entry_url(elsewhere.value) == config_url:
                 existing = elsewhere
         if existing is not None:
-            pinned = is_pinned_for_op(existing.value, "add")
-            reason = get_pin_reason(existing.value)
-            unrecorded = _unrecorded_options(
-                existing.value,
+            complete = _report_configured(
+                existing,
+                name=repo_name,
+                checkout=workspace_path / repo_name,
+                file=config_file_path,
                 url=config_url if url_mode or explicit_url else None,
                 rev=url_rev or pin_rev,
                 depth=explicit_depth or (1 if args.shallow else None),
             )
-            log.log(
-                logging.ERROR if unrecorded else logging.INFO,
-                "'%s' is already in %s, under '%s', with the URL %s%s.%s",
-                repo_name,
-                PrivatePath(config_file_path),
-                existing.label,
-                _entry_url(existing.value),
-                f" (pinned{f': {reason}' if reason else ''})" if pinned else "",
-                f" Edit it there to record {' and '.join(unrecorded)}."
-                if unrecorded
-                else " Nothing to add.",
-            )
-            return 1 if unrecorded else 0
+            return 0 if complete else 1
         if problem := reserved_name_problem(repo_name):
             log.error(
                 "Cannot add %s: %s; choose another with --name", repo_name, problem
@@ -2605,10 +2713,11 @@ def handle_add_command(args: argparse.Namespace) -> int:
         shallow=shallow,
         depth=depth,
         alias=alias_arg,
-        include_project=not getattr(args, "no_project", False),
+        include_project=include_project,
         report_unreadable=False,
         explicit=bool(getattr(args, "config", None)),
         preflight=None if prompted else preflight,
+        expanded=None if prompted else expanded,
         color=color_arg,
     )
     return 0 if added else 1
@@ -2649,6 +2758,7 @@ def add_repo(
     report_unreadable: bool = True,
     explicit: bool | None = None,
     preflight: _Preflight | None = None,
+    expanded: dict[str, list[ConfigDict]] | None = None,
     color: str = "auto",
 ) -> bool:
     """Add a repository to the vcspull configuration.
@@ -2685,6 +2795,8 @@ def add_repo(
         Whether the target file was explicitly named with ``-f``.
     preflight : _Preflight, optional
         Pre-validated state from :func:`handle_add_command`.
+    expanded : dict[str, list[ConfigDict]], optional
+        Entries of the active files that :func:`handle_add_command` has read.
     color : str
         Color output mode (``auto``, ``always``, or ``never``).
 
@@ -2806,8 +2918,12 @@ def add_repo(
         not named
         or in_active_stack(config_file_path, cwd=cwd, include_project=include_project)
     ):
+        expanded = {} if expanded is None else expanded
+        known = known_entries_for_writer(
+            cwd=cwd, include_project=include_project, report=False, expanded=expanded
+        )
         conditional_file = conditional_checkouts(
-            cwd=cwd, include_project=include_project
+            cwd=cwd, include_project=include_project, expanded=expanded
         ).get(checkout)
     reuse_loaded = preflight.loaded if preflight is not None else None
 
@@ -2834,6 +2950,14 @@ def add_repo(
     declared = top_level_items or list(raw_config.items())
     check_workspace_roots(config_file_path, declared, cwd=cwd)
     check_target_sections(config_file_path, declared, {workspace_path}, cwd=cwd)
+
+    configured = (
+        _configured_checkout(
+            identity, declared, file=config_file_path, known=known, cwd=cwd
+        )
+        if alias is None
+        else None
+    )
 
     explicit_dot = workspace_root_path in {".", "./"}
 
@@ -3016,6 +3140,16 @@ def add_repo(
         if conditional_file is not None:
             _warn_conditional(name, conditional_file)
             return True
+        if configured is not None:
+            return _report_configured(
+                configured,
+                name=name,
+                checkout=identity,
+                file=config_file_path,
+                url=url if path is None else None,
+                rev=rev,
+                depth=depth or (1 if shallow else None),
+            )
 
         if (
             alias is not None
@@ -3141,6 +3275,16 @@ def add_repo(
     if conditional_file is not None:
         _warn_conditional(name, conditional_file)
         return True
+    if configured is not None:
+        return _report_configured(
+            configured,
+            name=name,
+            checkout=identity,
+            file=config_file_path,
+            url=url if path is None else None,
+            rev=rev,
+            depth=depth or (1 if shallow else None),
+        )
 
     target_section = root_entries(
         config_file_path, workspace_label, ordered_items[target_index]["section"]

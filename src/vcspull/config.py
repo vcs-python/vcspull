@@ -2668,6 +2668,8 @@ class KnownEntry:
     fallbacks : tuple[KnownEntry, ...]
         Weaker definitions of the entry, in effect where the ``if:`` of this one
         is not met.
+    url : str
+        Repository URL, as the loader returns it.
 
     Examples
     --------
@@ -2687,6 +2689,7 @@ class KnownEntry:
     alias_file: pathlib.Path | None = None
     alias_scope: ScopeLabel | None = None
     fallbacks: tuple[KnownEntry, ...] = ()
+    url: str = ""
 
     @property
     def where(self) -> pathlib.Path:
@@ -2875,16 +2878,22 @@ def _load_known_entries(
         fallbacks: tuple[KnownEntry, ...] = (),
     ) -> KnownEntry:
         repo, file, alias_file = definition
+        try:
+            checkout = entry_directory(repo, cwd, file=file)
+        except exc.VCSPullError:
+            # In the home of a user that this machine does not have.
+            checkout = None
         return KnownEntry(
             identity=key,
             name=repo["name"],
             alias=repo.get("alias"),
             file=file,
             scope=scope_by_path[file],
-            checkout=entry_directory(repo, cwd, file=file),
+            checkout=checkout,
             alias_file=alias_file,
             alias_scope=scope_by_path[alias_file] if alias_file else None,
             fallbacks=fallbacks,
+            url=repo["url"],
         )
 
     return [
@@ -3145,6 +3154,58 @@ def project_handle_warning(
     return (
         f"{conflict}; the handle will select both from inside that project; "
         f"{_handle_remedy([holder])}"
+    )
+
+
+def override_warning(
+    known: Iterable[KnownEntry],
+    identity: pathlib.Path,
+    url: str,
+    *,
+    target: pathlib.Path,
+    cwd: pathlib.Path,
+    include_project: bool = True,
+) -> str | None:
+    r"""Return a warning if a stronger file than *target* has another URL there.
+
+    A new entry in *target* is then valid, but no command run from *cwd* uses it.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("HOME", str(tmp_path / "home"))
+    ...     patch.delenv("XDG_CONFIG_HOME", raising=False)
+    ...     file = tmp_path / ".vcspull.yaml"
+    ...     _ = file.write_text("./: {jq: git+https://e.com/jq.git}", "utf-8")
+    ...     known = known_entries_for_writer(cwd=tmp_path)
+    ...     home = tmp_path / "home" / ".vcspull.yaml"
+    ...     for url in ("git+https://e.com/jq.git", "git+https://e.com/fork.git"):
+    ...         warning = override_warning(
+    ...             known, tmp_path / "jq", url, target=home, cwd=tmp_path
+    ...         )
+    ...         print(warning and warning.partition(": ")[0])
+    None
+    'jq' has no effect here
+    """
+    strongest = next((entry for entry in known if entry.identity == identity), None)
+    added = expand_single_entry(f"{identity.parent}/", identity.name, url, cwd=cwd)
+    if strongest is None or added is None or strongest.url == added["url"]:
+        return None
+    files = [
+        os.path.realpath(file)
+        for file, _scope in active_scope_files(cwd=cwd, include_project=include_project)
+    ]
+    place = os.path.realpath(target)
+    if place in files:
+        overridden = files.index(os.path.realpath(strongest.file)) > files.index(place)
+    else:
+        # Nothing is known about the order of a file that is yet to be written.
+        overridden = strongest.scope == "project"
+    if not overridden:
+        return None
+    return (
+        f"'{identity.name}' has no effect here: {PrivatePath(strongest.file)} "
+        f"overrides it, with the URL {strongest.url}"
     )
 
 
