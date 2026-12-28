@@ -17,8 +17,12 @@ import pytest
 from tests.helpers import write_config
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull.cli import cli
+from vcspull.cli.import_cmd._common import (
+    _resolve_config_file as _resolve_import_file,
+)
 from vcspull.cli.sync import guess_vcs
 from vcspull.config import save_config
+from vcspull.util import expand_user
 
 
 @pytest.fixture
@@ -2050,6 +2054,8 @@ def user_dir(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib
     """Return the user's config directory, in a home with one checkout."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    # It would name the real files of whoever runs the tests.
+    monkeypatch.delenv("VCSPULL_CONFIGDIR", raising=False)
     found = str(tmp_path / "code" / "n")
     subprocess.run(["git", "init", "--quiet", found], check=True)
     remote = ["remote", "add", "origin", "https://e.com/n.git"]
@@ -2135,16 +2141,179 @@ def test_the_home_and_the_project_file_come_before_the_user_directory(
     assert {other.read_text(encoding="utf-8") for other in others} == {_OLD_STYLE}
 
 
+@pytest.mark.parametrize("repo", ["~/code/n", "https://e.com/n.git -w ~/code/"])
 def test_an_alias_goes_into_the_file_that_has_the_entry(
-    user_dir: pathlib.Path, tmp_path: pathlib.Path
+    repo: str, user_dir: pathlib.Path
 ) -> None:
     """There is only one such file, however many there are."""
     write_config(user_dir / "a.yaml", "~/other/: {jinja: git+https://e.com/j.git}\n")
     team = write_config(user_dir / "b.yaml", "~/code/: {n: git+https://e.com/n.git}\n")
 
-    cli(["add", str(tmp_path / "code" / "n"), "--alias", "short", "--yes"])
+    cli(["add", *repo.split(), "--alias", "short", "--yes"])
 
     assert "alias: short" in team.read_text(encoding="utf-8")
+
+
+def test_an_alias_for_a_project_entry_names_the_project_file(
+    user_dir: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Asking for one of the user files led to a second refusal."""
+    for name in ("a.yaml", "b.yaml"):
+        write_config(user_dir / name, "~/other/: {jinja: git+https://e.com/j.git}\n")
+    (tmp_path / "code" / "n").rename(tmp_path / "work" / "n")
+    project = tmp_path / "work" / ".vcspull.yaml"
+    write_config(project, "~/work/: {n: git+https://e.com/n.git}\n")
+    (tmp_path / "work" / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "work" / "sub")
+
+    with pytest.raises(SystemExit):
+        cli(["add", "../n", "--alias", "short", "--yes"])
+
+    error = capsys.readouterr().err
+    assert "pass -f ~/work/.vcspull.yaml" in error
+    assert "several" not in error
+
+
+@pytest.mark.parametrize("place", [".vcspull.yaml", ".config/vcspull/team.yaml"])
+@pytest.mark.parametrize(
+    "roots", ["~/o/: {}", "~/o/: {}\n~/code/: {jinja: git+https://e.com/j.git}"]
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "add https://e.com/n.git -w ./ --yes",
+        "add n -w . --yes",
+        "discover . -w ./ --yes",
+        "import",
+    ],
+)
+def test_a_user_file_gets_the_working_directory_in_full(
+    command: str,
+    roots: str,
+    place: str,
+    user_dir: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``./`` is another folder as soon as the next command runs elsewhere."""
+    from tests.cli.test_import_repos import (
+        MockImporter,
+        _make_repo,
+        _run_import_defaults,
+    )
+
+    file = write_config(tmp_path / place, f"{roots}\n")
+    monkeypatch.chdir(tmp_path / "code")
+
+    if command == "import":
+        _run_import_defaults(
+            MockImporter(service_name="GitHub", repos=[_make_repo("n")]),
+            workspace="./",
+            yes=True,
+        )
+    else:
+        cli(command.split())
+
+    content = DuplicateAwareConfigReader.from_file(file).content
+    assert sorted(content) == ["~/code/", "~/o/"]
+    assert "n" in content["~/code/"]
+    assert "./" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["fmt --write", "discover ~/code --yes"])
+def test_relative_roots_are_not_moved_to_the_working_directory(
+    command: str, user_dir: pathlib.Path
+) -> None:
+    """``./vendor/`` became a path below whatever folder the command ran in."""
+    team = write_config(
+        user_dir / "team.yaml",
+        "./vendor/: {j: git+https://e.com/j.git}\n./: {k: git+https://e.com/k.git}\n",
+    )
+
+    cli(command.split())
+
+    content = DuplicateAwareConfigReader.from_file(team).content
+    assert {"./", "./vendor/"} <= content.keys() <= {"./", "./vendor/", "~/code/"}
+
+
+def test_fmt_keeps_a_project_file_portable(
+    user_dir: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """``fmt`` put the home folder of one user into a file that others share."""
+    file = write_config(
+        tmp_path / "work" / ".vcspull.yaml",
+        "./vendor: {j: git+https://e.com/j.git}\nlibs: {k: git+https://e.com/k.git}\n",
+    )
+
+    cli(["fmt", "--write"])
+
+    content = DuplicateAwareConfigReader.from_file(file).content
+    assert list(content) == ["./vendor/", "libs/"]
+
+
+def test_a_new_file_goes_where_a_link_points(
+    user_dir: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A link into a dotfiles checkout is there before the file that it names."""
+    team = write_config(user_dir / "team.yaml", _OLD_STYLE)
+    (tmp_path / "code" / "n").rename(tmp_path / "work" / "n")
+    link = tmp_path / "work" / ".vcspull.yaml"
+    link.symlink_to("repos.yaml")
+
+    cli(["add", "n", "--yes"])
+
+    assert link.is_symlink()
+    assert "n:" in (tmp_path / "work" / "repos.yaml").read_text(encoding="utf-8")
+    assert team.read_text(encoding="utf-8") == _OLD_STYLE
+
+
+def test_import_leaves_the_project_file_alone(
+    user_dir: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """It adds many repositories, which are the user's and not the project's."""
+    project = write_config(tmp_path / "work" / ".vcspull.yaml", "{}\n")
+    assert _resolve_import_file(None) == tmp_path / ".vcspull.yaml"
+
+    team = write_config(user_dir / "team.yaml", _OLD_STYLE)
+    assert _resolve_import_file(None) == team
+    assert project.read_text(encoding="utf-8") == "{}\n"
+
+    link = tmp_path / ".vcspull.yaml"
+    link.symlink_to("dotfiles.yaml")
+    assert _resolve_import_file(None) == link
+
+
+@pytest.mark.parametrize("command", ["fmt", "migrate"])
+@pytest.mark.parametrize(
+    ("variable", "place"),
+    [("VCSPULL_CONFIGDIR", "~/other"), ("XDG_CONFIG_HOME", "~/other/vcspull")],
+)
+def test_the_configured_user_directory_is_used_and_named(
+    command: str,
+    variable: str,
+    place: str,
+    user_dir: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The message named a folder that was not searched."""
+    monkeypatch.setenv(variable, str(tmp_path / "other"))
+    write_config(user_dir / "team.yaml", _OLD_STYLE)
+    directory = expand_user(pathlib.Path(place))
+    directory.mkdir(parents=True)
+
+    with pytest.raises(SystemExit):
+        cli([command])
+    assert f"or in {place}/. Name one with --file." in capsys.readouterr().err
+
+    file = write_config(directory / "mine.yaml", _OLD_STYLE)
+    cli([command, "--write"])
+    assert file.read_text(encoding="utf-8") != _OLD_STYLE
 
 
 @pytest.mark.parametrize("command", ["add", "discover", "fmt", "migrate", "import"])

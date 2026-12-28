@@ -354,6 +354,22 @@ def _config_files_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
     )
 
 
+def user_dir() -> pathlib.Path:
+    """Return the user's config directory, or where to make one.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("VCSPULL_CONFIGDIR", str(tmp_path))
+    ...     user_dir() == tmp_path
+    True
+    """
+    directory = _active_user_config_dir()
+    if directory.is_dir() or directory.name != ".vcspull":
+        return directory
+    return directory.parent / ".config" / "vcspull"
+
+
 def user_dir_files() -> tuple[pathlib.Path, ...]:
     """Return the config files in the user's config directory.
 

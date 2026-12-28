@@ -153,9 +153,9 @@ $ vcspull discover ~/company \
     --file ~/company/.vcspull.yaml
 ```
 
-Without `--file`, `discover` writes to your home file, else to `./.vcspull.yaml`, else
-to the only file in `~/.config/vcspull/`. Without any of them it creates
-`./.vcspull.yaml`. See {ref}`config-scopes-writing`. Project containment applies to
+Without `--file`, `discover` writes to your home file, such as `~/.vcspull.yaml`. If you
+have none, see {ref}`config-scopes-writing` for the file it edits or creates. Project
+containment ({ref}`config-scopes`) applies to
 `./.vcspull.yaml`: scanning or writing destinations outside the current
 directory, or modifying an existing escaping `.vcspull.yaml`, requires `--file`
 (`-f`) such as `--file ~/.vcspull.yaml`.

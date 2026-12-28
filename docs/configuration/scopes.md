@@ -189,8 +189,10 @@ vcspull: found several config files; pass one with --file: ~/.config/vcspull/per
 ```
 
 Without any of these files, `add` and `discover` create `./.vcspull.yaml`.
-{ref}`import <cli-import>` never edits a project file by itself: it leaves out the second
-step, and creates `~/.vcspull.yaml`.
+
+{ref}`import <cli-import>` edits a project file only if you name it with `--file`. It uses
+your home file, else the only file in your user directory. Without either, it creates
+`~/.vcspull.yaml`.
 
 `vcspull add <path> --alias <name>` edits the file that already lists the checkout.
 

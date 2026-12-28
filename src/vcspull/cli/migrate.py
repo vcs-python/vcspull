@@ -18,6 +18,7 @@ from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     find_default_config_file,
     migrate_repo_entry,
+    no_config_file_message,
     normalize_config_file_path,
     project_config_contained,
     read_config,
@@ -399,10 +400,10 @@ def migrate_config_file(
         config_file_path = default_file
     else:
         log.error(
-            "%s✗%s No configuration file found at ~/.vcspull.yaml or "
-            "./.vcspull.yaml, or in ~/.config/vcspull/. Name one with --file.",
+            "%s✗%s %s",
             Fore.RED,
             Style.RESET_ALL,
+            no_config_file_message(),
         )
         return 1
 

@@ -62,6 +62,7 @@ from vcspull.config import (
     shorten_reason,
     warn_repeated_keys,
     workspace_root_label,
+    writes_relative_roots,
     writing_config,
 )
 from vcspull.exc import VCSPullError
@@ -579,6 +580,22 @@ def _resolve_placement(
         ),
         path=workspace_path / repo_name,
     )
+
+
+def _spell_root(root: str, file: pathlib.Path, cwd: pathlib.Path) -> str:
+    """Return the workspace root *root* as it is written in *file*.
+
+    Examples
+    --------
+    >>> _spell_root("./", tmp_path / ".vcspull.yaml", tmp_path)
+    './'
+    >>> home = pathlib.Path.home()
+    >>> _spell_root("./", home / ".vcspull.yaml", home / "code")
+    '~/code/'
+    """
+    if root not in {".", "./"} or writes_relative_roots(file, cwd=cwd):
+        return root
+    return workspace_root_label(cwd, cwd=cwd, preserve_cwd_label=False)
 
 
 class ConfigFileResolution(t.NamedTuple):
@@ -2127,7 +2144,8 @@ def handle_add_command(args: argparse.Namespace) -> int:
     config_file_path = resolution.path
     explicit_arg = bool(getattr(args, "config", None))
     if not (found and configured is not None and configured.plan.target is not None):
-        if resolution.problem is not None:
+        # An alias goes where the entry is, which is looked up below.
+        if resolution.problem is not None and alias_arg is None:
             raise resolution.problem
         _check_project_write_target(config_file_path, cwd=cwd, explicit=explicit_arg)
 
@@ -2193,7 +2211,7 @@ def handle_add_command(args: argparse.Namespace) -> int:
     workspace_candidates: list[str] = []
 
     if workspace_root_arg is not None:
-        workspace_root_input = workspace_root_arg
+        workspace_root_input = _spell_root(workspace_root_arg, config_file_path, cwd)
     elif url_mode:
         # No parent directory to infer from, so offer the roots this config
         # already declares before falling back to the current directory.
@@ -2327,6 +2345,8 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 PrivatePath(preflight.plan.target),
             )
             config_file_path = preflight.plan.target
+        elif resolution.problem is not None:
+            raise resolution.problem
         attach_target = preflight.located
 
     attaching = attach_target is not None
@@ -2685,6 +2705,8 @@ def add_repo(
     config_file_path = resolution.path
     cwd = pathlib.Path.cwd()
     home = pathlib.Path.home()
+    if workspace_root_path is not None:
+        workspace_root_path = _spell_root(workspace_root_path, config_file_path, cwd)
     workspace_path = _resolve_workspace_path(
         workspace_root_path,
         path,

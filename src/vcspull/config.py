@@ -619,12 +619,31 @@ def find_default_config_file(cwd: pathlib.Path | None) -> pathlib.Path | None:
         return home_files[0]
     if cwd is not None and (project_files := scopes.project_files_in(cwd)):
         return project_files[0]
+    # A link to a file that does not exist yet says where to create it.
+    if expand_user((cwd or pathlib.Path("~")) / ".vcspull.yaml").is_symlink():
+        return None
     files = scopes.user_dir_files()
     if len(files) > 1:
         names = ", ".join(str(PrivatePath(path)) for path in files)
         msg = f"found several config files; pass one with --file: {names}"
         raise exc.MultipleConfigError(msg)
     return files[0] if files else None
+
+
+def no_config_file_message() -> str:
+    """Return what to say if :func:`find_default_config_file` finds nothing.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("VCSPULL_CONFIGDIR", str(tmp_path))
+    ...     no_config_file_message().partition(", or in ")[0]
+    'No configuration file found at ~/.vcspull.yaml or ./.vcspull.yaml'
+    """
+    return (
+        "No configuration file found at ~/.vcspull.yaml or ./.vcspull.yaml, or in "
+        f"{PrivatePath(scopes.user_dir())}/. Name one with --file."
+    )
 
 
 def find_config_files(
@@ -5260,6 +5279,21 @@ def canonicalize_workspace_path(
     return expand_dir(label_path, cwd=cwd)
 
 
+def writes_relative_roots(file: pathlib.Path, *, cwd: pathlib.Path) -> bool:
+    """Return whether a command may write ``./`` as a workspace root of *file*.
+
+    vcspull reads a user file in every directory, so ``./`` would move with it.
+
+    Examples
+    --------
+    >>> writes_relative_roots(tmp_path / ".vcspull.yaml", cwd=tmp_path)
+    True
+    >>> writes_relative_roots(pathlib.Path.home() / ".vcspull.yaml", cwd=tmp_path)
+    False
+    """
+    return scopes.classify_scope(file, cwd=cwd, home=pathlib.Path.home()) != "user"
+
+
 def workspace_root_label(
     workspace_path: pathlib.Path,
     *,
@@ -5296,10 +5330,25 @@ def normalize_workspace_roots(
     home: pathlib.Path | None = None,
     preserve_cwd_label: bool = True,
 ) -> tuple[dict[str, t.Any], dict[pathlib.Path, str], list[str], int]:
-    """Normalize workspace root labels and merge duplicate sections."""
+    """Normalize workspace root labels and merge duplicate sections.
+
+    A relative root stays relative unless the file also has it in full. The full path
+    is one of this machine, and the wrong one outside the folder that the file is for.
+
+    Examples
+    --------
+    >>> roots = {"./vendor": {}, "~/code": {}}
+    >>> list(normalize_workspace_roots(roots, cwd=tmp_path)[0])
+    ['./vendor/', '~/code/']
+    """
     cwd = cwd or pathlib.Path.cwd()
     home = home or pathlib.Path.home()
 
+    full = {
+        canonicalize_workspace_path(label, cwd=cwd)
+        for label in config_data
+        if expand_config_path(pathlib.Path(label)).is_absolute()
+    }
     normalized: dict[str, t.Any] = {}
     path_to_label: dict[pathlib.Path, str] = {}
     conflicts: list[str] = []
@@ -5310,12 +5359,15 @@ def normalize_workspace_roots(
         normalized_label = path_to_label.get(canonical_path)
 
         if normalized_label is None:
-            normalized_label = workspace_root_label(
-                canonical_path,
-                cwd=cwd,
-                home=home,
-                preserve_cwd_label=preserve_cwd_label,
-            )
+            if canonical_path in full:
+                normalized_label = workspace_root_label(
+                    canonical_path,
+                    cwd=cwd,
+                    home=home,
+                    preserve_cwd_label=preserve_cwd_label,
+                )
+            else:
+                normalized_label = f"{label.rstrip('/')}/"
             path_to_label[canonical_path] = normalized_label
 
             if isinstance(value, dict):

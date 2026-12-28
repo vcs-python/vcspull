@@ -40,6 +40,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     warn_repeated_keys,
     workspace_root_label,
+    writes_relative_roots,
     writing_config,
 )
 from vcspull.exc import VCSPullError
@@ -470,7 +471,10 @@ def discover_repos(
                 "" if occurrence_count == 1 else "s",
             )
 
-    explicit_relative_override = workspace_root_override in {".", "./"}
+    explicit_relative_override = workspace_root_override in {
+        ".",
+        "./",
+    } and writes_relative_roots(config_file_path, cwd=cwd)
     preserve_cwd_label = explicit_relative_override or allow_relative_workspace
 
     if merge_duplicates:

@@ -152,11 +152,16 @@ command stops and names them. Merge them into one and delete the others.
 
 ### A configuration file in `~/.config/vcspull/`
 
-Without a home file and without a project file, {ref}`add <cli-add>`,
-{ref}`discover <cli-discover>`, {ref}`fmt <cli-fmt>`, {ref}`migrate <cli-migrate>`, and
-{ref}`import <cli-import>` now edit the only file in `~/.config/vcspull/`. `add` and
-`discover` used to create `./.vcspull.yaml`, and `import` created `~/.vcspull.yaml`. If
-the folder holds several files, the commands exit 1 until you name one:
+If you have no home file, such as `~/.vcspull.yaml`, some commands now edit the only file
+in `~/.config/vcspull/`:
+
+- {ref}`import <cli-import>`, which used to create `~/.vcspull.yaml`
+- {ref}`add <cli-add>` and {ref}`discover <cli-discover>`, unless the current directory has
+  a `.vcspull.yaml`. They used to create one there. Without `--workspace`, `add` with a URL
+  now uses the first workspace root of the file.
+- {ref}`fmt <cli-fmt>` and {ref}`migrate <cli-migrate>`, which found no file
+
+If the folder holds several files, these commands exit 1 until you name one:
 
 ```console
 $ vcspull add https://github.com/pallets/flask.git \

@@ -784,7 +784,7 @@ PATH_ADD_FIXTURES: list[PathAddFixture] = [
         preexisting_yaml=None,
         use_relative_repo_path=False,
         workspace_override="./",
-        expected_workspace_label="./",
+        expected_workspace_label="~/",
         preserve_config_path_in_log=False,
     ),
     PathAddFixture(
@@ -802,7 +802,7 @@ PATH_ADD_FIXTURES: list[PathAddFixture] = [
         preexisting_yaml=None,
         use_relative_repo_path=False,
         workspace_override="./",
-        expected_workspace_label="./",
+        expected_workspace_label="~/",
         preserve_config_path_in_log=False,
     ),
 ]
@@ -1579,18 +1579,15 @@ def test_add_repo_skip(
 
     monkeypatch.setenv("HOME", str(tmp_path))
 
-    config_file = tmp_path / ".vcspull.yaml"
+    # Only a file in the working directory may call that directory ``./``.
+    target_dir = tmp_path / (chdir_subpath or ".")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(target_dir)
+    config_file = target_dir / ".vcspull.yaml"
     config_file.write_text(
         yaml.dump(preexisting_config),
         encoding="utf-8",
     )
-
-    if chdir_subpath:
-        target_dir = tmp_path / chdir_subpath
-        target_dir.mkdir(parents=True, exist_ok=True)
-        monkeypatch.chdir(target_dir)
-    else:
-        monkeypatch.chdir(tmp_path)
 
     add_repo(
         name=add_name,

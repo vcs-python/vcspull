@@ -54,12 +54,12 @@
     'log': '''
       INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
       INFO     vcspull.cli.add:add.py:<line>   + pytest-docker (https://github.com/example/dot-nomerge)
-      INFO     vcspull.cli.add:add.py:<line>   • workspace: ./
+      INFO     vcspull.cli.add:add.py:<line>   • workspace: ~/
       INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/pytest-docker
       WARNING  vcspull.cli.add:add.py:<line>   ! 'vcspull sync' will clone to that path, not use ~/study/python/pytest-docker. Move the checkout there to keep using it.
       INFO     vcspull.cli.add:add.py:<line> ? Import this repository? [y/N]: y (auto-confirm)
       INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
-      INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/dot-nomerge) to ~/.vcspull.yaml under './'.
+      INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/dot-nomerge) to ~/.vcspull.yaml under '~/'.
   
     ''',
     'test_id': 'path-explicit-dot-workspace-no-merge',
@@ -70,12 +70,12 @@
     'log': '''
       INFO     vcspull.cli.add:add.py:<line> Found new repository to import:
       INFO     vcspull.cli.add:add.py:<line>   + pytest-docker (https://github.com/example/dot)
-      INFO     vcspull.cli.add:add.py:<line>   • workspace: ./
+      INFO     vcspull.cli.add:add.py:<line>   • workspace: ~/
       INFO     vcspull.cli.add:add.py:<line>   ↳ path: ~/pytest-docker
       WARNING  vcspull.cli.add:add.py:<line>   ! 'vcspull sync' will clone to that path, not use ~/study/python/pytest-docker. Move the checkout there to keep using it.
       INFO     vcspull.cli.add:add.py:<line> ? Import this repository? [y/N]: y (auto-confirm)
       INFO     vcspull.cli.add:add.py:<line> Config file ~/.vcspull.yaml not found. A new one will be created.
-      INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/dot) to ~/.vcspull.yaml under './'.
+      INFO     vcspull.cli.add:add.py:<line> ✓ Successfully added 'pytest-docker' (git+https://github.com/example/dot) to ~/.vcspull.yaml under '~/'.
   
     ''',
     'test_id': 'path-explicit-dot-workspace',
