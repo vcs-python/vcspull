@@ -546,6 +546,32 @@ def find_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
+def foresee_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
+    """Return what `find_inner_checkout` finds, fast enough for a plan.
+
+    A plan reads many checkouts at once, and Python's threads slow each other down
+    when they list folders. Git lists the files of its checkouts much faster. It
+    leaves out a checkout in a folder with tracked files, and one whose ``.git`` is
+    empty. ``sync`` still stops at those.
+    """
+    if not (repo_path / ".git").exists():
+        return find_inner_checkout(repo_path)
+    listing = subprocess.run(
+        ["git", "ls-files", "--others", "-z"],
+        cwd=repo_path,
+        capture_output=True,
+        check=False,
+    ).stdout
+    for entry in listing.split(b"\0"):
+        if entry.endswith(b"/"):  # git does not look into another repository
+            return repo_path / os.fsdecode(entry)
+        for metadata in (b"/.hg/", b"/.svn/"):
+            folder, found, _file = entry.partition(metadata)
+            if found:
+                return repo_path / os.fsdecode(folder)
+    return None
+
+
 def _submodule_paths(repo_path: pathlib.Path) -> set[pathlib.Path]:
     """Return where the submodules of a git checkout are."""
     try:

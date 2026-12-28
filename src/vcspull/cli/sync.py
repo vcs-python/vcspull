@@ -46,6 +46,7 @@ from vcspull._internal.sync import (
     fetch_shallow_target,
     find_inner_checkout,
     find_obstacle,
+    foresee_inner_checkout,
     format_recovery_lines,
     read_position,
     remote_changes,
@@ -114,6 +115,7 @@ from ._workspaces import (
     select_repos,
 )
 from .status import (
+    DEFAULT_STATUS_TIMEOUT,
     PositionDict,
     StatusResult,
     _exists,
@@ -173,8 +175,9 @@ class SyncPlanConfig:
         Plan without touching the network (``--offline``). Repositories whose
         remote state cannot be compared are planned as updates.
     timeout : int
-        Seconds that reading a checkout, and asking its server, may each take
-        (``--timeout``).
+        Seconds that asking the server of a repository may take (``--timeout``).
+    read_timeout : int
+        Seconds that reading a checkout may take (``--timeout``).
     jobs : int
         Repositories whose servers are asked at once (``--jobs``).
     """
@@ -182,6 +185,7 @@ class SyncPlanConfig:
     fetch: bool
     offline: bool
     timeout: int = 10
+    read_timeout: int = DEFAULT_STATUS_TIMEOUT
     jobs: int = DEFAULT_PLAN_CONCURRENCY
 
 
@@ -538,7 +542,7 @@ def _refusal(repo_path: pathlib.Path) -> str | None:
     """Say why sync won't touch a checkout, wherever the config wants it."""
     if unfinished := unfinished_git_command(repo_path):
         return unfinished
-    if inner := find_inner_checkout(repo_path):
+    if inner := foresee_inner_checkout(repo_path):
         return f"has another checkout inside: {inner.relative_to(repo_path)}"
     return None
 
@@ -640,8 +644,7 @@ def _build_plan_result(
         progress.update(summary, next(processed))
 
     asks_servers = config.fetch and not config.offline
-    # Asking the server and reading the checkout have this long each.
-    timeout = config.timeout * (2 if asks_servers else 1)
+    timeout = config.read_timeout + (config.timeout if asks_servers else 0)
     entries = map_in_threads(
         functools.partial(_build_plan_entry, config=config),
         repos,
@@ -1892,6 +1895,10 @@ def sync(
     os.environ.setdefault("GIT_TERMINAL_PROMPT", "0")
 
     repo_timeout = _resolve_repo_timeout(timeout)
+    # The default limit is for a sync that falls silent. Reading may take longer.
+    read_timeout = (
+        repo_timeout if timeout else max(repo_timeout, DEFAULT_STATUS_TIMEOUT)
+    )
     resolved_panel_lines = _resolve_panel_lines(panel_lines)
     resolved_jobs = _resolve_jobs(jobs)
 
@@ -1937,6 +1944,7 @@ def sync(
             parser=parser,
             include_worktrees=include_worktrees,
             repo_timeout=repo_timeout,
+            read_timeout=read_timeout,
             log_file_path=log_file_path,
             dry_run=dry_run,
             panel_lines=resolved_panel_lines,
@@ -1994,6 +2002,7 @@ def _sync_impl(
     parser: argparse.ArgumentParser | None,
     include_worktrees: bool,
     repo_timeout: int,
+    read_timeout: int,
     log_file_path: pathlib.Path | None,
     panel_lines: int,
     jobs: int = 1,
@@ -2055,6 +2064,7 @@ def _sync_impl(
         fetch=bool(fetch and not offline),
         offline=offline,
         timeout=repo_timeout,
+        read_timeout=read_timeout,
         jobs=jobs,
     )
 

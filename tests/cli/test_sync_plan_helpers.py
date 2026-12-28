@@ -1433,6 +1433,48 @@ def test_preview_of_a_subversion_checkout(
         assert sorted(checkout.iterdir()) == before, "svn checked out into the folder"
 
 
+@pytest.mark.parametrize("folder", ["ignored/deep", "untracked", "mercurial"])
+def test_plan_finds_a_checkout_in_any_folder(
+    folder: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Sync stops at a checkout inside another one, in an ignored folder too."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    (checkout / ".git" / "info" / "exclude").write_text("ignored/\n", encoding="utf-8")
+    inner = checkout / folder
+    if folder == "mercurial":
+        (inner / ".hg").mkdir(parents=True)
+        (inner / ".hg" / "requires").write_text("", encoding="utf-8")
+    else:
+        _git(tmp_path, "init", "--quiet", str(inner))
+    capsys.readouterr()
+
+    cli(["sync", "--dry-run", "--all", "--file", str(config)])
+
+    assert f"has another checkout inside: {folder}\n" in capsys.readouterr().out
+
+
+def test_plan_gives_a_large_checkout_time(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The limit for a silent sync made healthy, large checkouts errors in a plan."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    _hang(checkout)
+    hook = checkout.parent / "hook"
+    hook.write_text("#!/bin/sh\nsleep 1.2\n", encoding="utf-8")
+    module = sys.modules["vcspull.cli.sync"]
+    monkeypatch.setattr(module, "_DEFAULT_REPO_TIMEOUT_SECONDS", 1)
+    capsys.readouterr()
+
+    arguments = ["sync", "--dry-run", "--all", "--show-unchanged", "--file"]
+    cli([*arguments, str(config)])
+    assert "no answer" not in capsys.readouterr().out
+
+    cli([*arguments, str(config), "--timeout", "1"])
+    assert "no answer within 1 seconds" in capsys.readouterr().out
+
+
 def test_ssh_url_of_the_git_user_syncs(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
