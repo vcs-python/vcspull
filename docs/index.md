@@ -81,11 +81,6 @@ See {ref}`quickstart` for all installation methods and first steps.
 $ vcspull sync --all
 ```
 
-```{image} _static/vcspull-demo.gif
-:width: 100%
-:loading: lazy
-```
-
 ```{toctree}
 :hidden:
 
