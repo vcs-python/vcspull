@@ -53,6 +53,7 @@ from ._internal.config_reader import (
 )
 from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
+from ._internal.yaml_comments import carry_comments
 from .types import ConditionsDict, ConfigDict, WorktreeConfigDict
 from .util import expand_user, get_config_dir
 
@@ -1204,65 +1205,40 @@ def warn_repeated_keys(file: pathlib.Path) -> None:
         log.warning(_REPEATED_KEY_MSG, PrivatePath(file), location)
 
 
-def _split_comments(text: str) -> tuple[str, int]:
-    r"""Return the comments that rewriting the YAML *text* keeps, and count the rest.
-
-    Those at the top stay if a blank line follows them: they are about the file, and not
-    about the first root, which may move. So does the line that names the schema.
-
-    Examples
-    --------
-    >>> _split_comments("# mine\n\n# work\n~/a/:\n  x: u#1 # y\n")
-    ('# mine\n\n', 2)
-    >>> _split_comments("# yaml-language-server: $schema=s\n# work\n~/a/: {}\n")
-    ('# yaml-language-server: $schema=s\n', 1)
-    """
-    lines = text.splitlines(keepends=True)
-    top = list(itertools.takewhile(lambda line: line.lstrip()[:1] in {"", "#"}, lines))
-    blank = [index for index, line in enumerate(top) if not line.strip()]
-    end = blank[-1] + 1 if blank else 0
-    kept = top[:end] + [
-        line for line in top[end:] if line.startswith("# yaml-language-server:")
-    ]
-
-    comments, position = 0, 0
-    for token in yaml.scan(text, Loader=yaml.SafeLoader):
-        between = text[position : token.start_mark.index]
-        comments += sum("#" in line for line in between.splitlines())
-        position = token.end_mark.index
-    return "".join(kept), comments - sum("#" in line for line in kept)
-
-
-def warn_lost_comments(file: pathlib.Path) -> None:
-    r"""Log that saving *file* deletes comments, for commands about to do that.
+def _write_yaml(file: pathlib.Path, content: str) -> None:
+    r"""Replace the *content* of a YAML *file*, and keep the comments in it.
 
     Examples
     --------
     >>> config_file = tmp_path / "commented.yaml"
-    >>> _ = config_file.write_text("~/a/:\n  # mine\n  x: u\n", encoding="utf-8")
-    >>> warn_lost_comments(config_file)
+    >>> _ = config_file.write_text("~/a:\n  # mine\n  x: u\n", encoding="utf-8")
+    >>> _write_yaml(config_file, "~/a/:\n  x:\n    repo: u\n")
+    >>> print(config_file.read_text(encoding="utf-8"), end="")
+    ~/a/:
+      # mine
+      x:
+        repo: u
     """
-    if config_format_from_path(file) == "json":
-        return
-    try:
-        _, lost = _split_comments(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
-        return
+
+    def root(label: str) -> str:
+        try:
+            return str(canonicalize_workspace_path(label))
+        except (OSError, RuntimeError, ValueError, exc.VCSPullError):
+            return label
+
+    lost: list[str] = []
+    # The file may be new, or not hold YAML yet.
+    with contextlib.suppress(OSError, ValueError, yaml.YAMLError):
+        old = file.read_text(encoding="utf-8")
+        content, lost = carry_comments(old, content, root=root)
     if lost:
         log.warning(
-            "Saving %s deletes the %s in it. Keep a copy if you need %s.",
+            "Saving %s deletes %s on what is no longer in it: %s",
             PrivatePath(file),
-            "comment" if lost == 1 else f"{lost} comments",
-            "it" if lost == 1 else "them",
+            "a comment" if len(lost) == 1 else f"{len(lost)} lines of comments",
+            " ".join(lost),
         )
-
-
-def _write_yaml(file: pathlib.Path, content: str) -> None:
-    """Replace the *content* of a YAML *file*, below the comments about the file."""
-    header = ""
-    with contextlib.suppress(OSError, ValueError, yaml.YAMLError):
-        header, _ = _split_comments(file.read_text(encoding="utf-8"))
-    _atomic_write(file, header + content)
+    _atomic_write(file, content)
 
 
 def _check_labels_are_text(

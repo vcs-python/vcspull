@@ -38,7 +38,6 @@ from vcspull.config import (
     root_entries,
     save_config,
     save_config_yaml_with_items,
-    warn_lost_comments,
     warn_repeated_keys,
     workspace_root_label,
     writing_config,
@@ -796,7 +795,6 @@ def discover_repos(
             "repository" if remaining_to_add == 1 else "repositories",
         )
 
-    warn_lost_comments(config_file_path)
     if dry_run:
         log.info(
             "\n%s Dry run complete. No changes made to %s.",

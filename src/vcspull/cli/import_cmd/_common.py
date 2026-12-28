@@ -50,7 +50,6 @@ from vcspull.config import (
     project_handle_warning,
     read_config,
     save_config,
-    warn_lost_comments,
     warn_repeated_keys,
     workspace_root_label,
     writing_config,
@@ -1543,7 +1542,6 @@ def _run_import(
             or pruned_count > 0
             or provenance_tagged_count > 0
         ):
-            warn_lost_comments(config_file_path)
             log.info(
                 "\n%s Dry run complete. Would write to %s",
                 colors.warning("→"),
@@ -1603,7 +1601,6 @@ def _run_import(
             log.info("  %s", change)
         if hidden:
             log.info("  … and %s", preview.more_noun(hidden, "change", "changes"))
-    warn_lost_comments(config_file_path)
     if not yes:
         if not is_human or not sys.stdin.isatty():
             log.error(

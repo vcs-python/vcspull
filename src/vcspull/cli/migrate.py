@@ -23,7 +23,6 @@ from vcspull.config import (
     read_config,
     save_config,
     save_config_yaml_with_items,
-    warn_lost_comments,
     warn_repeated_keys,
     writing_config,
 )
@@ -267,7 +266,6 @@ def migrate_single_config(
             Style.RESET_ALL,
             "entry" if remaining_entries == 1 else "entries",
         )
-    warn_lost_comments(config_file_path)
 
     if write:
         try:

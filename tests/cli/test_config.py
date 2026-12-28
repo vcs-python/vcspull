@@ -18,6 +18,7 @@ from tests.helpers import write_config
 from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull.cli import cli
 from vcspull.cli.sync import guess_vcs
+from vcspull.config import save_config
 
 
 @pytest.fixture
@@ -1853,41 +1854,46 @@ def test_empty_repeat_of_a_root_deletes_nothing(
 
 
 @pytest.mark.parametrize(
-    ("top", "kept", "lost"),
-    [
-        ("# mine\n\n", "# mine\n\n", "comment"),
-        ("# yaml-language-server: $schema=s\n", None, "comment"),
-        ("# mine\n\n# code\n", "# mine\n\n", "2 comments"),
-        ("---\n# mine\n\n", "", "2 comments"),
-    ],
-    ids=["file", "schema", "root", "document"],
-)
-@pytest.mark.parametrize(
     "command", [*_ADD_AND_DISCOVER, "fmt --write", "migrate --write"]
 )
-def test_saving_keeps_the_comments_about_the_file(
+def test_saving_keeps_comments(
     command: str,
-    top: str,
-    kept: str | None,
-    lost: str,
     unreadable_files: dict[str, bytes],
     scoped_cli: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """All commands deleted every comment, and none of them said so."""
+    """Every command that saves a file deleted the comments in it."""
     file = write_config(
         scoped_cli / "repos.yaml",
-        f"{top}~/code/:\n  a: {{repo: 'git+https://e.com/a#b', rev: v1}} # pinned\n",
+        "# mine\n\n# work\n~/code:\n  # large\n"
+        "  z: {repo: 'git+https://e.com/a#b', rev: v1} # pinned\n"
+        "  # y: git+https://e.com/y\n",
     )
     argv = [*command.split(), "--file", "repos.yaml"]
 
     assert _exit_status(argv if "--write" in argv else [*argv, "--yes"]) == 0
 
-    saved = file.read_text(encoding="utf-8")
-    assert saved.startswith((top if kept is None else kept) + "~/code/:\n")
-    assert "pinned" not in saved
-    message = f"Saving ~/work/proj/repos.yaml deletes the {lost} in it."
-    assert message in capsys.readouterr().err
+    saved = file.read_text(encoding="utf-8").splitlines()
+    assert saved[:3] == ["# mine", "", "# work"]
+    assert saved[3].startswith("~/code")
+    assert saved[saved.index("  z:  # pinned") - 1] == "  # large"
+    assert "  # y: git+https://e.com/y" in saved[saved.index("  z:  # pinned") + 1 :]
+    assert "comment" not in capsys.readouterr().err
+
+
+def test_saving_names_the_comments_it_deletes(
+    scoped_cli: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A comment on an entry that is removed goes with it, but not in silence."""
+    file = write_config(
+        scoped_cli / "repos.yaml", "~/code/:\n  a: u # mirror\n  b: u # fork\n"
+    )
+
+    save_config(file, {"~/code/": {"b": "u"}})
+
+    assert file.read_text(encoding="utf-8") == "~/code/:\n  b: u  # fork\n"
+    message = "deletes a comment on what is no longer in it: # mirror"
+    assert caplog.messages == [f"Saving ~/work/proj/repos.yaml {message}"]
 
 
 @pytest.mark.parametrize("command", _ADD_AND_DISCOVER)

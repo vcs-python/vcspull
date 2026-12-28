@@ -106,9 +106,22 @@ The loader validates settings independently before sync starts.
 
 ## Comments
 
-Commands that save a YAML file, such as {ref}`cli-add` or `vcspull fmt --write`, keep the
-line above that names the schema, and other comments at the top of the file if a blank
-line follows them. They delete all other comments, and say so before they save.
+Commands that save a YAML file, such as {ref}`cli-add` or `vcspull fmt --write`, keep its
+comments. A comment moves with the entry or the setting that it stands above or beside:
+
+```yaml
+# yaml-language-server: $schema=https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json
+# These comments stay at the top, because a blank line follows them.
+
+~/code/:
+  # This one stays above flask.
+  flask: git+https://github.com/pallets/flask.git  # And this one beside it.
+  # click: git+https://github.com/pallets/click.git
+```
+
+An entry that you turn into a comment stays in its workspace root if you indent it like
+the others. A comment on an entry that a command removes is deleted with it, and a
+warning quotes it.
 
 Write each repository name and setting once. When a file repeats a key, vcspull
 uses the last value and prints a warning that names the file and the key. A

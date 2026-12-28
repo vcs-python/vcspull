@@ -38,8 +38,8 @@ The formatter normalizes unpinned entries:
   logging any conflicts.
 
 ```{warning}
-Rewriting a YAML file writes `{a: b}` over several lines and deletes
-{ref}`most comments <config-comments>`. Keep a copy, or keep the file in Git.
+Rewriting a YAML file writes `{a: b}` over several lines and removes blank lines.
+{ref}`Comments <config-comments>` stay with their entries.
 ```
 
 When a formatted file contains shared {ref}`repository aliases <config-aliases>`

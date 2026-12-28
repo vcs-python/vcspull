@@ -322,7 +322,7 @@ Found new repository to import:
 When `PATH` already resolves to a configured destination — regardless of its
 entry key or `path:` override — `vcspull add PATH --alias HANDLE` attaches the
 alias to the strongest definition of it in place, preserving section layout, key
-order, and all other fields, but {ref}`not every comment <config-comments>`. Before
+order, all other fields, and {ref}`comments <config-comments>`. Before
 prompting, vcspull renders the updated file
 and reloads it through the configuration loader to verify that the target entry
 gains `alias` and every other entry stays unchanged:

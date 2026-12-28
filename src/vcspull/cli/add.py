@@ -59,7 +59,6 @@ from vcspull.config import (
     save_config_yaml_with_items,
     scope_of_file,
     shorten_reason,
-    warn_lost_comments,
     warn_repeated_keys,
     workspace_root_label,
     writing_config,
@@ -2480,7 +2479,6 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 "workspace root" if remaining_workspaces == 1 else "workspace roots",
             )
 
-    warn_lost_comments(config_file_path)
     prompted = False
 
     if args.dry_run:
