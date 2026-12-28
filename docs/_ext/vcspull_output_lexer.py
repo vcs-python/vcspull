@@ -144,7 +144,7 @@ class VcspullOutputLexer(RegexLexer):
             (
                 (
                     r"\b(sync|list|add|status|search|discover|fmt|"
-                    r"migrate|import|worktree|config)\b(?=\s|$)"
+                    r"migrate|import|worktree|config|facts)\b(?=\s|$)"
                 ),
                 Name.Builtin,
             ),

@@ -60,6 +60,7 @@ def _examples(page: str) -> t.Iterator[Example]:
 
 # How many commands each page shows, so that a renamed fence stops the run.
 PAGES = {
+    "cli/facts.md": 4,
     "configuration/groups.md": 7,
     "project/adr/0003-repository-groups.md": 2,
     "configuration/conditions.md": 6,
@@ -72,8 +73,8 @@ import os
 from vcspull import config
 from vcspull._internal.machine import Machine
 from vcspull.cli import SYNC_DESCRIPTION
-from vcspull.cli import cli
-config.read_machine = lambda: Machine(
+from vcspull.cli import cli, facts
+config.read_machine = facts.read_machine = lambda: Machine(
     env=os.environ, hostname="laptop", username="ana", unix_groups=frozenset({"ana"})
 )
 cli()

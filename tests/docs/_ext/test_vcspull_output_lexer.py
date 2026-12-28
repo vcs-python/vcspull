@@ -426,6 +426,11 @@ SUBCOMMAND_OUTPUT_FIXTURES: list[SubcommandOutputFixture] = [
         subcommand="config",
         input_text="vcspull config ls",
     ),
+    SubcommandOutputFixture(
+        test_id="facts_subcommand",
+        subcommand="facts",
+        input_text="vcspull facts hostname",
+    ),
 ]
 
 

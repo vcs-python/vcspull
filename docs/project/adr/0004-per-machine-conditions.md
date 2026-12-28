@@ -389,8 +389,9 @@ because none of them is meant to be secret and a variable may be.
 - **More facts**, such as the operating system or architecture. Each would be
   one more key under rule 1, and older releases would refuse it by name.
 - **A condition for a whole file**, described above.
-- **A command that prints the facts or explains one entry.** `status` and
-  `config ls` print the reasons today.
+- **A command that explains one entry.** `status` and `config ls` print the
+  reasons today, and {ref}`vcspull facts <cli-facts>` prints what conditions
+  compare on a machine.
 
 ## References
 

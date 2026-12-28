@@ -145,7 +145,8 @@ are few and load-bearing.
 One console script ships from this package — `vcspull`
 (`[project.scripts]` in `pyproject.toml`) — with subcommands for `sync`,
 `add`, `discover`, `import`, `list`, `search`, `status`, `fmt`, `migrate`,
-`worktree`, and `completion`. The conventions below apply to all of them.
+`facts`, `worktree`, and `completion`. The conventions below apply to all of
+them.
 
 **Exit statuses.**
 

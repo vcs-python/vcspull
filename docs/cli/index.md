@@ -73,6 +73,12 @@
 {ref}`vcspull config <cli-config>` shows which config files are in effect.
 :::
 
+:::{grid-item-card} Facts
+:link: facts
+:link-type: doc
+{ref}`vcspull facts <cli-facts>` shows what conditions compare on this machine.
+:::
+
 :::{grid-item-card} Completion
 :link: completion
 :link-type: doc
@@ -96,6 +102,7 @@ worktree/index
 fmt
 migrate
 config
+facts
 ```
 
 ```{toctree}
@@ -133,5 +140,5 @@ Top-level options apply across subcommands:
     :no-description:
 
     subparser_name : @replace
-        See :ref:`cli-sync`, :ref:`cli-add`, :ref:`cli-import`, :ref:`cli-discover`, :ref:`cli-list`, :ref:`cli-search`, :ref:`cli-status`, :ref:`cli-worktree`, :ref:`cli-fmt`, :ref:`cli-migrate`, :ref:`cli-config`
+        See :ref:`cli-sync`, :ref:`cli-add`, :ref:`cli-import`, :ref:`cli-discover`, :ref:`cli-list`, :ref:`cli-search`, :ref:`cli-status`, :ref:`cli-worktree`, :ref:`cli-fmt`, :ref:`cli-migrate`, :ref:`cli-config`, :ref:`cli-facts`
 ```
