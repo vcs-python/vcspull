@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import logging
 import pathlib
 import re
@@ -23,7 +24,12 @@ from vcspull.util import expand_user
 
 from ._colors import Colors, get_color_mode
 from ._output import OutputFormatter, get_output_mode, skip_note
-from ._workspaces import add_group_argument, explain_selection, select_repos
+from ._workspaces import (
+    add_group_argument,
+    explain_selection,
+    narrow_repos,
+    select_repos,
+)
 
 log = logging.getLogger(__name__)
 
@@ -762,6 +768,9 @@ def search_repos(
         include_project=include_project,
         report=emit_output and not (output_json or output_ndjson),
         groups=groups,
+        narrow=functools.partial(
+            narrow_repos, groups=groups, workspace_root=workspace_root
+        ),
         notices_out=notices,
     )
     configs, _ = select_repos(configs, groups=groups, workspace_root=workspace_root)

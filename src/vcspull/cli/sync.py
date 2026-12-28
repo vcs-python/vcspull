@@ -120,6 +120,7 @@ from ._workspaces import (
     drop_skipped,
     explain_selection,
     is_path_term,
+    narrow_repos,
     select_repos,
 )
 from .status import (
@@ -2110,6 +2111,9 @@ def _sync_impl(
         report=not (output_json or output_ndjson),
         terms=name_terms,
         groups=groups,
+        narrow=functools.partial(
+            narrow_repos, groups=groups, workspace_root=workspace_root
+        ),
     )
     if sync_all and repo_patterns:
         msg = "--all cannot be combined with positional patterns"

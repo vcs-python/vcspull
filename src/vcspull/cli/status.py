@@ -44,6 +44,7 @@ from ._workspaces import (
     TERMS_HELP,
     add_group_argument,
     explain_selection,
+    narrow_repos,
     select_repos,
 )
 
@@ -703,6 +704,9 @@ def status_repos(
         report=not (output_json or output_ndjson),
         terms=repo_patterns or (),
         groups=groups,
+        narrow=functools.partial(
+            narrow_repos, groups=groups, workspace_root=workspace_root
+        ),
     )
     found_repos, unmatched = select_repos(
         configs, repo_patterns or (), groups=groups, workspace_root=workspace_root

@@ -79,6 +79,24 @@ def select_repos(
     return select_by_terms(found, terms) if terms else (found, [])
 
 
+def narrow_repos(
+    repos: list[ConfigDict], *, groups: GroupNames, workspace_root: str | None
+) -> list[ConfigDict]:
+    """Return the *repos* that ``--group`` and ``--workspace`` leave.
+
+    That is none for an unknown name, which the command reports once it selects.
+
+    Examples
+    --------
+    >>> narrow_repos([{"name": "flask"}], groups=["web"], workspace_root=None)
+    []
+    """
+    try:
+        return select_repos(repos, groups=groups, workspace_root=workspace_root)[0]
+    except exc.VCSPullError:
+        return []
+
+
 def select_by_terms(
     repos: list[ConfigDict], terms: Sequence[str]
 ) -> tuple[list[ConfigDict], list[str]]:

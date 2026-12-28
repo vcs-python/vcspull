@@ -695,6 +695,7 @@ def load_configs(
     report: bool = True,
     terms: Sequence[str] = (),
     groups: GroupNames = (),
+    narrow: Callable[[list[ConfigDict]], list[ConfigDict]] | None = None,
     notices_out: list[HandleNotice] | None = None,
     machine: Machine | None = None,
 ) -> list[ConfigDict]:
@@ -729,6 +730,9 @@ def load_configs(
         Command-line terms used to decide whether handle warnings are due.
     groups : GroupNames
         Groups to warn about when a stronger file took an entry out of one.
+    narrow : Callable, optional
+        Returns the entries that the other options of the command leave, such as
+        ``--workspace``. A handle counts as shared only among those.
     notices_out : list of HandleNotice, optional
         Receives every handle notice produced by the merge.
     machine : Machine, optional
@@ -756,6 +760,7 @@ def load_configs(
         report=report,
         check_conditions=True,
         machine=machine,
+        narrow=narrow,
     )
     if report:
         _emit_handle_notices(result.notices, terms)
@@ -1580,12 +1585,14 @@ def _merge_files(
     expanded: dict[str, list[ConfigDict]] | None = None,
     check_conditions: bool = False,
     machine: Machine | None = None,
+    narrow: Callable[[list[ConfigDict]], list[ConfigDict]] | None = None,
 ) -> _Merged:
     """Read *files* weakest first and merge them nearest-wins by destination.
 
     With *check_conditions*, an entry whose ``if:`` does not match *machine* is
     marked with a ``skip_reason`` and never replaces one that applies. Writers
     leave it off: which entries a file defines does not depend on the machine.
+    *narrow* is described in :func:`load_configs`.
     """
     warn = log.warning if report else _no_log
     info = log.info if report else _no_log
@@ -1763,7 +1770,9 @@ def _merge_files(
         }:
             merged[key] = copy.copy(merged[key])
             merged[key]["other_groups"] = elsewhere
-    here = {key: repo for key, repo in merged.items() if "skip_reason" not in repo}
+    kept = list(merged.values()) if narrow is None else narrow(list(merged.values()))
+    ids = {id(repo) for repo in kept if "skip_reason" not in repo}
+    here = {key: repo for key, repo in merged.items() if id(repo) in ids}
     notices.extend(_shared_handle_notices(here, origins, alias_origins, labels, cwd))
     for key, definitions in grouped.items():
         notices.extend(_lost_group_notices(merged[key], definitions, labels, cwd))
@@ -2510,6 +2519,7 @@ def load_scoped_configs(
     report: bool = True,
     terms: Sequence[str] = (),
     groups: GroupNames = (),
+    narrow: Callable[[list[ConfigDict]], list[ConfigDict]] | None = None,
     notices_out: list[HandleNotice] | None = None,
     machine: Machine | None = None,
 ) -> list[ConfigDict]:
@@ -2540,6 +2550,8 @@ def load_scoped_configs(
         Terms of the command; see :func:`load_configs`.
     groups : GroupNames
         Groups the command selects; see :func:`load_configs`.
+    narrow : Callable, optional
+        Applies the other options of the command; see :func:`load_configs`.
     notices_out : list of HandleNotice, optional
         Receives every handle notice; see :func:`load_configs`.
     machine : Machine, optional
@@ -2557,6 +2569,7 @@ def load_scoped_configs(
             report=report,
             terms=terms,
             groups=groups,
+            narrow=narrow,
             notices_out=notices_out,
             machine=machine,
         )
@@ -2590,6 +2603,7 @@ def load_scoped_configs(
         report=report,
         terms=terms,
         groups=groups,
+        narrow=narrow,
         notices_out=notices_out,
         machine=machine,
     )
