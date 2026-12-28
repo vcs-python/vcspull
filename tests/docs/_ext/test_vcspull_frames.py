@@ -261,6 +261,36 @@ def test_style_past_the_text_stops_at_the_end_of_the_line(
     ]
 
 
+def test_command_over_several_lines_is_typed_too(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each line that a backslash continues has the colours of a command."""
+    path = tmp_path / "frames.ambr"
+    _record(
+        path,
+        "libvt-frame 2 4x12\n┌────────────┐\n│$ x \\       │\n│  --all \\   │\n"
+        "│  'a*'      │\n│✓ ok        │\n└────────────┘\n"
+        "style 3,0:1 fg=ansi:green bg=default\n",
+    )
+    monkeypatch.setattr(vcspull_frames, "FRAMES", path)
+    session = "$ x \\\n  --all \\\n  'a*'\n✓ ok\n"
+
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(session))
+
+    assert "".join(value for _, _, value in tokens) == session
+    assert [
+        (token, value)
+        for _, token, value in tokens
+        if token in Token.Literal or token in Token.Vt
+    ] == [
+        (Token.Literal.String.Escape, "\\\n"),
+        (Token.Literal.String.Escape, "\\\n"),
+        (Token.Literal.String.Single, "'a*'"),
+        (Token.Vt.Green, "✓"),
+    ]
+
+
 def test_line_that_changes_directory_is_typed_too(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -76,7 +76,10 @@ class VcspullConsoleLexer(Lexer):
         if (frame := recorded_frame(text)) is not None:
             lines = text.splitlines(keepends=True)
             typed = 0
-            while typed < len(lines) and lines[typed].startswith("$ "):
+            while typed < len(lines) and (
+                lines[typed].startswith("$ ")
+                or (typed and lines[typed - 1].endswith("\\\n"))
+            ):
                 typed += 1
             commands = "".join(lines[:typed])
             yield from shell.get_tokens_unprocessed(commands)
