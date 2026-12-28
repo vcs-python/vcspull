@@ -19,7 +19,7 @@ expect, or skips a project file you did.
 
 ## Reading the report
 
-Your `~/.vcspull.yaml` lists two repositories:
+Suppose your `~/.vcspull.yaml` lists two repositories:
 
 ```yaml
 ~/code/:
@@ -92,7 +92,8 @@ When any loaded {ref}`repository alias <config-aliases>` is shared across
 entries, kept across a project redefinition, ignored on a project entry because
 a user or system alias stays in effect, lost because a nearer file replaced the
 entry without repeating `alias:`, or dropped in a duplicate workspace section,
-`vcspull config ls` lists each case beneath the repository count:
+`vcspull config ls` lists each case beneath the repository count. Here three
+other files list the repositories in `~/work/libtmux/`:
 
 ```vcspull-console
 $ cd ~/work/libtmux

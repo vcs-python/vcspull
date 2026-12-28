@@ -19,10 +19,10 @@ workspaces or migrating from other tools.
 
 ## Basic usage
 
-The examples on this page start from this `~/.vcspull.yaml`:
+Suppose your `~/.vcspull.yaml` lists nothing in `~/code/` yet:
 
 ```yaml
-~/code/:
+~/study/python/:
   flask:
     repo: git+https://github.com/pallets/flask.git
 ```

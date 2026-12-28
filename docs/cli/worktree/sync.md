@@ -16,7 +16,7 @@ Create or update {ref}`worktrees <cli-worktree>` to match configuration.
 
 ## Basic usage
 
-The examples on this page use this `~/.vcspull.yaml`:
+With this `~/.vcspull.yaml`, and the second worktree already created:
 
 ```yaml
 ~/code/:

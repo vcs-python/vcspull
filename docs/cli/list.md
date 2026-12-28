@@ -19,7 +19,7 @@ filter repositories by patterns, and export structured data for automation.
 
 ## Basic usage
 
-The examples on this page list this `~/.vcspull.yaml`:
+The outputs on this page come from this `~/.vcspull.yaml`:
 
 ```yaml
 ~/study/ai/:

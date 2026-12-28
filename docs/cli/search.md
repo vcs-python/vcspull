@@ -19,7 +19,7 @@ scope to specific fields, and can emit structured JSON for automation.
 
 ## Basic usage
 
-The examples on this page search this `~/.vcspull.yaml`:
+The outputs on this page come from this `~/.vcspull.yaml`:
 
 ```yaml
 ~/code/:

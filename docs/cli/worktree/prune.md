@@ -17,7 +17,8 @@ configuration.
 
 ## Basic usage
 
-The examples on this page use this `~/.vcspull.yaml`:
+Suppose this `~/.vcspull.yaml` used to put the `develop` worktree in
+`~/flask-dev`, and that folder is still there:
 
 ```yaml
 ~/code/:

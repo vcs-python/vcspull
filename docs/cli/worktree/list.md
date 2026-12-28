@@ -17,7 +17,7 @@ without making changes.
 
 ## Basic usage
 
-The examples on this page use this `~/.vcspull.yaml`:
+With this `~/.vcspull.yaml`, and only the first worktree created:
 
 ```yaml
 ~/code/:

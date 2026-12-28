@@ -36,8 +36,8 @@ write commands classify a target path, files under `/etc/vcspull` or
 `$XDG_CONFIG_DIRS/vcspull` (`/etc/xdg/vcspull` when `XDG_CONFIG_DIRS` is unset)
 are also treated as `system` scope.
 
-To see what applies where you are standing, here in a project whose file lists one of
-your two repositories again:
+To see what applies where you are standing, here in a project whose file lists
+one of your two repositories again:
 
 ```vcspull-console
 $ cd ~/work/proj
