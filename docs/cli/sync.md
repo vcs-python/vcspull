@@ -8,7 +8,7 @@
 defined in your vcspull {ref}`configuration <configuration>`.
 
 ```{image} ../_static/demos/asciinema/vcspull-sync.gif
-:alt: vcspull sync cloning a workspace of repositories
+:alt: vcspull sync updating three repositories at once
 :width: 100%
 :loading: lazy
 ```

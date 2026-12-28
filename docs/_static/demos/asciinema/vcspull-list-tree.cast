@@ -1,4 +1,4 @@
-{"version":3,"term":{"cols":120,"rows":17},"timestamp":1783863904,"idle_time_limit":1.0,"command":"vcspull list --tree; sleep 2","title":"vcspull list-tree","env":{"SHELL":"/bin/zsh"}}
+{"version":3,"term":{"cols":120,"rows":16},"timestamp":1798491515,"idle_time_limit":1.0,"command":"vcspull list --tree","title":"vcspull list --tree","env":{"SHELL":"/bin/bash"}}
 [0.15,"o","\u001b[34m$\u001b[0m "]
 [0.05,"o","v"]
 [0.05,"o","c"]
@@ -19,7 +19,10 @@
 [0.05,"o","r"]
 [0.05,"o","e"]
 [0.05,"o","e"]
-[0.20,"o","\r\n"]
-[0.125,"o","\r\n\u001b[35m~/code/c/\u001b[0m\r\n  \u001b[34m•\u001b[0m \u001b[36mjq\u001b[0m \u001b[34m→\u001b[0m ~/code/c/jq\r\n  \u001b[34m•\u001b[0m \u001b[36mtmux\u001b[0m \u001b[34m→\u001b[0m ~/code/c/tmux\r\n\r\n\u001b[35m~/code/go/\u001b[0m\r\n  \u001b[34m•\u001b[0m \u001b[36mbubbletea\u001b[0m \u001b[34m→\u001b[0m ~/code/go/bubbletea\r\n  \u001b[34m•\u001b[0m \u001b[36mfzf\u001b[0m \u001b[34m→\u001b[0m ~/code/go/fzf\r\n  \u001b[34m•\u001b[0m \u001b[36mgin\u001b[0m \u001b[34m→\u001b[0m ~/code/go/gin\r\n\r\n\u001b[35m~/code/python/\u001b[0m\r\n  \u001b[34m•\u001b[0m \u001b[36mclick\u001b[0m \u001b[34m→\u001b[0m ~/code/python/click\r\n  \u001b[34m•\u001b[0m \u001b[36mflask\u001b[0m \u001b[34m→\u001b[0m ~/code/python/flask\r\n"]
-[0.000,"o","  \u001b[34m•\u001b[0m \u001b[36mhttpx\u001b[0m \u001b[34m→\u001b[0m ~/code/python/httpx\r\n"]
-[2.022,"x","0"]
+[0.2,"o","\r\n"]
+[0.114,"o","\r\n\u001b[35m~/code/c/\u001b[0m\r\n  \u001b[34m\u2022\u001b[0m \u001b[36mjq\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/c/jq\u001b[34m\u001b[0m\r\n"]
+[0.0,"o","  \u001b[34m\u2022\u001b[0m \u001b[36mtmux\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/c/tmux\u001b[34m\u001b[0m\r\n\r\n\u001b[35m~/code/go/\u001b[0m\r\n"]
+[0.0,"o","  \u001b[34m\u2022\u001b[0m \u001b[36mbubbletea\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/go/bubbletea\u001b[34m\u001b[0m\r\n  \u001b[34m\u2022\u001b[0m \u001b[36mfzf\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/go/fzf\u001b[34m\u001b[0m\r\n  \u001b[34m\u2022\u001b[0m \u001b[36mgin\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/go/gin\u001b[34m\u001b[0m\r\n\r\n\u001b[35m~/code/python/\u001b[0m\r\n"]
+[0.0,"o","  \u001b[34m\u2022\u001b[0m \u001b[36mclick\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/python/click\u001b[34m\u001b[0m\r\n"]
+[0.0,"o","  \u001b[34m\u2022\u001b[0m \u001b[36mflask\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/python/flask\u001b[34m\u001b[0m\r\n  \u001b[34m\u2022\u001b[0m \u001b[36mhttpx\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/python/httpx\u001b[34m\u001b[0m\r\n"]
+[2.0,"x","0"]

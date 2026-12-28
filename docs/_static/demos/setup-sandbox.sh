@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build the sandbox the demo tapes record against.
+# Build the sandbox the demos are recorded against.
 #
-# Everything lives under /tmp/vcspull-demo, which the tapes point HOME,
-# XDG_CONFIG_HOME, and XDG_STATE_HOME at. That keeps the recordings off the
-# real home directory and makes every path on screen render as ~/code/...
-# instead of a developer's actual layout.
+# Everything lives under /tmp/vcspull-demo. Record with HOME and
+# XDG_CONFIG_HOME pointing at it. That keeps the recordings off the real home
+# directory and makes every path on screen render as ~/code/... instead of a
+# developer's actual layout.
 #
-# Idempotent: wipes and rebuilds. Re-run before re-rendering any tape.
+# Idempotent: wipes and rebuilds. Re-run before recording a demo again.
 set -euo pipefail
 
 DEMO_DIR=/tmp/vcspull-demo
@@ -20,10 +20,10 @@ if [ -z "$REAL_VCSPULL" ]; then
 fi
 
 rm -rf "$DEMO_DIR"
-mkdir -p "$DEMO_DIR/.config/vcspull" "$DEMO_DIR/.local/state/vcspull" "$DEMO_DIR/bin"
+mkdir -p "$DEMO_DIR/.config/vcspull" "$DEMO_DIR/bin"
 
-# The tapes put $DEMO_DIR/bin first on PATH, so `vcspull` resolves here without
-# any absolute developer path appearing in a committed tape.
+# Put $DEMO_DIR/bin first on PATH, so `vcspull` resolves here without any
+# absolute developer path appearing in a committed cast.
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$REAL_VCSPULL" > "$DEMO_DIR/bin/vcspull"
 chmod +x "$DEMO_DIR/bin/vcspull"
 
@@ -58,10 +58,10 @@ cat > "$DEMO_DIR/.vcspull.yaml" <<'YAML'
     git:
       depth: 1
     worktrees:
+      - dir: ../flask-2.x
+        tag: "2.3.3"
       - dir: ../flask-3.x
         tag: "3.0.0"
-      - dir: ../flask-dev
-        branch: main
   httpx:
     url: git+https://github.com/encode/httpx.git
     git:
@@ -105,8 +105,7 @@ YAML
 
 # ------------------------------------------------------------- project config
 # Lives under ~/code/app so ancestor discovery from ~ ignores it, while
-# `cd ~/code/app && vcspull config ls` and `vcspull trust ~/code/app` show
-# multi-scope precedence and project trust.
+# `cd ~/code/app && vcspull config ls` shows two scopes.
 mkdir -p "$DEMO_DIR/code/app"
 cat > "$DEMO_DIR/code/app/.vcspull.yaml" <<'YAML'
 ./vendor/:
@@ -125,10 +124,13 @@ for r in "pallets/click" "pallets/flask" "encode/httpx"; do
     "$DEMO_DIR/code/python/${r#*/}" 2>/dev/null
 done
 
-# `worktree list` plans a tag worktree. A --depth 1 clone carries no tags, so
-# without this fetch the tag fails to resolve and libvcs prints the absolute
-# sandbox path inside the error -- putting /tmp/vcspull-demo on screen.
-git -C "$DEMO_DIR/code/python/flask" fetch --quiet --depth 1 origin tag 3.0.0
+# `worktree list` shows one worktree that exists and one that is planned. A
+# --depth 1 clone carries no tags, so without this fetch the tags fail to
+# resolve.
+git -C "$DEMO_DIR/code/python/flask" fetch --quiet --depth 1 origin \
+  tag 2.3.3 tag 3.0.0
+git -C "$DEMO_DIR/code/python/flask" worktree add --quiet --detach \
+  "$DEMO_DIR/code/flask-2.x" 2.3.3
 
 # One dirty tree, so `status` and `sync` have a non-clean state to report.
 echo "scratch" >> "$DEMO_DIR/code/python/flask/README.md"
@@ -143,7 +145,7 @@ git -C "$DEMO_DIR/code/rust/ripgrep" \
   commit --quiet --allow-empty -m "init"
 
 # ------------------------------------------------------------------- restore
-# Mutative demos (add, sync, fmt, fmt-style, migrate, trust) reset from these.
+# Mutative demos (add, sync, fmt, fmt-style, migrate) reset from these.
 cp "$DEMO_DIR/.vcspull.yaml" "$DEMO_DIR/.vcspull.yaml.bak"
 cp "$DEMO_DIR/styles.yaml" "$DEMO_DIR/styles.yaml.bak"
 cp "$DEMO_DIR/legacy.yaml" "$DEMO_DIR/legacy.yaml.bak"

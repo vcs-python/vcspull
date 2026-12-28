@@ -1,4 +1,4 @@
-{"version":3,"term":{"cols":120,"rows":11},"timestamp":1783863901,"idle_time_limit":1.0,"command":"vcspull list; sleep 2","title":"vcspull list","env":{"SHELL":"/bin/zsh"}}
+{"version":3,"term":{"cols":120,"rows":10},"timestamp":1798491515,"idle_time_limit":1.0,"command":"vcspull list","title":"vcspull list","env":{"SHELL":"/bin/bash"}}
 [0.15,"o","\u001b[34m$\u001b[0m "]
 [0.05,"o","v"]
 [0.05,"o","c"]
@@ -12,7 +12,7 @@
 [0.05,"o","i"]
 [0.05,"o","s"]
 [0.05,"o","t"]
-[0.20,"o","\r\n"]
-[0.129,"o","\u001b[34m•\u001b[0m \u001b[36mclick\u001b[0m \u001b[34m→\u001b[0m ~/code/python/click\r\n"]
-[0.001,"o","\u001b[34m•\u001b[0m \u001b[36mflask\u001b[0m \u001b[34m→\u001b[0m ~/code/python/flask\r\n\u001b[34m•\u001b[0m \u001b[36mhttpx\u001b[0m \u001b[34m→\u001b[0m ~/code/python/httpx\r\n\u001b[34m•\u001b[0m \u001b[36mbubbletea\u001b[0m \u001b[34m→\u001b[0m ~/code/go/bubbletea\r\n\u001b[34m•\u001b[0m \u001b[36mfzf\u001b[0m \u001b[34m→\u001b[0m ~/code/go/fzf\r\n\u001b[34m•\u001b[0m \u001b[36mgin\u001b[0m \u001b[34m→\u001b[0m ~/code/go/gin\r\n\u001b[34m•\u001b[0m \u001b[36mjq\u001b[0m \u001b[34m→\u001b[0m ~/code/c/jq\r\n\u001b[34m•\u001b[0m \u001b[36mtmux\u001b[0m \u001b[34m→\u001b[0m ~/code/c/tmux\r\n"]
-[2.024,"x","0"]
+[0.2,"o","\r\n"]
+[0.115,"o","\u001b[34m\u2022\u001b[0m \u001b[36mclick\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/python/click\u001b[34m\u001b[0m\r\n\u001b[34m\u2022\u001b[0m \u001b[36mflask\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/python/flask\u001b[34m\u001b[0m\r\n\u001b[34m\u2022\u001b[0m \u001b[36mhttpx\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/python/httpx\u001b[34m\u001b[0m\r\n\u001b[34m\u2022\u001b[0m \u001b[36mbubbletea\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/go/bubbletea\u001b[34m\u001b[0m\r\n"]
+[0.0,"o","\u001b[34m\u2022\u001b[0m \u001b[36mfzf\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/go/fzf\u001b[34m\u001b[0m\r\n\u001b[34m\u2022\u001b[0m \u001b[36mgin\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/go/gin\u001b[34m\u001b[0m\r\n\u001b[34m\u2022\u001b[0m \u001b[36mjq\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/c/jq\u001b[34m\u001b[0m\r\n\u001b[34m\u2022\u001b[0m \u001b[36mtmux\u001b[0m \u001b[34m\u2192\u001b[0m ~/code/c/tmux\u001b[34m\u001b[0m\r\n"]
+[2.0,"x","0"]

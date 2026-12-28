@@ -1,4 +1,4 @@
-{"version":3,"term":{"cols":120,"rows":13},"timestamp":1795987828,"idle_time_limit":1.0,"command":"vcspull fmt -f ~/styles.yaml --style concise --write && cat ~/styles.yaml; sleep 2","title":"vcspull fmt-style","env":{"SHELL":"/bin/zsh"}}
+{"version":3,"term":{"cols":120,"rows":12},"timestamp":1798491514,"idle_time_limit":1.0,"command":"vcspull fmt -f ~/styles.yaml --style concise --write && cat ~/styles.yaml","title":"vcspull fmt --style","env":{"SHELL":"/bin/bash"}}
 [0.15,"o","\u001b[34m$\u001b[0m "]
 [0.05,"o","v"]
 [0.05,"o","c"]
@@ -74,7 +74,8 @@
 [0.05,"o","m"]
 [0.05,"o","l"]
 [0.2,"o","\r\n"]
-[0.168, "o", "\u001b[33m•\u001b[0m 'fzf' has extra keys that would be lost in concise style; keeping original entry\r\n\u001b[36mi\u001b[0m Found \u001b[33m2\u001b[0m formatting issues in \u001b[34m~/styles.yaml\u001b[0m\r\n"]
-[0.001, "o", "\u001b[32m✓\u001b[0m Successfully formatted \u001b[34m~/styles.yaml\u001b[0m\r\n"]
-[0.030, "o", "~/code/go/:\r\n  bubbletea: git+https://github.com/charmbracelet/bubbletea.git\r\n  fzf:\r\n    repo: git+https://github.com/junegunn/fzf.git\r\n    working_copy:\r\n      branch: master\r\n  gin: git+https://github.com/gin-gonic/gin.git\r\n"]
-[2.003, "x", "0"]
+[0.12,"o","\u001b[33m\u2022\u001b[0m 'fzf' has extra keys that would be lost in concise style; keeping original entry\r\n"]
+[0.001,"o","\u001b[36mi\u001b[0m Found \u001b[33m2\u001b[0m formatting issues in \u001b[34m~/styles.yaml\u001b[0m\r\n"]
+[0.001,"o","\u001b[32m\u2713\u001b[0m Successfully formatted \u001b[34m~/styles.yaml\u001b[0m\r\n"]
+[0.02,"o","~/code/go/:\r\n  bubbletea: git+https://github.com/charmbracelet/bubbletea.git\r\n  fzf:\r\n    repo: git+https://github.com/junegunn/fzf.git\r\n    working_copy:\r\n      branch: master\r\n  gin: git+https://github.com/gin-gonic/gin.git\r\n"]
+[2.0,"x","0"]
