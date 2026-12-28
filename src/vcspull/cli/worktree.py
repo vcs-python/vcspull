@@ -6,6 +6,7 @@ import argparse
 import collections.abc
 import contextlib
 import dataclasses
+import functools
 import pathlib
 import sys
 import typing as t
@@ -43,6 +44,7 @@ from ._workspaces import (
     add_group_argument,
     drop_skipped,
     explain_selection,
+    narrow_repos,
     select_repos,
 )
 from .status import (
@@ -214,6 +216,9 @@ def handle_worktree_command(args: argparse.Namespace) -> None:
         ),
         terms=args.repo_patterns or (),
         groups=args.groups,
+        narrow=functools.partial(
+            narrow_repos, groups=args.groups, workspace_root=args.workspace_root
+        ),
     )
     repo_paths = {pathlib.Path(repo["path"]).resolve() for repo in configs}
     found_repos, unmatched = select_repos(

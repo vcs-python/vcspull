@@ -1314,3 +1314,45 @@ def test_fmt_keeps_a_group_that_is_not_a_name(home: pathlib.Path) -> None:
 
     (entries,) = yaml.safe_load(path.read_text(encoding="utf-8")).values()
     assert entries["flask"]["groups"] == [["web"], "docs"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["list d", "status d", "sync --dry-run d", "worktree list d", "search alias:^d$"],
+)
+@pytest.mark.parametrize(
+    ("options", "holders"),
+    [
+        ("", ["a", "b", "c"]),
+        ("--workspace ~/a/", []),
+        ("--group one", []),
+        ("--group two", ["b", "c"]),
+        ("--group two --workspace ~/a/", []),
+        ("--group two --group one --workspace ~/[ab]/", ["a", "b"]),
+    ],
+)
+def test_alias_is_shared_only_among_what_the_options_leave(
+    command: str,
+    options: str,
+    holders: list[str],
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The warning counted entries that ``--workspace`` or ``--group`` left out."""
+    entries = "".join(
+        f"~/{root}/:\n  {name}: {{repo: {FLASK}, alias: d, groups: [{group}]}}\n"
+        for root, name, group in [
+            ("a", "x", "one"),
+            ("b", "y", "two"),
+            ("c", "z", "two"),
+        ]
+    )
+    path = write_config(home / "repos.yaml", entries)
+
+    cli([*command.split(), *options.split(), "--file", str(path)])
+
+    error = capsys.readouterr().err
+    assert ("'d' is shared by" in error) == bool(holders)
+    if holders:
+        assert f"'d' is shared by {len(holders)} entries" in error
+    assert re.findall(r"^    '~/(\w)/", error, re.MULTILINE) == holders

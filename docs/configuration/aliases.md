@@ -168,8 +168,9 @@ $ vcspull list docs
 ## Shared handles and warnings
 
 Commands that read configuration never fail when an alias equals another
-entry's `alias` or `name`, whether inside one file or across scopes. Entries
-that {ref}`do not apply on this machine <config-conditions>` do not count. Using
+entry's `alias` or `name`, whether inside one file or across scopes. They print a
+warning instead. It leaves out entries that {ref}`do not apply on this machine
+<config-conditions>`, and those that `--workspace` or `--group` does not select. Using
 the same `~/fmt-demo.yaml` file where `assets` and `manual` both declare `alias:
 shared-docs`, a term matching that shared handle selects both entries:
 
