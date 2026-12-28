@@ -27,6 +27,7 @@ from vcspull.config import (
     is_pinned_for_op,
     merge_duplicate_workspace_roots,
     migrate_repo_entry,
+    no_config_file_message,
     normalize_config_file_path,
     normalize_workspace_roots,
     project_config_contained,
@@ -60,7 +61,8 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help=(
             "path to config file "
-            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml, else the "
+            "one in ~/.config/vcspull/)"
         ),
     )
     parser.add_argument(
@@ -571,9 +573,9 @@ def format_single_config(
 
     if merge_roots:
         # In any other file, ``./`` would move with the working directory.
-        relative = scopes.classify_scope(
-            config_file_path, cwd=cwd, home=home
-        ) == "project" or not {".", "./"}.isdisjoint(working_config)
+        relative = (
+            scopes.classify_scope(config_file_path, cwd=cwd, home=home) == "project"
+        )
         normalization_result = normalize_workspace_roots(
             working_config,
             cwd=cwd,
@@ -932,10 +934,10 @@ def format_config_file(
             config_file_path = default_file
         else:
             log.error(
-                "%s✗%s No configuration file found at ~/.vcspull.yaml or "
-                "./.vcspull.yaml. Name one with --file.",
+                "%s✗%s %s",
                 Fore.RED,
                 Style.RESET_ALL,
+                no_config_file_message(),
             )
             return 1
 

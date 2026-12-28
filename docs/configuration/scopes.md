@@ -168,6 +168,34 @@ The same containment boundary protects the commands that write:
 `fmt --all` and `migrate --all` and refused as a default write target unless you
 name it explicitly with `-f/--file`.
 
+(config-scopes-writing)=
+
+## The file that commands edit
+
+{ref}`add <cli-add>`, {ref}`discover <cli-discover>`, {ref}`fmt <cli-fmt>`, and
+{ref}`migrate <cli-migrate>` edit one file. Without `--file` it is the first of these
+that exists:
+
+1. your home file: `~/.vcspull.yaml`, `~/.vcspull.yml`, or `~/.vcspull.json`
+2. the project file in the current directory, such as `./.vcspull.yaml`
+3. the only file in your user directory, such as `~/.config/vcspull/work.yaml`
+
+If your user directory holds several files, the command names them and stops, because it
+can't tell which one you mean:
+
+```vcspull-console
+$ vcspull add https://github.com/pallets/flask.git --workspace ~/code/
+vcspull: found several config files; pass one with --file: ~/.config/vcspull/personal.yaml, ~/.config/vcspull/work.yaml
+```
+
+Without any of these files, `add` and `discover` create `./.vcspull.yaml`.
+
+{ref}`import <cli-import>` edits a project file only if you name it with `--file`. It uses
+your home file, else the only file in your user directory. Without either, it creates
+`~/.vcspull.yaml`.
+
+`vcspull add <path> --alias <name>` edits the file that already lists the checkout.
+
 ## For the Python reader
 
 Everything above is one function. {func}`vcspull.config.load_scoped_configs`

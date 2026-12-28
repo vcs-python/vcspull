@@ -257,8 +257,9 @@ vcspull resolves configuration from several scopes at once — system, user,
 and the `.vcspull.*` files above your working directory. See
 {ref}`config-scopes` for the full order.
 
-`add` writes to your user configuration by default, and falls back to
-creating `./.vcspull.yaml` when you have none. Project containment applies to
+`add` writes to your home file, such as `~/.vcspull.yaml`. If you have none, see
+{ref}`config-scopes-writing` for the file it edits or creates. Project containment applies
+to
 `./.vcspull.yaml`: writing an entry outside the current directory or modifying
 an existing escaping `./.vcspull.yaml` requires `-f` / `--file` (such as
 `--file ~/.vcspull.yaml`). Pass `--no-project` to ignore ancestor project files

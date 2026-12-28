@@ -38,7 +38,7 @@ from vcspull.config import (
     check_alias_conflict,
     check_workspace_roots,
     conditional_checkouts,
-    find_home_config_files,
+    find_default_config_file,
     find_raw_entry_at_checkout,
     get_pin_reason,
     in_active_stack,
@@ -52,6 +52,7 @@ from vcspull.config import (
     save_config,
     warn_repeated_keys,
     workspace_root_label,
+    writes_relative_roots,
     writing_config,
 )
 from vcspull.exc import MultipleConfigError, VCSPullError
@@ -446,13 +447,15 @@ def _resolve_workspace_label(
     *,
     cwd: pathlib.Path,
     home: pathlib.Path,
+    relative: bool = True,
 ) -> str:
     """Resolve *target_path* to an existing dict section key or canonical label.
 
     Matches existing mapping keys in *raw_config* via
     :func:`canonicalize_workspace_path` so ``~/code`` and ``~/code/`` (or tilde
     vs absolute forms) resolve to the same section. Non-dict top-level entries
-    and unparseable keys are ignored when matching by canonical path.
+    and unparseable keys are ignored when matching by canonical path. A new label
+    for *cwd* is ``./`` only with *relative*.
 
     Examples
     --------
@@ -473,7 +476,9 @@ def _resolve_workspace_label(
     ... )
     './'
     """
-    label = workspace_root_label(target_path, cwd=cwd, home=home)
+    label = workspace_root_label(
+        target_path, cwd=cwd, home=home, preserve_cwd_label=relative
+    )
     if label in raw_config:
         return label
     canonical = canonicalize_workspace_path(label, cwd=cwd)
@@ -591,7 +596,10 @@ def _create_shared_parent() -> argparse.ArgumentParser:
         "--file",
         dest="config",
         metavar="FILE",
-        help="Config file to write to (default: ~/.vcspull.yaml or .json)",
+        help=(
+            "config file to write to (default: ~/.vcspull.yaml or .json, else the "
+            "one in ~/.config/vcspull/)"
+        ),
     )
     output_group.add_argument(
         "--dry-run",
@@ -754,11 +762,7 @@ def _resolve_config_file(config_path_str: str | None) -> pathlib.Path:
             raise ValueError(msg)
         return path
 
-    home_configs = find_home_config_files(filetype=["yaml", "json"])
-    if home_configs:
-        return home_configs[0]
-
-    return pathlib.Path.home() / ".vcspull.yaml"
+    return find_default_config_file(None) or pathlib.Path.home() / ".vcspull.yaml"
 
 
 # ---------------------------------------------------------------------------
@@ -963,6 +967,7 @@ def _run_import(
         log.error("%s %s", colors.error("✗"), exc_)  # noqa: TRY400
         return 1
     display_config_path = str(PrivatePath(config_file_path))
+    relative_roots = writes_relative_roots(config_file_path, cwd=cwd)
 
     # Fetch repositories
     if output_mode.value == "human":
@@ -1161,6 +1166,7 @@ def _run_import(
             raw_config,
             cwd=cwd,
             home=home,
+            relative=relative_roots,
         )
 
         if repo_workspace_label not in checked_labels:
@@ -1423,6 +1429,7 @@ def _run_import(
             raw_config,
             cwd=cwd,
             home=home,
+            relative=relative_roots,
         )
         if (repos or reconcile_inactive_target) and isinstance(
             raw_config.get(base_ws_label), dict

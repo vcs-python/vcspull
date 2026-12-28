@@ -354,6 +354,36 @@ def _config_files_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
     )
 
 
+def user_dir() -> pathlib.Path:
+    """Return the user's config directory, or where to make one.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("VCSPULL_CONFIGDIR", str(tmp_path))
+    ...     user_dir() == tmp_path
+    True
+    """
+    directory = _active_user_config_dir()
+    if directory.is_dir() or directory.name != ".vcspull":
+        return directory
+    return directory.parent / ".config" / "vcspull"
+
+
+def user_dir_files() -> tuple[pathlib.Path, ...]:
+    """Return the config files in the user's config directory.
+
+    Examples
+    --------
+    >>> with getfixture("monkeypatch").context() as patch:
+    ...     patch.setenv("VCSPULL_CONFIGDIR", str(tmp_path))
+    ...     _ = (tmp_path / "work.yaml").write_text("", encoding="utf-8")
+    ...     [path.name for path in user_dir_files()]
+    ['work.yaml']
+    """
+    return _config_files_in(_active_user_config_dir())
+
+
 def project_files_in(directory: pathlib.Path) -> tuple[pathlib.Path, ...]:
     """Return the project configs directly inside *directory*.
 

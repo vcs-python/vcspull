@@ -246,8 +246,14 @@ RESOLVE_CONFIG_FIXTURES: list[ResolveConfigFixture] = [
     ResolveConfigFixture(
         test_id="home-config-found",
         config_path_str=None,
-        home_configs=["existing.yaml"],
-        expected_suffix="existing.yaml",
+        home_configs=[".vcspull.json", ".config/vcspull/work.yaml"],
+        expected_suffix=".vcspull.json",
+    ),
+    ResolveConfigFixture(
+        test_id="user-directory-config-found",
+        config_path_str=None,
+        home_configs=[".config/vcspull/work.yaml"],
+        expected_suffix="work.yaml",
     ),
     ResolveConfigFixture(
         test_id="default-when-no-home-config",
@@ -285,21 +291,10 @@ def test_resolve_config_file(
 ) -> None:
     """Test _resolve_config_file handles various config scenarios."""
     monkeypatch.setenv("HOME", str(tmp_path))
-
-    # Create home config files if needed
-    full_paths = []
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    (tmp_path / ".config" / "vcspull").mkdir(parents=True)
     for cfg in home_configs:
-        cfg_path = tmp_path / cfg
-        cfg_path.touch()
-        full_paths.append(cfg_path)
-
-    # Mock find_home_config_files: return pre-created config file paths
-    # instead of scanning the real home directory
-    monkeypatch.setattr(
-        import_common_mod,
-        "find_home_config_files",
-        lambda filetype=None: full_paths,
-    )
+        (tmp_path / cfg).touch()
 
     result = _resolve_config_file(config_path_str)
     assert result.name == expected_suffix

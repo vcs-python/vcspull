@@ -167,8 +167,9 @@ $ vcspull add ~/projects/libs/my-lib --file ~/.vcspull.yaml
   entry's key with `--name` (which writes no `path:`, so `sync` targets
   `<workspace_root>/<name>`).
 - `--dry-run` previews the update, while `--yes` skips the confirmation prompt.
-- `--file` is needed only until `~/.vcspull.yaml` exists: without a configuration file,
-  `add` writes one in the current directory.
+- `--file` is needed only until `~/.vcspull.yaml` exists. Without that file, `add` edits
+  or creates
+  [another one](https://vcspull.git-pull.com/configuration/scopes/#config-scopes-writing).
 - Append `--no-merge` if you prefer to review duplicate workspace roots
   yourself instead of having vcspull merge them automatically.
 - Follow with `vcspull sync my-lib` to clone or update the working tree
