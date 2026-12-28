@@ -395,7 +395,7 @@ forever for a git command that hung. Both now report that repository and go on.
 `--timeout` holds for worktrees as well, and nothing needs the `ps` program, which
 small container images lack.
 `status --timeout` sets the limit, 60 seconds by default, and `sync --dry-run` uses
-its own `--timeout` and `--jobs`.
+its own `--timeout` and `--jobs`. Without `--timeout`, it also allows 60 seconds.
 
 #### `sync --dry-run` for Mercurial and Subversion
 
@@ -535,6 +535,7 @@ configuration files as an error instead of a traceback.
 #### `sync` and `discover` handle more URLs
 
 - `svn+https://`, `svn+http://`, and `svn+file://` URLs sync (#652).
+- `ssh://git@` and `ssh://hg@` URLs sync, and so do `ssh://` URLs that end in `.git`.
 - {ref}`cli-discover` and {ref}`cli-add` write `git+ssh://` for an `ssh://` origin and
   `git+file://` for a plain path, which `sync` could not place before. They record the
   origin as it is written, without your `url.<base>.insteadOf` rules.
@@ -564,6 +565,11 @@ commands of git, Mercurial, or Subversion. If a revision is missing from a clone
 - For a repository that was empty when you cloned it, and for an extra remote that is
   gone, there is now advice that works. `sync --dry-run --fetch` asks every remote, as
   `sync` does.
+- A branch or tag that a worktree needs and the repository lacks is named, instead of
+  the git command that looked for it.
+- If a server asks for a login, vcspull says that the repository may also be gone or
+  renamed, and how to check its URL.
+- {ref}`cli-status` says if the URL does not tell which VCS it is for, as `sync` does.
 - A checkout listed inside another, such as `~/code/app/plugin` and `~/code/app`, is
   cloned after it. Parallel syncs could clone the inner one first, and then never the
   outer one.
