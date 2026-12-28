@@ -11,6 +11,11 @@ import subprocess
 import typing as t
 
 import pytest
+from libvcs.pytest_plugin import (
+    CreateRepoFn,
+    git_remote_repo_single_commit_post_init,
+)
+from libvcs.sync.git import GitSync
 from pytest_mock import MockerFixture
 
 from vcspull import config as vcspull_config, exc
@@ -34,10 +39,6 @@ from vcspull.types import ConfigDict, WorktreeConfigDict
 from vcspull.validator import is_valid_config
 
 from .helpers import write_config
-
-if t.TYPE_CHECKING:
-    from libvcs.sync.git import GitSync
-
 
 # ---------------------------------------------------------------------------
 # Config Parsing Fixtures and Tests
@@ -858,6 +859,30 @@ def test_sync_worktree_create_branch(
 
     assert entry.action == WorktreeAction.CREATE
     assert worktree_path.exists()
+
+
+@pytest.mark.parametrize("remote_has_it", [True, False])
+def test_new_worktree_branch_tracks_the_remote_one(
+    create_git_remote_repo: CreateRepoFn, tmp_path: pathlib.Path, remote_has_it: bool
+) -> None:
+    """``git pull`` failed in a worktree that ``worktree sync`` had created."""
+    remote = create_git_remote_repo(
+        remote_repos_path=tmp_path,
+        remote_repo_name="server",
+        remote_repo_post_init=git_remote_repo_single_commit_post_init,
+    )
+    repo = GitSync(url=remote.as_uri(), path=tmp_path / "repo")
+    repo.obtain()
+    source = remote if remote_has_it else repo.path
+    subprocess.run(["git", "-C", str(source), "branch", "topic"], check=True)
+    config: WorktreeConfigDict = {"dir": str(tmp_path / "topic"), "branch": "topic"}
+
+    entry = sync_worktree(repo.path, config, tmp_path)
+
+    assert entry.action == WorktreeAction.CREATE
+    form = "--format=%(refname:short) %(upstream:short)"
+    branches = repo.cmd.run(["for-each-ref", form, "refs/heads"]).splitlines()
+    assert ("topic origin/topic" in branches) is remote_has_it
 
 
 def test_sync_worktree_dry_run_no_create(
@@ -3737,7 +3762,7 @@ def test_worktree_policy_dirty_native_state(
         assert (path / "local.txt").read_text() == "base\n"
         assert not (path / "unknown.txt").exists()
     if dirty == "preserve":
-        assert entry.result.recovery is not None
+        assert entry.result.recovery is None
         assert entry.result.preservation_state == "restored"
 
 
@@ -3752,7 +3777,7 @@ def test_worktree_policy_cli_retains_recovery(
     mode: str,
     conflicted: bool,
 ) -> None:
-    """Both CLI entrypoints retain usable tokens after successful restoration."""
+    """Both CLI entrypoints keep a copy of the changes only if they conflict."""
     import json
 
     from vcspull.cli import cli
@@ -3794,7 +3819,7 @@ def test_worktree_policy_cli_retains_recovery(
         cli(args)
     output = capsys.readouterr().out
     if mode == "human":
-        assert "Recovery retained (git):" in output
+        assert ("Recovery retained (git):" in output) is conflicted
         assert f"local changes: {'conflicted' if conflicted else 'restored'}" in output
         if conflicted:
             assert "Conflict: advance.txt" in output
@@ -3811,10 +3836,14 @@ def test_worktree_policy_cli_retains_recovery(
         if conflicted:
             assert worktree["conflicts"][0]["path"] == "advance.txt"
             assert worktree["errors"][0]["step"] == "restore"
-        token = worktree["recovery"]
-        assert token["backend"] == "git"
-        assert pathlib.Path(token["location"]).is_absolute()
-        assert (pathlib.Path(token["location"]) / "operation.json").exists()
+            token = worktree["recovery"]
+            assert token["backend"] == "git"
+            assert pathlib.Path(token["location"]).is_absolute()
+            assert (pathlib.Path(token["location"]) / "operation.json").exists()
+        else:
+            assert worktree["recovery"] is None
+    stashes = repo.cmd.run(["stash", "list"], check_returncode=True).splitlines()
+    assert len(stashes) == conflicted
     assert (path / "local.txt").read_text() == "local changes\n"
 
 

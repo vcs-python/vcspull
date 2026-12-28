@@ -26,8 +26,10 @@ from vcspull._internal.sync import (
     create_sync_project,
     fetch_shallow_target,
     real_destination,
+    release_restored,
     require_discard_authorization,
     settle_remotes,
+    tracking_new_branches,
 )
 from vcspull.types import WorktreeConfigDict
 from vcspull.util import expand_user
@@ -965,21 +967,24 @@ def sync_worktree(
             branch = None if wt_config.get("detach") else wt_config.get("branch")
             _check_new_worktree(repo_path, path, branch)
             _forget_deleted_worktree(repo_path, path)
-            entry.result = project.create_worktree(
-                real_destination(path, repo_config or {}),
-                target=target,
-                detach=wt_config.get("detach", False),
-                lock=wt_config.get("lock", False),
-                lock_reason=wt_config.get("lock_reason"),
-                set_remotes=repo_config is not None,
-            )
+            with tracking_new_branches(project, target):
+                entry.result = project.create_worktree(
+                    real_destination(path, repo_config or {}),
+                    target=target,
+                    detach=wt_config.get("detach", False),
+                    lock=wt_config.get("lock", False),
+                    lock_reason=wt_config.get("lock_reason"),
+                    set_remotes=repo_config is not None,
+                )
         else:
-            entry.result = project.update_repo(
-                set_remotes=repo_config is not None,
-                target=target,
-                policy=policy,
-                detach=wt_config.get("detach", False),
-            )
+            with tracking_new_branches(project, target):
+                entry.result = project.update_repo(
+                    set_remotes=repo_config is not None,
+                    target=target,
+                    policy=policy,
+                    detach=wt_config.get("detach", False),
+                )
+            release_restored(project, entry.result)
         result = entry.result
         if not result.ok:
             entry.action = (

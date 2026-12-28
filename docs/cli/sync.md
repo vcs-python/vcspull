@@ -388,9 +388,10 @@ them after updating. Conflicts retain a recovery token instead of discarding
 local state. Keep other editors and VCS writers out of the checkout during
 sync.
 
-Git keeps a copy of the changes in `git stash list`, as `libvcs:` and an ID, also after
-they are restored. `sync` prints the ID. Drop the entry with `git stash drop` once you
-no longer need it.
+While `sync` works, Git keeps a copy of the changes in `git stash list`, as `libvcs:` and
+an ID. `sync` deletes the copy once the changes are back. If restoring them fails or
+conflicts, the copy stays and `sync` prints the ID. Drop the entry with `git stash drop`
+once you no longer need it.
 
 A configured `dirty: discard` requires explicit `--yes` authorization on each
 call:
@@ -400,8 +401,8 @@ $ vcspull sync project --yes
 ```
 
 `--yes` authorizes an existing `dirty: discard` policy; it does not enable
-discard for other entries. Successful preservation and failures print the
-retained recovery location. A recovery token stays available until explicitly
+discard for other entries. If changes could not be restored, `sync` prints the
+retained recovery location. That recovery token stays available until explicitly
 released through libvcs; a failed operation never deletes it.
 
 ### Checkouts that sync leaves alone

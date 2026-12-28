@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import datetime as dt
 import functools
+import logging
 import os
 import pathlib
 import re
@@ -32,6 +33,8 @@ from libvcs.sync.svn import SvnOptions
 from vcspull import exc
 from vcspull._internal.private_path import PrivatePath, hide_private, mask_passwords
 from vcspull.validator import validate_working_copy
+
+log = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -223,6 +226,68 @@ def fetch_shallow_target(project: GitSync, target: SyncTarget) -> None:
         run(["remote", "set-branches", "--add", remote, branch])
         source = f"+{ref}:refs/remotes/{remote}/{branch}"
     run(["fetch", "--depth", str(project.options.depth or 1), remote, source])
+
+
+@contextlib.contextmanager
+def tracking_new_branches(
+    project: BaseSync, target: SyncTarget | None
+) -> collections.abc.Generator[None]:
+    """Let each branch that the ``with`` block creates track the one it came from.
+
+    libvcs creates a branch at a commit, so that ``git pull`` finds no upstream.
+    Branches that exist already stay as they are.
+    """
+    if not isinstance(project, GitSync) or target is None:
+        yield
+        return
+    before = _untracked_branches(project)
+    yield
+    after = _untracked_branches(project)
+    if before is None or after is None:
+        return
+    remote = target.remote or "origin"
+    for branch in after - before:
+        # A branch that the remote does not have gets no upstream.
+        with contextlib.suppress(vcs_exc.LibVCSException):
+            project.cmd.run(
+                ["branch", f"--set-upstream-to={remote}/{branch}", branch],
+                check_returncode=True,
+            )
+
+
+def _untracked_branches(project: GitSync) -> set[str] | None:
+    """Return the local branches without an upstream, or ``None`` if Git fails."""
+    if not (project.path / ".git").exists():
+        return set()
+    name = "%(if)%(upstream)%(then)%(else)%(refname:lstrip=2)%(end)"
+    try:
+        listing = project.cmd.run(
+            ["for-each-ref", f"--format={name}", "refs/heads"], check_returncode=True
+        )
+    except vcs_exc.LibVCSException:
+        return None
+    return {line for line in listing.splitlines() if line}
+
+
+def release_restored(project: BaseSync, result: SyncResult) -> None:
+    """Delete the copy of local changes that a sync has put back, as Git's autostash.
+
+    The copy stays if they conflict or are not back, and *result* then still names it.
+    """
+    if result.recovery is None or result.preservation_state != "restored":
+        return
+    try:
+        project.release_changes(result.recovery)
+    except (
+        vcs_exc.LibVCSException,
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+    ) as error:
+        log.warning("could not delete the copy of the local changes: %s", error)
+    else:
+        result.recovery = None
 
 
 def read_position(project: BaseSync) -> WorkingCopyPosition | None:
@@ -465,6 +530,8 @@ def format_recovery_lines(
     """
     lines: list[str] = []
     if primary is not None:
+        if primary.recovery is None and primary.preservation_state == "restored":
+            lines.append(_outcome_line(primary))
         lines.extend(
             f"Recovery inspection: {error.message}"
             for error in primary.errors
@@ -476,9 +543,7 @@ def format_recovery_lines(
             continue
         token = result.recovery
         seen.add(token)
-        lines.append(
-            f"Update: {result.update_state}; local changes: {result.preservation_state}"
-        )
+        lines.append(_outcome_line(result))
         lines.extend(
             f"Conflict: {conflict.path} ({conflict.reason})"
             for conflict in result.conflicts
@@ -493,6 +558,10 @@ def format_recovery_lines(
                 "until you drop it."
             )
     return lines
+
+
+def _outcome_line(result: SyncResult) -> str:
+    return f"Update: {result.update_state}; local changes: {result.preservation_state}"
 
 
 def require_discard_authorization(policy: SyncPolicy, *, allow_discard: bool) -> None:

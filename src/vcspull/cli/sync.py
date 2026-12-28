@@ -50,10 +50,12 @@ from vcspull._internal.sync import (
     format_recovery_lines,
     ignored_folders,
     read_position,
+    release_restored,
     remote_changes,
     require_discard_authorization,
     settle_remotes,
     sync_result_data,
+    tracking_new_branches,
     unfinished_git_command,
 )
 from vcspull._internal.sync_process import (
@@ -3230,11 +3232,13 @@ def update_repo(
             policy = dataclasses.replace(policy, drift="follow")
         if (repo_path / ".git").exists() and policy.drift == "follow":
             fetch_shallow_target(r, target)
-    result = (
-        r.update_repo(set_remotes=True, target=target, policy=policy)
-        if vcs == "git"
-        else r.update_repo(target=target, policy=policy)
-    )
+    with tracking_new_branches(r, target):
+        result = (
+            r.update_repo(set_remotes=True, target=target, policy=policy)
+            if vcs == "git"
+            else r.update_repo(target=target, policy=policy)
+        )
+    release_restored(r, result)
     if not result.ok:
         repo_name = str(repo_dict.get("name", repo_dict.get("url", "unknown")))
         raise SyncFailedError(repo_name=repo_name, result=result)

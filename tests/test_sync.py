@@ -10,6 +10,7 @@ import textwrap
 import typing as t
 
 import pytest
+from libvcs import SyncResult
 from libvcs.pytest_plugin import (
     git_remote_repo_single_commit_post_init,
     hg_remote_repo_single_commit_post_init,
@@ -24,6 +25,7 @@ from libvcs.sync.svn import SvnSync
 from vcspull._internal.config_reader import ConfigReader
 from vcspull.cli import cli
 from vcspull.cli.sync import (
+    SyncFailedError,
     _looks_like_branch_error,
     _resolve_repo_timeout,
     sync,
@@ -1100,12 +1102,15 @@ def test_sync_cli_retains_recovery_outcome(
     assert event["update_state"] == "completed"
 
 
-def test_sync_preserve_returns_native_recovery(
+@pytest.mark.parametrize("outcome", ["restored", "conflicted", "not deleted"])
+def test_sync_preserve_deletes_the_copy_of_restored_changes(
+    outcome: str,
     tmp_path: pathlib.Path,
     create_git_remote_repo: CreateRepoFn,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Configured preserve reaches native stash and returns its retained identity."""
+    """Each sync left one more entry in ``git stash list``."""
     monkeypatch.delenv("GIT_CONFIG", raising=False)
     remote = create_git_remote_repo(
         remote_repo_post_init=git_remote_repo_single_commit_post_init,
@@ -1115,25 +1120,79 @@ def test_sync_preserve_returns_native_recovery(
     branch = repo.get_position().ref_name
     local = repo.path / "unsaved.txt"
     local.write_text("local changes\n")
-    subprocess.run(
-        ["git", "-C", str(remote), "commit", "-q", "--allow-empty", "-m", "next"],
-        check=True,
-    )
+    new_file = "unsaved.txt" if outcome == "conflicted" else "next.txt"
+    (remote / new_file).write_text("next\n")
+    for command in (["add", new_file], ["commit", "-q", "-m", "next"]):
+        subprocess.run(["git", "-C", str(remote), *command], check=True)
+    if outcome == "not deleted":
 
-    execution = update_repo(
-        {
-            "url": remote.as_uri(),
-            "vcs": "git",
-            "path": repo.path,
-            "working_copy": {"branch": branch, "sync": {"dirty": "preserve"}},
-        }
-    )
+        def refuse(*args: object) -> None:
+            message = "owned preservation ref changed"
+            raise ValueError(message)
 
-    assert execution.result.ok
-    assert execution.result.preservation_state == "restored"
-    assert execution.result.recovery is not None
-    assert local.read_text() == "local changes\n"
-    assert execution.project.list_recoveries()[0].recovery == execution.result.recovery
+        monkeypatch.setattr(GitSync, "release_changes", refuse)
+
+    def sync() -> SyncResult:
+        try:
+            return update_repo(
+                {
+                    "url": remote.as_uri(),
+                    "vcs": "git",
+                    "path": repo.path,
+                    "working_copy": {"branch": branch, "sync": {"dirty": "preserve"}},
+                }
+            ).result
+        except SyncFailedError as error:
+            return error.result
+
+    result = sync()
+
+    kept = [item.recovery for item in repo.list_recoveries()]
+    stashes = repo.cmd.run(["stash", "list"], check_returncode=True).splitlines()
+    assert result.ok == (outcome != "conflicted")
+    if outcome == "restored":
+        assert result.preservation_state == "restored"
+        assert (result.recovery, kept, stashes) == (None, [], [])
+    else:
+        assert result.recovery is not None
+        assert kept == [result.recovery]
+        assert len(stashes) == 1
+    assert ("could not delete the copy" in caplog.text) == (outcome == "not deleted")
+    if outcome != "conflicted":
+        assert local.read_text() == "local changes\n"
+
+
+@pytest.mark.parametrize("selector", ["branch", "rev"])
+def test_branch_that_sync_creates_tracks_the_remote_one(
+    selector: str,
+    tmp_path: pathlib.Path,
+    create_git_remote_repo: CreateRepoFn,
+) -> None:
+    """``git pull`` failed on it. A branch made by hand keeps what it tracks."""
+    remote = create_git_remote_repo(
+        remote_repo_post_init=git_remote_repo_single_commit_post_init,
+    )
+    for branch in ("dev", "mine"):
+        subprocess.run(["git", "-C", str(remote), "branch", branch], check=True)
+    checkout = tmp_path / "checkout"
+
+    def sync(branch: str) -> None:
+        settings = {selector: branch}
+        repo = {"url": remote.as_uri(), "vcs": "git", "path": checkout}
+        assert update_repo({**repo, "working_copy": settings}).result.ok
+
+    def git(*args: str) -> str:
+        command = ["git", "-C", str(checkout), *args]
+        return subprocess.run(
+            command, check=True, capture_output=True, text=True
+        ).stdout
+
+    sync("dev")
+    assert git("status", "-sb").splitlines() == ["## dev...origin/dev"]
+
+    git("branch", "--no-track", "mine", "origin/mine")
+    sync("mine")
+    assert git("status", "-sb").splitlines() == ["## mine"]
 
 
 def test_sync_matches_alias_and_emits_alias_in_plan_and_sync_json(

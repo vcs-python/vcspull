@@ -69,9 +69,10 @@ Live `vcspull worktree sync` exits with status `1` when any worktree is blocked
 unless `--file` (`-f`) is passed; use `--no-project` (`VCSPULL_NO_PROJECT=1`)
 on `vcspull` or `vcspull worktree` to omit ancestor project files.
 
-Both commands print retained recovery identity after success or failure.
+Both commands delete the copy of preserved changes once they are restored, and
+print its recovery identity if that fails.
 JSON and NDJSON include update/preservation states, ordered errors,
-conflicts, and the exact token location required by libvcs recovery. Tokens
+conflicts, and the exact token location required by libvcs recovery. Such tokens
 remain retained until explicitly released through libvcs; synchronization
 does not automatically restore interrupted operations into their source.
 

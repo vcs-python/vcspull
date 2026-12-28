@@ -264,6 +264,9 @@ or `rev`), with optional `remote` (fetch alias, separate from push URLs) and
 - `sync.dirty`: `abort` (default), `preserve`, or `discard` (requires `--yes`
   on every CLI run)
 
+A local branch that `sync` creates for `branch` or `rev` tracks the branch of the same
+name on the remote, so `git pull` works in the checkout.
+
 ## Worktree configuration
 
 Repositories can declare worktrees—additional checkouts of specific tags,
