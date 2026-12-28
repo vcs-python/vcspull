@@ -1,0 +1,424 @@
+# serializer version: 1
+# name: test_page_example_frame[cli/facts.md:VCSPULL_ROLE=work vcspull facts env]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ VCSPULL_ROLE=work vcspull facts env                                                                                                                                                                   │
+  │VCSPULL_ROLE: set                                                                                                                                                                                       │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=37 written=37
+  row 1 used=17 written=17
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[cli/facts.md:vcspull facts --ndjson]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull facts --ndjson                                                                                                                                                                                │
+  │{"hostname": "laptop", "username": "ana", "unix_group": ["ana"], "env": {"VCSPULL_ROLE": false}}                                                                                                        │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=24 written=24
+  row 1 used=96 written=96
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[cli/facts.md:vcspull facts hostname]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull facts hostname                                                                                                                                                                                │
+  │laptop                                                                                                                                                                                                  │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=24 written=24
+  row 1 used=6 written=6
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[cli/facts.md:vcspull facts]
+  libvt-frame 2 7x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull facts                                                                                                                                                                                         │
+  │hostname: laptop                                                                                                                                                                                        │
+  │username: ana                                                                                                                                                                                           │
+  │unix_group: [ana]                                                                                                                                                                                       │
+  │# env: VCSPULL_ROLE is not set                                                                                                                                                                          │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=15 written=15
+  row 1 used=16 written=16
+  style 1,0:8 fg=ansi:cyan bg=default
+  row 2 used=13 written=13
+  style 2,0:8 fg=ansi:cyan bg=default
+  row 3 used=17 written=17
+  style 3,0:10 fg=ansi:cyan bg=default
+  row 4 used=30 written=30
+  style 4,0:30 fg=ansi:blue bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:VCSPULL_ROLE=work vcspull sync --dry-run flask]
+  libvt-frame 2 8x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ VCSPULL_ROLE=work vcspull sync --dry-run flask                                                                                                                                                        │
+  │Plan: 1 to clone (+), 0 to update (~), 0 unchanged (✓), 0 blocked (⚠), 0 errors (✗)                                                                                                                     │
+  │                                                                                                                                                                                                        │
+  │~/code/python/                                                                                                                                                                                          │
+  │  + flask  ~/code/python/flask  missing                                                                                                                                                                 │
+  │Tip: run without --dry-run to apply.                                                                                                                                                                    │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=48 written=48
+  row 1 used=83 written=83
+  style 1,6:7 fg=ansi:green bg=default
+  style 1,22:23 fg=ansi:yellow bg=default
+  style 1,39:40 fg=ansi:blue bg=default
+  style 1,56:57 fg=ansi:yellow bg=default
+  style 1,71:72 fg=ansi:red bg=default
+  row 3 used=14 written=14
+  style 3,0:14 fg=ansi:magenta bg=default
+  row 4 used=39 written=39
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:30 fg=ansi:blue bg=default
+  style 4,32:39 fg=ansi:green bg=default
+  row 5 used=36 written=36
+  style 5,0:36 fg=ansi:blue bg=default
+  cursor 6,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:vcspull config ls]
+  libvt-frame 2 11x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull config ls                                                                                                                                                                                     │
+  │user  ~/.config/vcspull/base.yaml  1 repo                                                                                                                                                               │
+  │user  ~/.vcspull.yaml              3 repos (2 skipped here)                                                                                                                                             │
+  │                                                                                                                                                                                                        │
+  │2 repositories in effect.                                                                                                                                                                               │
+  │                                                                                                                                                                                                        │
+  │definitions skipped here (one that applies is used, if there is one):                                                                                                                                   │
+  │  ~/code/python/django in ~/.vcspull.yaml: hostname 'laptop' does not match 'workstation-*'                                                                                                             │
+  │  ~/code/python/flask in ~/.vcspull.yaml: env VCSPULL_ROLE is not set                                                                                                                                   │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=41 written=41
+  row 2 used=59 written=59
+  row 4 used=25 written=25
+  row 6 used=69 written=69
+  row 7 used=91 written=91
+  row 8 used=69 written=69
+  cursor 9,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:vcspull list --file invalid.yaml]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file invalid.yaml                                                                                                                                                                      │
+  │vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group                                                                     │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=131 written=131
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:vcspull list flask]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list flask                                                                                                                                                                                    │
+  │~/.vcspull.yaml does not override ~/.config/vcspull/base.yaml for '~/code/python/flask' here: env VCSPULL_ROLE is not set (url, vcs, target, or alias differs)                                          │
+  │• flask → ~/code/python/flask                                                                                                                                                                           │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=20 written=20
+  row 1 used=158 written=158
+  row 2 used=29 written=29
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:7 fg=ansi:cyan bg=default
+  style 2,8:9 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:vcspull list]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list                                                                                                                                                                                          │
+  │• django → ~/code/python/django (skipped here: hostname 'laptop' does not match 'workstation-*')                                                                                                        │
+  │• flask → ~/code/python/flask (skipped here: env VCSPULL_ROLE is not set)                                                                                                                               │
+  │• requests → ~/code/python/requests                                                                                                                                                                     │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=14 written=14
+  row 1 used=96 written=96
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:8 fg=ansi:cyan bg=default
+  style 1,9:10 fg=ansi:blue bg=default
+  style 1,31:96 fg=ansi:blue bg=default
+  row 2 used=73 written=73
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:7 fg=ansi:cyan bg=default
+  style 2,8:9 fg=ansi:blue bg=default
+  style 2,29:73 fg=ansi:blue bg=default
+  row 3 used=35 written=35
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:10 fg=ansi:cyan bg=default
+  style 3,11:12 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:vcspull sync flask]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull sync flask                                                                                                                                                                                    │
+  │- skipped ~/code/python/flask: env VCSPULL_ROLE is not set                                                                                                                                              │
+  │                                                                                                                                                                                                        │
+  │Summary: 0 repos, 0 synced, 0 failed, 1 skipped                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=20 written=20
+  row 1 used=58 written=58
+  style 1,0:1 fg=ansi:blue bg=default
+  row 3 used=47 written=47
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  style 3,38:39 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull list --file both.yaml --group web]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file both.yaml --group web                                                                                                                                                             │
+  │• django → ~/code/python/django (skipped here: hostname 'laptop' does not match 'workstation-*')                                                                                                        │
+  │• flask → ~/code/python/flask                                                                                                                                                                           │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=43 written=43
+  row 1 used=96 written=96
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:8 fg=ansi:cyan bg=default
+  style 1,9:10 fg=ansi:blue bg=default
+  style 1,31:96 fg=ansi:blue bg=default
+  row 2 used=29 written=29
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:7 fg=ansi:cyan bg=default
+  style 2,8:9 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull list --file invalid.yaml]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file invalid.yaml                                                                                                                                                                      │
+  │vcspull: invalid.yaml: '~/code/python/' -> 'flask'.groups: expected a list of group names, for example groups: [web]                                                                                    │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=116 written=116
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull list --group docs]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --group docs                                                                                                                                                                             │
+  │~/code/python/flask: left out of the group 'docs', because another file states other groups for it (see 'vcspull config ls')                                                                            │
+  │• requests → ~/code/python/requests                                                                                                                                                                     │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=27 written=27
+  row 1 used=124 written=124
+  row 2 used=35 written=35
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:10 fg=ansi:cyan bg=default
+  style 2,11:12 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull list --group maintained 'r*']
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --group maintained 'r*'                                                                                                                                                                  │
+  │• ripgrep → ~/code/rust/ripgrep                                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=38 written=38
+  row 1 used=31 written=31
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:9 fg=ansi:cyan bg=default
+  style 1,10:11 fg=ansi:blue bg=default
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull list --group maintained --group web]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --group maintained --group web                                                                                                                                                           │
+  │• django → ~/code/python/django                                                                                                                                                                         │
+  │• flask → ~/code/python/flask                                                                                                                                                                           │
+  │• ripgrep → ~/code/rust/ripgrep                                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=45 written=45
+  row 1 used=31 written=31
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:8 fg=ansi:cyan bg=default
+  style 1,9:10 fg=ansi:blue bg=default
+  row 2 used=29 written=29
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:7 fg=ansi:cyan bg=default
+  style 2,8:9 fg=ansi:blue bg=default
+  row 3 used=31 written=31
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:9 fg=ansi:cyan bg=default
+  style 3,10:11 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull sync --dry-run --group maintained]
+  libvt-frame 2 11x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull sync --dry-run --group maintained                                                                                                                                                             │
+  │Plan: 2 to clone (+), 0 to update (~), 0 unchanged (✓), 0 blocked (⚠), 0 errors (✗)                                                                                                                     │
+  │                                                                                                                                                                                                        │
+  │~/code/python/                                                                                                                                                                                          │
+  │  + flask  ~/code/python/flask  missing                                                                                                                                                                 │
+  │                                                                                                                                                                                                        │
+  │~/code/rust/                                                                                                                                                                                            │
+  │  + ripgrep  ~/code/rust/ripgrep  missing                                                                                                                                                               │
+  │Tip: run without --dry-run to apply.                                                                                                                                                                    │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=43 written=43
+  row 1 used=83 written=83
+  style 1,6:7 fg=ansi:green bg=default
+  style 1,22:23 fg=ansi:yellow bg=default
+  style 1,39:40 fg=ansi:blue bg=default
+  style 1,56:57 fg=ansi:yellow bg=default
+  style 1,71:72 fg=ansi:red bg=default
+  row 3 used=14 written=14
+  style 3,0:14 fg=ansi:magenta bg=default
+  row 4 used=39 written=39
+  style 4,2:3 fg=ansi:green bg=default
+  style 4,4:9 fg=ansi:cyan bg=default
+  style 4,11:30 fg=ansi:blue bg=default
+  style 4,32:39 fg=ansi:green bg=default
+  row 6 used=12 written=12
+  style 6,0:12 fg=ansi:magenta bg=default
+  row 7 used=41 written=41
+  style 7,2:3 fg=ansi:green bg=default
+  style 7,4:11 fg=ansi:cyan bg=default
+  style 7,13:32 fg=ansi:blue bg=default
+  style 7,34:41 fg=ansi:green bg=default
+  row 8 used=36 written=36
+  style 8,0:36 fg=ansi:blue bg=default
+  cursor 9,0 block visible
+# ---
+# name: test_page_example_frame[configuration/groups.md:vcspull sync --group wbe]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull sync --group wbe                                                                                                                                                                              │
+  │vcspull: no repository is in the group 'wbe'; groups in effect: maintained, web                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=26 written=26
+  row 1 used=79 written=79
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[project/adr/0003-repository-groups.md:vcspull list --file invalid.yaml]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file invalid.yaml                                                                                                                                                                      │
+  │vcspull: invalid.yaml: '~/code/python/' -> 'flask'.groups: expected a list of group names, for example groups: [web]                                                                                    │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=116 written=116
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[project/adr/0003-repository-groups.md:vcspull list --group maintained]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --group maintained                                                                                                                                                                       │
+  │• flask → ~/code/python/flask                                                                                                                                                                           │
+  │• ripgrep → ~/code/rust/ripgrep                                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=33 written=33
+  row 1 used=29 written=29
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:7 fg=ansi:cyan bg=default
+  style 1,8:9 fg=ansi:blue bg=default
+  row 2 used=31 written=31
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:9 fg=ansi:cyan bg=default
+  style 2,10:11 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[project/adr/0004-per-machine-conditions.md:vcspull list --file invalid.yaml]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file invalid.yaml                                                                                                                                                                      │
+  │vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group                                                                     │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=131 written=131
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[project/adr/0004-per-machine-conditions.md:vcspull list]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list                                                                                                                                                                                          │
+  │• django → ~/code/python/django (skipped here: hostname 'laptop' does not match 'workstation-*')                                                                                                        │
+  │• flask → ~/code/python/flask (skipped here: env VCSPULL_ROLE is not set)                                                                                                                               │
+  │• requests → ~/code/python/requests                                                                                                                                                                     │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=14 written=14
+  row 1 used=96 written=96
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:8 fg=ansi:cyan bg=default
+  style 1,9:10 fg=ansi:blue bg=default
+  style 1,31:96 fg=ansi:blue bg=default
+  row 2 used=73 written=73
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:7 fg=ansi:cyan bg=default
+  style 2,8:9 fg=ansi:blue bg=default
+  style 2,29:73 fg=ansi:blue bg=default
+  row 3 used=35 written=35
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:10 fg=ansi:cyan bg=default
+  style 3,11:12 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[project/adr/0004-per-machine-conditions.md:vcspull sync flask]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull sync flask                                                                                                                                                                                    │
+  │- skipped ~/code/python/flask: env VCSPULL_ROLE is not set                                                                                                                                              │
+  │                                                                                                                                                                                                        │
+  │Summary: 0 repos, 0 synced, 0 failed, 1 skipped                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=20 written=20
+  row 1 used=58 written=58
+  style 1,0:1 fg=ansi:blue bg=default
+  row 3 used=47 written=47
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  style 3,38:39 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
