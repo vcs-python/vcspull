@@ -135,6 +135,16 @@ Tests are written as standalone functions (`test_*`), not grouped into
 `class TestFoo:` blocks — use descriptive function names and file
 organization instead. This applies to pytest tests, not doctests.
 
+`just test -m syrupy_snapshot` checks the ordinary and terminal goldens
+on Python 3.12 or later. Refresh the selected goldens after changing CLI
+output with the same marker.
+
+```console
+$ just test -m syrupy_snapshot --snapshot-update
+```
+
+Append a pytest node ID to refresh one case.
+
 **libvcs fixtures.** The suite leans on libvcs's pytest plugin:
 `create_git_remote_repo`, `create_svn_remote_repo`, `create_hg_remote_repo`
 (factory fixtures), `git_repo`, `svn_repo`, `hg_repo` (pre-made repository
