@@ -104,7 +104,7 @@ Every live `vcspull sync` run writes a full `DEBUG`-level trace to
 `$TMPDIR/vcspull/debug-<timestamp>-<pid>.log` automatically, regardless of
 terminal verbosity. On a clean run the path stays silent; when any repository
 fails, times out, or is interrupted, vcspull prints `→ Full debug log: <path>`
-below the summary.
+below the summary. A run that writes nothing to the log leaves no file.
 
 Choose an explicit path with `--log-file`, or disable file logging with
 `--no-log-file`:

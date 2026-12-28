@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 import pathlib
 import typing as t
 
 import pytest
 
+from tests.helpers import write_config
+from vcspull.cli import cli
 from vcspull.log import (
     default_debug_log_path,
     setup_file_logger,
@@ -123,6 +126,35 @@ def test_teardown_file_logger_detaches_and_closes(
     # not raise so the outer sync()'s ``finally`` can be defensively
     # re-invoked.
     teardown_file_logger(handler)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("url", ["git+file:///missing/repo", "unknown"])
+@pytest.mark.parametrize("options", [[], ["--dry-run"]])
+def test_sync_leaves_no_empty_log(
+    options: list[str],
+    url: str,
+    explicit: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each sync left a file behind, also if there was nothing to write to it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    log_path = tmp_path / "logs" / "debug.log"
+    module = importlib.import_module("vcspull.cli.sync")
+    monkeypatch.setattr(module, "default_debug_log_path", lambda: log_path)
+    config = write_config(tmp_path / "repos.yaml", f"~/code/: {{a: '{url}'}}\n")
+    if explicit:
+        options = [*options, "--log-file", str(log_path)]
+
+    cli(["sync", "--all", "--file", str(config), *options])
+
+    written = log_path.exists() and log_path.stat().st_size > 0
+    assert written == ("--dry-run" not in options)
+    # A file that someone asked for stays, also if it is empty.
+    assert log_path.exists() == (written or explicit)
+    assert ("Full debug log" in "".join(capsys.readouterr())) == written
 
 
 def test_default_debug_log_path_encodes_distinct_invocations(

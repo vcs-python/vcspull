@@ -531,8 +531,13 @@ def setup_file_logger(
     return handler
 
 
-def teardown_file_logger(handler: logging.FileHandler) -> None:
-    """Flush and detach ``handler`` from the vcspull/libvcs loggers."""
+def teardown_file_logger(
+    handler: logging.FileHandler, *, delete_empty: bool = False
+) -> None:
+    """Flush and detach ``handler`` from the vcspull/libvcs loggers.
+
+    With *delete_empty*, a log that nothing was written to is deleted.
+    """
     try:
         handler.flush()
         handler.close()
@@ -543,3 +548,16 @@ def teardown_file_logger(handler: logging.FileHandler) -> None:
         logger = logging.getLogger(logger_name)
         if handler in logger.handlers:
             logger.removeHandler(handler)
+    path = pathlib.Path(handler.baseFilename)
+    if delete_empty and not has_content(path):
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+def has_content(path: pathlib.Path | None) -> t.TypeGuard[pathlib.Path]:
+    """Return whether *path* is a file with something in it.
+
+    >>> has_content(None), has_content(tmp_path / "missing.log")
+    (False, False)
+    """
+    return path is not None and path.is_file() and path.stat().st_size > 0

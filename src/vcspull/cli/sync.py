@@ -84,7 +84,12 @@ from vcspull.config import (
     record_real_paths,
 )
 from vcspull.exc import CouldNotGuessVCSFromURL
-from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
+from vcspull.log import (
+    default_debug_log_path,
+    has_content,
+    setup_file_logger,
+    teardown_file_logger,
+)
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user, write_stderr, write_stdout
 from vcspull.validator import match_vcs_url
@@ -1991,7 +1996,7 @@ def sync(
         # coloured summary through the formatter.
         if not isinstance(err, _SyncInterruptedAfterSummary):
             write_stderr("\nInterrupted by user.\n")
-            if log_file_path is not None:
+            if has_content(log_file_path):
                 write_stderr(f"Full debug log: {PrivatePath(log_file_path)}\n")
         # Python ``atexit`` and ``finally`` do NOT run once
         # ``_exit_on_sigint`` terminates via ``SIG_DFL`` at the C level, so
@@ -2000,12 +2005,12 @@ def sync(
         # for the Windows fallback path (where ``_exit_on_sigint`` does
         # raise a regular ``SystemExit`` and the ``finally`` does run).
         if log_file_handler is not None:
-            teardown_file_logger(log_file_handler)
+            teardown_file_logger(log_file_handler, delete_empty=log_file is None)
             log_file_handler = None
         _exit_on_sigint()
     finally:
         if log_file_handler is not None:
-            teardown_file_logger(log_file_handler)
+            teardown_file_logger(log_file_handler, delete_empty=log_file is None)
 
 
 def _sync_impl(
@@ -2342,7 +2347,7 @@ def _sync_impl(
             formatter.emit_text("")
             formatter.emit_text(colors.warning("Interrupted by user."))
             _emit_summary(formatter, colors, summary)
-            if log_file_path is not None:
+            if has_content(log_file_path):
                 formatter.emit_text(
                     f"{colors.info('→')} Full debug log: "
                     f"{colors.muted(str(PrivatePath(log_file_path)))}",
@@ -2373,7 +2378,7 @@ def _sync_impl(
 
         # Surface the debug log path once, only when something went wrong, so the
         # user has a single post-mortem trail regardless of the failure mode.
-        if summary.get("failed", 0) > 0 and log_file_path is not None:
+        if summary.get("failed", 0) > 0 and has_content(log_file_path):
             formatter.emit_text(
                 f"{colors.info('→')} Full debug log: "
                 f"{colors.muted(str(PrivatePath(log_file_path)))}",
