@@ -19,6 +19,14 @@ workspaces or migrating from other tools.
 
 ## Basic usage
 
+The examples on this page start from this `~/.vcspull.yaml`:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+```
+
 Scan a directory for Git repositories:
 
 ```vcspull-console

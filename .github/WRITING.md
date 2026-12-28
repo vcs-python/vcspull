@@ -243,14 +243,15 @@ argparse rejects it:
 
 This catches a renamed flag or a typo'd subcommand. It does **not** run the
 command or check its output — a `vcspull sync --dry-run "*"` example that
-parses fine can still show output that no longer matches a real run. The
-exception is a page listed in `PAGES` in `tests/docs/test_page_examples.py`,
-which runs the page's `vcspull-console` blocks and compares what they print. A
-YAML block there is the content of the file named in the paragraph before it, and
-one without a file needs a test of its own. A block that starts with a `$ cd` line
-runs in that directory. `SHOWN` in that file lists the commands of a page that are
-not run, and `DESCRIBED` holds the files that a page describes in words. Of the
-other pages that file names, only some JSON output is compared.
+parses fine can still show output that no longer matches a real run.
+
+`tests/docs/test_page_examples.py` runs every `vcspull-console` block and compares
+what it prints. A YAML block before it is the content of the file named in the
+paragraph above that YAML, and one without a file needs a test of its own. A block
+that starts with a `$ cd` line runs in that directory. `SCENES` in that file holds
+what a command needs that its page does not show: checkouts, remotes, a service's
+replies, or the answers to its questions. No example reaches the network. Of the
+JSON in other blocks, only some is compared.
 
 `tests/docs/test_page_frames.py` runs the same examples in a terminal and stores
 each screen in `tests/docs/__snapshots__/`. The site colours an example from that

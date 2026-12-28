@@ -28,6 +28,17 @@ For bulk import from remote services ([GitHub](https://github.com),
 
 ## Basic usage
 
+The examples on this page start from this `~/.vcspull.yaml`:
+
+```yaml
+~/code/:
+  django:
+    repo: git+https://github.com/django/django.git
+~/work/libtmux/:
+  assets:
+    repo: git+https://github.com/tmux-python/libtmux-assets.git
+```
+
 Point to an existing checkout to add it under its parent workspace:
 
 ```vcspull-console
@@ -55,7 +66,7 @@ Found new repository to import:
   + flask (https://github.com/pallets/flask.git)
   • workspace roots in ~/.vcspull.yaml:
       1) ~/code/ (default)
-      2) ~/study/python/
+      2) ~/work/libtmux/
 ? Import this repository? [y/N/1-2]: y
   • workspace: ~/code/
   ↳ path: ~/code/flask
@@ -278,8 +289,8 @@ If the file already has an entry for that checkout, `add` says where it is and
 leaves the file alone:
 
 ```vcspull-console
-$ vcspull add ~/code/flask
-'flask' is already in ~/.vcspull.yaml, under '~/code/', with the URL git+https://github.com/pallets/flask.git. Nothing to add.
+$ vcspull add ~/code/django
+'django' is already in ~/.vcspull.yaml, under '~/code/', with the URL git+https://github.com/django/django.git. Nothing to add.
 ```
 
 If you asked to record something that the entry does not have, such as another

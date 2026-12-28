@@ -96,28 +96,8 @@ $ vcspull import gl my-group \
 
 When a subgroup is archived on GitLab after an earlier import, running with
 `--sync` or `--prune` removes its stale repository entries and drops any
-workspace root section that pruning empties. Preview the reconciliation first
-with `--dry-run`:
-
-```vcspull-console
-$ vcspull import gl my-group \
-    --mode org \
-    --workspace ~/code/ \
-    --sync \
-    --dry-run
-→ Fetching repositories from GitLab...
-
-✓ Found 1 repositories
-  + core
-[DRY-RUN] Would prune: old-api (no longer on remote)
-[DRY-RUN] Would remove empty workspace section: ~/code/legacy-team/
-[DRY-RUN] Would prune 1 stale entries
-[DRY-RUN] 1 repositories unchanged
-
-→ Dry run complete. Would write to ~/.vcspull.yaml
-```
-
-Given this configuration file before archiving `my-group/legacy-team`:
+workspace root section that pruning empties. For example, with this
+`~/.vcspull.yaml` from before `my-group/legacy-team` was archived:
 
 ```yaml
 ~/code/:
@@ -130,6 +110,25 @@ Given this configuration file before archiving `my-group/legacy-team`:
     repo: git+git@gitlab.com:my-group/legacy-team/old-api.git
     metadata:
       imported_from: gitlab:my-group
+```
+
+Preview the reconciliation first with `--dry-run`:
+
+```vcspull-console
+$ vcspull import gl my-group \
+    --mode org \
+    --workspace ~/code/ \
+    --sync \
+    --dry-run
+→ Fetching repositories from GitLab...
+
+✓ Found 1 repositories
+[DRY-RUN] Would prune: old-api (no longer on remote)
+[DRY-RUN] Would remove empty workspace section: ~/code/legacy-team/
+[DRY-RUN] Would prune 1 stale entries
+[DRY-RUN] 1 repositories unchanged
+
+→ Dry run complete. Would write to ~/.vcspull.yaml
 ```
 
 Running `vcspull import gl my-group --mode org --workspace ~/code/ --sync`

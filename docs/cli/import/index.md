@@ -41,6 +41,8 @@ Import all repositories for a GitHub user into a workspace:
 ```vcspull-console
 $ vcspull import github myuser --workspace ~/code/
 → Fetching repositories from GitHub...
+• Fetched 10 repositories...
+
 ✓ Found 12 repositories
   + project-a [Python]
   + project-b [Rust] ★42

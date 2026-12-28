@@ -18,6 +18,21 @@ fetches and changes nothing, so `ahead` and `behind` count from the last fetch.
 
 ## Basic usage
 
+The examples on this page check this `~/.vcspull.yaml`:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+  django:
+    repo: git+https://github.com/django/django.git
+  requests:
+    repo: git+https://github.com/psf/requests.git
+~/study/ai/:
+  tiktoken:
+    repo: git+https://github.com/openai/tiktoken.git
+```
+
 Check every configured repository:
 
 ```vcspull-console
@@ -56,9 +71,9 @@ Name repositories by name, {ref}`alias <config-aliases>`, path, or URL, as in
 {ref}`vcspull sync <cli-sync>`:
 
 ```vcspull-console
-$ vcspull status 'django*'
-✗ django-extensions: missing
-✓ django: up to date
+$ vcspull status flask '~/study/*'
+✓ flask: up to date
+✗ tiktoken: missing
 
 Summary: 2 repositories, 1 exist, 1 missing
 ```

@@ -11,6 +11,7 @@ import shlex
 import subprocess
 import sys
 import textwrap
+import types
 import typing as t
 
 import pytest
@@ -27,6 +28,43 @@ FENCE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 YAML_PATH = re.compile(r"`(?P<path>[^`\s]+\.yaml)`")
+HOME_FILE = "~/.vcspull.yaml"
+
+
+class Checkout(t.NamedTuple):
+    """A Git checkout that a command finds, as a clone of *url* left it.
+
+    It is *behind* its remote by that many commits. *dirty* changes a tracked
+    file, *inside* is another checkout below it, and each of *worktrees* is a
+    folder with the tag or branch checked out there.
+    """
+
+    path: str
+    url: str = ""
+    behind: int = 0
+    dirty: bool = False
+    inside: str = ""
+    tags: tuple[str, ...] = ()
+    branches: tuple[str, ...] = ()
+    worktrees: tuple[tuple[str, str], ...] = ()
+
+
+class Scene(t.NamedTuple):
+    """What a command needs that its page does not show.
+
+    *files* are those the page describes in words, and *without* are parts of
+    the home file that the command runs before. *remotes* are URLs to clone
+    from. With *answers*, the command runs only on a terminal: a pipe gets other
+    lines from it, or it asks a question and each answer is typed. *replies*
+    are what a service lists at each path of its API.
+    """
+
+    files: t.Mapping[str, str] = types.MappingProxyType({})
+    without: tuple[str, ...] = ()
+    replies: t.Mapping[str, list[dict[str, object]]] = types.MappingProxyType({})
+    checkouts: tuple[Checkout, ...] = ()
+    remotes: tuple[str, ...] = ()
+    answers: tuple[str, ...] | None = None
 
 
 class Example(t.NamedTuple):
@@ -34,6 +72,7 @@ class Example(t.NamedTuple):
 
     test_id: str
     files: dict[str, str]
+    scene: Scene
     cwd: str
     command: str
     output: str
@@ -48,8 +87,7 @@ def _examples(page: str) -> t.Iterator[Example]:
     """
     text = (DOCS / page).read_text(encoding="utf-8")
     files: dict[str, str] = {}
-    described = dict(DESCRIBED.get(page, {}))
-    shown = collections.Counter(SHOWN.get(page, ()))
+    scenes = dict(SCENES.get(page, {}))
     seen: collections.Counter[str] = collections.Counter()
     for fence in FENCE.finditer(text):
         body = textwrap.dedent(fence["body"])
@@ -58,21 +96,23 @@ def _examples(page: str) -> t.Iterator[Example]:
             if named := YAML_PATH.search(intro):
                 files[named["path"]] = body
             continue
-        command, _, output = body.partition("\n")
         cwd = "~"
-        if command.startswith("$ cd "):
-            cwd = command.removeprefix("$ cd ")
-            command, _, output = output.partition("\n")
+        if body.startswith("$ cd "):
+            first, _, body = body.partition("\n")
+            cwd = first.removeprefix("$ cd ")
+        command, _, output = re.split(r"((?<!\\)\n)", body, maxsplit=1)
         command = command.removeprefix("$ ")
-        if shown[command]:
-            shown[command] -= 1
-            continue
-        seen[command] += 1
-        name = command if seen[command] == 1 else f"{command} ({seen[command]})"
-        used = {**files, **described.pop(name, {})}
-        yield Example(f"{page}:{name}", used, cwd, command, output)
-    assert not +shown, f"{page} no longer shows {sorted(+shown)}"
-    assert not described, f"{page} no longer runs {sorted(described)}"
+        name = " ".join(command.replace("\\\n", " ").split())
+        seen[name] += 1
+        if seen[name] > 1:
+            name += f" ({seen[name]})"
+        scene = scenes.pop(name, Scene())
+        used = {**files, **scene.files}
+        for part in scene.without:
+            assert part in used[HOME_FILE], f"{page} no longer shows {part!r}"
+            used[HOME_FILE] = used[HOME_FILE].replace(part, "")
+        yield Example(f"{page}:{name}", used, scene, cwd, command, output)
+    assert not scenes, f"{page} no longer runs {sorted(scenes)}"
 
 
 def _entry(name: str, alias: str | None = None, org: str = "tmux-python") -> str:
@@ -116,79 +156,271 @@ FMT_DEMO = {
         + _entry("manual", "shared-docs")
     )
 }
-# Files that a page describes in words, for each command that reads them.
-DESCRIBED: dict[str, dict[str, dict[str, str]]] = {
-    "cli/config.md": {"vcspull config ls (2)": AUDIT},
+GITHUB = "https://github.com/"
+FLASK_CLONE = Checkout("~/code/flask", f"{GITHUB}pallets/flask.git")
+DJANGO_CLONE = Checkout("~/code/django", f"{GITHUB}django/django.git", behind=1)
+REQUESTS_CLONE = Checkout("~/code/requests", f"{GITHUB}psf/requests.git")
+DOCS_CLONE = Checkout("~/work/libtmux/docs", f"{GITHUB}tmux-python/libtmux-docs.git")
+CPYTHON_CLONE = Checkout("~/study/python/docs", f"{GITHUB}python/cpython-docs.git")
+STRAY_CLONE = Checkout(
+    "~/study/python/libtmux-assets", f"{GITHUB}tmux-python/libtmux-assets.git"
+)
+# Lines of the aliases page's file that a command there adds.
+ASSETS_ALIAS = "    alias: libtmux-assets\n"
+LIBTMUX_DOCS = (
+    "  docs:\n    repo: git+https://github.com/tmux-python/libtmux-docs.git\n"
+    "    alias: libtmux-docs\n"
+)
+STUDY_DOCS = (
+    "~/study/python/:\n  docs:\n"
+    "    repo: git+https://github.com/python/cpython-docs.git\n"
+)
+VCS_PYTHON = tuple(
+    Checkout(f"~/code/{name}", f"{GITHUB}vcs-python/{name}.git")
+    for name in ("libvcs", "vcspull")
+)
+
+
+def _listed(name: str, owner: str, **fields: object) -> dict[str, object]:
+    """Return what GitHub's API lists for a repository."""
+    return {
+        "name": name,
+        "clone_url": f"{GITHUB}{owner}/{name}.git",
+        "ssh_url": f"git@github.com:{owner}/{name}.git",
+        "owner": {"login": owner},
+        **fields,
+    }
+
+
+# Repositories of an organization that a file already has.
+KNOWN = ["api-server", "billing", "docs", "gateway", "infra", "mobile", "website"]
+IMPORTED = "{imported_from: 'github:myorg'}"
+# The same after an import, with one old URL and one repository that is gone.
+IMPORTED_URLS = {
+    name: f"git+git@github.com:myorg/{name}.git" for name in (*KNOWN, "old-tool")
+} | {"api-server": f"git+{GITHUB}myorg/api-server.git"}
+# A checkout with a tag and a second branch to make worktrees of.
+TAGGED = FLASK_CLONE._replace(tags=("v1.0",), branches=("develop",))
+# One checkout up to date, one behind, and one with a changed file.
+CHECKED_OUT = Scene(
+    checkouts=(FLASK_CLONE, DJANGO_CLONE, REQUESTS_CLONE._replace(dirty=True))
+)
+# What a command needs that its page does not show.
+SCENES: dict[str, dict[str, Scene]] = {
+    "cli/add.md": {
+        "vcspull add ~/study/python/pytest-docker": Scene(
+            checkouts=(
+                Checkout(
+                    "~/study/python/pytest-docker", f"{GITHUB}avast/pytest-docker"
+                ),
+            ),
+            answers=("y",),
+        ),
+        "vcspull add https://github.com/pallets/flask.git": Scene(answers=("y",)),
+        "vcspull add ~/study/python/docs --alias python-docs --yes": Scene(
+            checkouts=(CPYTHON_CLONE,)
+        ),
+        "vcspull add ~/code/django": Scene(checkouts=(DJANGO_CLONE,)),
+    },
+    "cli/config.md": {"vcspull config ls (2)": Scene(AUDIT)},
+    "cli/discover.md": {
+        "vcspull discover ~/code": Scene(checkouts=VCS_PYTHON, answers=("y",)),
+        "vcspull discover ~/code --recursive --yes": Scene(checkouts=VCS_PYTHON),
+        "vcspull discover ~/code (2)": Scene(
+            checkouts=(Checkout("~/code/local-project"),)
+        ),
+    },
+    "cli/import/index.md": {
+        "vcspull import github myuser --workspace ~/code/": Scene(
+            {"~/.vcspull.yaml": "~/code/:\n" + _entry("flask", org="pallets")},
+            replies={
+                "/users/myuser/repos": [
+                    _listed("project-a", "myuser", language="Python"),
+                    _listed(
+                        "project-b", "myuser", language="Rust", stargazers_count=42
+                    ),
+                    *(_listed(f"project-{letter}", "myuser") for letter in "cdefghi"),
+                    *(
+                        _listed(name, "myuser")
+                        for name in ("dotfiles", "notes", "site")
+                    ),
+                ]
+            },
+            answers=("y",),
+        ),
+        "vcspull import gh myorg --mode org --workspace ~/code/": Scene(
+            {
+                "~/.vcspull.yaml": "~/code/:\n"
+                + "".join(_entry(name, org="myorg") for name in KNOWN)
+            },
+            replies={
+                "/orgs/myorg/repos": [
+                    _listed("new-project", "myorg", language="Python"),
+                    *(_listed(name, "myorg") for name in KNOWN),
+                ]
+            },
+            answers=("y",),
+        ),
+        "vcspull import gh myorg --mode org --workspace ~/code/ --sync": Scene(
+            {
+                "~/.vcspull.yaml": "~/code/:\n"
+                + "".join(
+                    f"  {name}: {{repo: '{url}', metadata: {IMPORTED}}}\n"
+                    for name, url in IMPORTED_URLS.items()
+                )
+                + "  internal-fork:\n"
+                "    repo: git+ssh://git@corp.example.com/team/internal-fork.git\n"
+                "    pin: {import: true}\n"
+                "    pin_reason: pinned to company mirror — update manually\n"
+            },
+            replies={
+                "/orgs/myorg/repos": [
+                    _listed(name, "myorg") for name in ("internal-fork", *KNOWN)
+                ]
+            },
+            answers=("y",),
+        ),
+    },
+    "cli/import/gitlab.md": {
+        "vcspull import gl my-group --mode org --workspace ~/code/"
+        " --sync --dry-run": Scene(
+            replies={
+                "/api/v4/groups/my-group/projects": [
+                    {
+                        "path": "core",
+                        "ssh_url_to_repo": "git@gitlab.com:my-group/core.git",
+                        "namespace": {"full_path": "my-group"},
+                        "path_with_namespace": "my-group/core",
+                    }
+                ],
+            }
+        )
+    },
+    "cli/status.md": {
+        "vcspull status": CHECKED_OUT,
+        "vcspull status flask '~/study/*'": CHECKED_OUT,
+        "vcspull status --detailed django": CHECKED_OUT,
+    },
     "cli/sync.md": {
-        "vcspull sync non_existent_repo": {
-            "~/.vcspull.yaml": OVERRIDE["~/.vcspull.yaml"]
-        }
+        "vcspull sync --all": Scene(
+            checkouts=(FLASK_CLONE, DJANGO_CLONE, REQUESTS_CLONE),
+            remotes=(f"{GITHUB}openai/tiktoken.git",),
+            answers=(),
+        ),
+        "vcspull sync --dry-run --all": CHECKED_OUT,
+        "vcspull sync --dry-run flask": Scene(
+            checkouts=(FLASK_CLONE._replace(url=f"{GITHUB}mitsuhiko/flask.git"),)
+        ),
+        "vcspull sync --dry-run flask (2)": Scene(
+            checkouts=(FLASK_CLONE._replace(inside="trees/fix-cache"),)
+        ),
     },
-    "configuration/scopes.md": {"vcspull config ls": OVERRIDE},
+    "cli/worktree/list.md": {
+        "vcspull worktree list": Scene(
+            checkouts=(TAGGED._replace(worktrees=(("../flask-1.0", "v1.0"),)),)
+        )
+    },
+    "cli/worktree/prune.md": {
+        "vcspull worktree prune --dry-run '*'": Scene(
+            checkouts=(TAGGED._replace(worktrees=(("../../flask-dev", "develop"),)),)
+        )
+    },
+    "cli/worktree/sync.md": {
+        "vcspull worktree sync '*'": Scene(
+            checkouts=(TAGGED._replace(worktrees=(("../flask-dev", "develop"),)),)
+        )
+    },
+    "configuration/scopes.md": {
+        "vcspull config ls": Scene(OVERRIDE),
+        "vcspull add https://github.com/pallets/flask.git --workspace ~/code/": Scene(
+            {
+                f"~/.config/vcspull/{name}.yaml": "~/code/:\n" + _entry(name)
+                for name in ("personal", "work")
+            }
+        ),
+    },
     "configuration/aliases.md": {
-        "vcspull list --file ~/invalid.yaml": {
-            "~/invalid.yaml": "~/work/libtmux/:\n" + _entry("docs", "libtmux/docs")
-        },
-        "vcspull list --file ~/multi.yaml": {
-            "~/multi.yaml": (
-                "~/work/libtmux/:\n" + _entry("docs", "[lt-docs, libtmux-docs]")
-            )
-        },
-        "vcspull list --file ~/fmt-demo.yaml docs": FMT_DEMO,
-        "vcspull fmt --file ~/fmt-demo.yaml": FMT_DEMO,
-        "vcspull list --file ~/fmt-demo.yaml shared-docs": FMT_DEMO,
-        "vcspull list --file ~/fmt-demo.yaml": FMT_DEMO,
-        "vcspull config ls": AUDIT,
-        "vcspull list old-assets": AUDIT,
-        "vcspull list libtmux-docs": AUDIT,
-        "vcspull list project-docs": AUDIT,
+        "vcspull list --file ~/invalid.yaml": Scene(
+            {"~/invalid.yaml": "~/work/libtmux/:\n" + _entry("docs", "libtmux/docs")}
+        ),
+        "vcspull list --file ~/multi.yaml": Scene(
+            {
+                "~/multi.yaml": "~/work/libtmux/:\n"
+                + _entry("docs", "[lt-docs, libtmux-docs]")
+            }
+        ),
+        "vcspull list --file ~/fmt-demo.yaml docs": Scene(FMT_DEMO),
+        "vcspull fmt --file ~/fmt-demo.yaml": Scene(FMT_DEMO),
+        "vcspull list --file ~/fmt-demo.yaml shared-docs": Scene(FMT_DEMO),
+        "vcspull list --file ~/fmt-demo.yaml": Scene(FMT_DEMO),
+        "vcspull config ls": Scene(AUDIT),
+        "vcspull list old-assets": Scene(AUDIT),
+        "vcspull list libtmux-docs": Scene(AUDIT),
+        "vcspull list project-docs": Scene(AUDIT),
+        "vcspull sync --dry-run 'libtmux*'": Scene(checkouts=(DOCS_CLONE,)),
+        "vcspull worktree list libtmux-docs": Scene(
+            {
+                "~/.vcspull.yaml": "~/work/libtmux/:\n  docs:\n"
+                "    repo: git+https://github.com/tmux-python/libtmux-docs.git\n"
+                "    alias: libtmux-docs\n"
+                "    worktrees: [{dir: ~/work/docs-v1, tag: v1.0.0}]\n"
+            },
+            checkouts=(DOCS_CLONE._replace(tags=("v1.0.0",)),),
+        ),
+        "vcspull add ~/study/tmux/manual --alias libtmux-docs": Scene(
+            checkouts=(Checkout("~/study/tmux/manual", f"{GITHUB}tmux/manual.git"),)
+        ),
+        "vcspull discover ~/study/python --yes": Scene(
+            checkouts=(CPYTHON_CLONE, STRAY_CLONE)
+        ),
+        "vcspull add ~/study/python/docs --alias project-docs --yes": Scene(
+            {"~/work/libtmux/.vcspull.yaml": AUDIT["~/work/libtmux/.vcspull.yaml"]},
+            without=(LIBTMUX_DOCS, STUDY_DOCS),
+            checkouts=(CPYTHON_CLONE,),
+        ),
+        "vcspull add ~/study/python/docs --alias python-docs --yes": Scene(
+            without=(STUDY_DOCS,), checkouts=(CPYTHON_CLONE,)
+        ),
+        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --dry-run": Scene(
+            without=(ASSETS_ALIAS,)
+        ),
+        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --yes": Scene(
+            without=(ASSETS_ALIAS,)
+        ),
+        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --pin v1.0.0": Scene(
+            without=(ASSETS_ALIAS,)
+        ),
+        "vcspull status --no-concurrent": Scene(checkouts=(DOCS_CLONE,)),
+        "vcspull sync --color never libtmux-docs": Scene(checkouts=(DOCS_CLONE,)),
     },
-}
-# Commands that a page shows and that do not run here: they need a checkout or a
-# service, or they change a file.
-SHOWN: dict[str, list[str]] = {
-    "cli/sync.md": [
-        "vcspull sync --all",
-        "vcspull sync --dry-run --all",
-        "vcspull sync --dry-run flask",
-        "vcspull sync --dry-run flask",
-    ],
-    "configuration/scopes.md": [
-        "vcspull add https://github.com/pallets/flask.git --workspace ~/code/"
-    ],
-    "configuration/aliases.md": [
-        "vcspull sync --dry-run 'libtmux*'",
-        "vcspull worktree list libtmux-docs",
-        "vcspull add ~/study/python/libtmux-assets --alias python-docs",
-        "vcspull discover ~/study/python --yes",
-        "vcspull add ~/study/python/docs --alias project-docs --yes",
-        "vcspull add ~/study/python/docs --alias python-docs --yes",
-        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --dry-run",
-        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --yes",
-        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --pin v1.0.0",
-        "vcspull add ~/work/libtmux/assets --alias other-assets",
-        "vcspull status --no-concurrent",
-        "vcspull sync --color never libtmux-docs",
-    ],
 }
 # How many commands of each page run, so that a renamed fence stops the run.
 PAGES = {
-    "cli/facts.md": 4,
+    "cli/add.md": 5,
     "cli/config.md": 2,
+    "cli/discover.md": 3,
+    "cli/facts.md": 4,
+    "cli/import/gitlab.md": 1,
+    "cli/import/index.md": 3,
     "cli/list.md": 6,
     "cli/search.md": 3,
-    "cli/sync.md": 1,
-    "configuration/aliases.md": 14,
-    "configuration/scopes.md": 1,
-    "configuration/groups.md": 7,
-    "project/adr/0003-repository-groups.md": 2,
+    "cli/status.md": 3,
+    "cli/sync.md": 5,
+    "cli/worktree/list.md": 1,
+    "cli/worktree/prune.md": 1,
+    "cli/worktree/sync.md": 1,
+    "configuration/aliases.md": 26,
     "configuration/conditions.md": 6,
+    "configuration/groups.md": 7,
+    "configuration/scopes.md": 2,
+    "project/adr/0003-repository-groups.md": 2,
     "project/adr/0004-per-machine-conditions.md": 3,
 }
 # The pages describe a machine named `laptop` and a user in no special group. Only
-# the reading of the facts is replaced; every command compares them as usual.
+# the reading of the facts is replaced, and what a service answers over HTTP; every
+# command works with them as usual.
 RUN = """\
-import os
+import io, json, os, pathlib, urllib.parse, urllib.request
 from vcspull import config
 from vcspull._internal.machine import Machine
 from vcspull.cli import SYNC_DESCRIPTION
@@ -196,18 +428,117 @@ from vcspull.cli import cli, facts
 config.read_machine = facts.read_machine = lambda: Machine(
     env=os.environ, hostname="laptop", username="ana", unix_groups=frozenset({"ana"})
 )
+class Reply(io.BytesIO):
+    def getheaders(self):
+        return []
+def urlopen(request, timeout=None):
+    replies = json.loads((pathlib.Path.home() / ".replies.json").read_text())
+    path = urllib.parse.urlsplit(request.full_url).path
+    return Reply(json.dumps(replies[path]).encode())
+urllib.request.urlopen = urlopen
 cli()
 """
 EXAMPLES = [example for page in PAGES for example in _examples(page)]
 assert collections.Counter(e.test_id.partition(":")[0] for e in EXAMPLES) == PAGES
 
 
-def _write(files: dict[str, str], home: pathlib.Path) -> None:
-    """Write *files*, named from ``~``, below *home*."""
+def _git(home: pathlib.Path, where: pathlib.Path, *args: str) -> None:
+    """Run ``git`` in *where* as the user of *home*, who commits at a fixed time."""
+    person = {"NAME": "ana", "EMAIL": "ana@example.com", "DATE": "2026-01-01T00:00Z"}
+    subprocess.run(
+        ["git", *args],
+        cwd=where,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            **{f"GIT_AUTHOR_{key}": value for key, value in person.items()},
+            **{f"GIT_COMMITTER_{key}": value for key, value in person.items()},
+        },
+        check=True,
+        capture_output=True,
+    )
+
+
+def _remote(home: pathlib.Path, checkout: Checkout) -> None:
+    """Create the repository that ``git`` in *home* reaches at the checkout's URL."""
+    where = home / ".remotes" / checkout.url.removeprefix(GITHUB)
+    where.mkdir(parents=True)
+    _git(home, where, "init", "--quiet", "--initial-branch=main")
+    for number in range(1 + checkout.behind):
+        (where / "README").write_text(f"{where.stem} {number}\n", encoding="utf-8")
+        _git(home, where, "add", "README")
+        _git(home, where, "commit", "--quiet", "--message", f"Change {number}")
+    for tag in checkout.tags:
+        _git(home, where, "tag", tag)
+    for branch in checkout.branches:
+        _git(home, where, "branch", branch)
+
+
+def _checkout(home: pathlib.Path, checkout: Checkout) -> None:
+    """Create *checkout* below *home*."""
+    where = home / checkout.path.removeprefix("~/")
+    where.parent.mkdir(parents=True, exist_ok=True)
+    if checkout.url:
+        _remote(home, checkout)
+        _git(home, home, "clone", "--quiet", checkout.url, str(where))
+    else:
+        _git(home, home, "init", "--quiet", "--initial-branch=main", str(where))
+    if checkout.behind:
+        _git(home, where, "reset", "--quiet", "--hard", f"HEAD~{checkout.behind}")
+    if checkout.dirty:
+        (where / "README").write_text("changed\n", encoding="utf-8")
+    if checkout.inside:
+        _git(home, where, "init", "--quiet", checkout.inside)
+    for folder, ref in checkout.worktrees:
+        _git(home, where, "worktree", "add", "--quiet", folder, ref)
+
+
+def _prepare(files: dict[str, str], scene: Scene, home: pathlib.Path) -> None:
+    """Write *files*, named from ``~``, and create what *scene* has, below *home*.
+
+    ``git`` in *home* reaches each GitHub URL of the scene in a folder there, so
+    that nothing asks the network.
+    """
     for name, content in files.items():
         path = home / name.removeprefix("~/")
         path.parent.mkdir(parents=True, exist_ok=True)
         write_config(path, content)
+    if scene.replies:
+        replies = json.dumps(dict(scene.replies))
+        (home / ".replies.json").write_text(replies, encoding="utf-8")
+    _git(home, home, "config", "--global", f"url.{home}/.remotes/.insteadOf", GITHUB)
+    for url in scene.remotes:
+        _remote(home, Checkout("", url))
+    for checkout in scene.checkouts:
+        _checkout(home, checkout)
+
+
+def _environment(words: list[str], home: pathlib.Path) -> dict[str, str]:
+    """Return the environment of a command in *home*.
+
+    *words* are the ``NAME=value`` before ``vcspull``. A sync runs one repository
+    at a time, so that its lines come in the order of the file.
+    """
+    return {
+        **{
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("VCSPULL_") and not key.endswith("_TOKEN")
+        },
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "TMPDIR": str(home),
+        "VCSPULL_JOBS": "1",
+        **dict(word.split("=", 1) for word in words),
+    }
+
+
+def _words(command: str) -> tuple[list[str], list[str]]:
+    """Return the words before ``vcspull`` in *command*, and those after it."""
+    words = shlex.split(command.replace("\\\n", ""))
+    program = words.index("vcspull")
+    return words[:program], words[program + 1 :]
 
 
 def _run(command: str, home: pathlib.Path, cwd: str = "~") -> str:
@@ -215,18 +546,11 @@ def _run(command: str, home: pathlib.Path, cwd: str = "~") -> str:
 
     A ``NAME=value`` before ``vcspull`` is set for the command.
     """
-    words = shlex.split(command)
-    program = words.index("vcspull")
+    settings, args = _words(command)
     result = subprocess.run(
-        [sys.executable, "-c", RUN, *words[program + 1 :]],
+        [sys.executable, "-c", RUN, *args],
         cwd=home / cwd.removeprefix("~").lstrip("/"),
-        env={
-            **{k: v for k, v in os.environ.items() if not k.startswith("VCSPULL_")},
-            "HOME": str(home),
-            "XDG_CONFIG_HOME": str(home / ".config"),
-            "NO_COLOR": "1",
-            **dict(word.split("=", 1) for word in words[:program]),
-        },
+        env={**_environment(settings, home), "NO_COLOR": "1"},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -235,19 +559,35 @@ def _run(command: str, home: pathlib.Path, cwd: str = "~") -> str:
     return result.stdout
 
 
+def test_every_page_with_an_example_runs() -> None:
+    """A page cannot show a command that nothing here runs."""
+    pages = {
+        path.relative_to(DOCS).as_posix()
+        for path in DOCS.rglob("*.md")
+        if "_build" not in path.relative_to(DOCS).parts
+        and "```vcspull-console\n" in path.read_text(encoding="utf-8")
+    }
+
+    assert pages == set(PAGES)
+
+
+PIPED = [example for example in EXAMPLES if example.scene.answers is None]
+
+
 @pytest.mark.parametrize(
-    list(Example._fields), EXAMPLES, ids=[example.test_id for example in EXAMPLES]
+    list(Example._fields), PIPED, ids=[example.test_id for example in PIPED]
 )
 def test_page_example_prints_what_the_page_shows(
     test_id: str,
     files: dict[str, str],
+    scene: Scene,
     cwd: str,
     command: str,
     output: str,
     tmp_path: pathlib.Path,
 ) -> None:
     """Each command prints the output shown under it."""
-    _write(files, tmp_path)
+    _prepare(files, scene, tmp_path)
 
     assert _run(command, tmp_path, cwd) == output
 

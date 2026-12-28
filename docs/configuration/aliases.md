@@ -140,6 +140,8 @@ Tip: run without --dry-run to apply.
 Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
 
+With a worktree of the tag `v1.0.0` at `~/work/docs-v1` on that entry:
+
 ```vcspull-console
 $ vcspull worktree list libtmux-docs
 
@@ -207,8 +209,8 @@ refuse to create a shared handle against your user, system, or explicit
 configuration files and name the existing holder:
 
 ```vcspull-console
-$ vcspull add ~/study/python/libtmux-assets --alias python-docs
-Cannot add 'libtmux-assets': alias 'python-docs' equals the alias of '~/study/python/docs' (alias, ~/.vcspull.yaml (user scope)); choose another alias
+$ vcspull add ~/study/tmux/manual --alias libtmux-docs
+Cannot add 'manual': alias 'libtmux-docs' equals the alias of '~/work/libtmux/docs' (alias, ~/.vcspull.yaml (user scope)); choose another alias
 ```
 
 ```vcspull-console
@@ -221,9 +223,11 @@ $ vcspull discover ~/study/python --yes
 
 When only a project `.vcspull.*` file holds the other entry, those writers warn
 and still record your entry so a file you do not own cannot block your own
-configuration:
+configuration. Here your file has neither `docs` entry, and
+`~/work/libtmux/.vcspull.yaml` gives its `docs` the alias `project-docs`:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull add ~/study/python/docs --alias project-docs --yes
 Found new repository to import:
   + docs (https://github.com/python/cpython-docs.git)
@@ -312,6 +316,9 @@ No repositories found.
 (config-aliases-writing)=
 
 ## Recording and attaching aliases
+
+The first four examples of this section run before the file at the top of this
+page has the entry or the alias that they add.
 
 Pass `--alias HANDLE` to `vcspull add` when registering a new repository entry:
 
