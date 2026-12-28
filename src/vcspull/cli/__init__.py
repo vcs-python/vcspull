@@ -27,6 +27,7 @@ from .config import (
     create_config_subparser,
 )
 from .discover import create_discover_subparser, discover_repos
+from .facts import create_facts_subparser, show_facts
 from .fmt import create_fmt_subparser, format_config_file
 from .import_cmd import create_import_subparser
 from .list import create_list_subparser, list_repos
@@ -149,6 +150,14 @@ CLI_DESCRIPTION = build_description(
                 "vcspull import github django -w ~/study/python --mode org",
                 "vcspull import gitlab gitlab-org/ci-cd -w ~/work --mode org",
                 "vcspull import codeberg user -w ~/oss --json",
+            ],
+        ),
+        (
+            "facts",
+            [
+                "vcspull facts",
+                "vcspull facts hostname",
+                "vcspull facts --json",
             ],
         ),
     ),
@@ -404,6 +413,29 @@ CONFIG_DESCRIPTION = build_description(
     ),
 )
 
+FACTS_DESCRIPTION = build_description(
+    """
+    Show what 'if:' conditions compare on this machine.
+
+    The output is YAML that uses the keys of 'if:', so a line, or all of it, can
+    be pasted under 'if:' and matches this machine. Of the environment, only
+    the variables that a condition compares are named, each with whether it is
+    set and never with its value.
+    """,
+    (
+        (
+            None,
+            [
+                "vcspull facts",
+                "vcspull facts hostname",
+                "vcspull facts unix_group",
+                "vcspull facts --json",
+                "vcspull facts -f ./myrepos.yaml",
+            ],
+        ),
+    ),
+)
+
 WORKTREE_DESCRIPTION = build_description(
     """
     Manage git worktrees for repositories.
@@ -578,6 +610,16 @@ def create_parser(
         parents=[scope_parent],
     )
     create_config_subparser(config_parser, scope_parent)
+
+    # Facts command
+    facts_parser = subparsers.add_parser(
+        "facts",
+        help="show what if: compares on this machine",
+        formatter_class=VcspullHelpFormatter,
+        description=FACTS_DESCRIPTION,
+        parents=[scope_parent],
+    )
+    create_facts_subparser(facts_parser)
 
     # Worktree command
     worktree_parser = subparsers.add_parser(
@@ -836,6 +878,15 @@ def _run(_args: builtins.list[str] | None) -> None:
             config_parser.print_help()
             return
         config_ls(
+            include_project=not getattr(args, "no_project", False),
+        )
+    elif args.subparser_name == "facts":
+        show_facts(
+            fact=args.fact,
+            config_path=pathlib.Path(args.config) if args.config else None,
+            output_json=args.output_json,
+            output_ndjson=args.output_ndjson,
+            color=args.color,
             include_project=not getattr(args, "no_project", False),
         )
     elif args.subparser_name == "worktree":

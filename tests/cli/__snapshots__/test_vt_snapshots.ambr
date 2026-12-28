@@ -1,4 +1,82 @@
 # serializer version: 1
+# name: test_cli_facts_vt_snapshots[color_always_pipe]
+  libvt-frame 2 6x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │hostname: workstation-2                                                   │
+  │username: ana                                                             │
+  │unix_group: [ana, docker]                                                 │
+  │# env: CI is not set                                                      │
+  │# env: VCSPULL_ROLE is set                                                │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=23 written=23
+  style 0,0:8 fg=ansi:cyan bg=default
+  row 1 used=13 written=13
+  style 1,0:8 fg=ansi:cyan bg=default
+  row 2 used=25 written=25
+  style 2,0:10 fg=ansi:cyan bg=default
+  row 3 used=20 written=20
+  style 3,0:20 fg=ansi:blue bg=default
+  row 4 used=26 written=26
+  style 4,0:26 fg=ansi:blue bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_cli_facts_vt_snapshots[color_auto_no_color_env]
+  libvt-frame 2 6x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │hostname: workstation-2                                                   │
+  │username: ana                                                             │
+  │unix_group: [ana, docker]                                                 │
+  │# env: CI is not set                                                      │
+  │# env: VCSPULL_ROLE is set                                                │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=23 written=23
+  row 1 used=13 written=13
+  row 2 used=25 written=25
+  row 3 used=20 written=20
+  row 4 used=26 written=26
+  cursor 5,0 block visible
+# ---
+# name: test_cli_facts_vt_snapshots[color_auto_tty]
+  libvt-frame 2 6x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │hostname: workstation-2                                                   │
+  │username: ana                                                             │
+  │unix_group: [ana, docker]                                                 │
+  │# env: CI is not set                                                      │
+  │# env: VCSPULL_ROLE is set                                                │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=23 written=23
+  style 0,0:8 fg=ansi:cyan bg=default
+  row 1 used=13 written=13
+  style 1,0:8 fg=ansi:cyan bg=default
+  row 2 used=25 written=25
+  style 2,0:10 fg=ansi:cyan bg=default
+  row 3 used=20 written=20
+  style 3,0:20 fg=ansi:blue bg=default
+  row 4 used=26 written=26
+  style 4,0:26 fg=ansi:blue bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_cli_facts_vt_snapshots[color_never_tty]
+  libvt-frame 2 6x74
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │hostname: workstation-2                                                   │
+  │username: ana                                                             │
+  │unix_group: [ana, docker]                                                 │
+  │# env: CI is not set                                                      │
+  │# env: VCSPULL_ROLE is set                                                │
+  │                                                                          │
+  └──────────────────────────────────────────────────────────────────────────┘
+  row 0 used=23 written=23
+  row 1 used=13 written=13
+  row 2 used=25 written=25
+  row 3 used=20 written=20
+  row 4 used=26 written=26
+  cursor 5,0 block visible
+# ---
 # name: test_cli_list_tree_worktrees_vt_snapshots[color_always_pipe]
   libvt-frame 2 11x74
   ┌──────────────────────────────────────────────────────────────────────────┐

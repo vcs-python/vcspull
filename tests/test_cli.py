@@ -2398,6 +2398,8 @@ def _exit_status_with_closed_stdout(args: list[str]) -> object:
         "sync --all --dry-run",
         "fmt",
         "config ls",
+        "facts",
+        "facts --json",
         "worktree",
         "--help",
     ],
