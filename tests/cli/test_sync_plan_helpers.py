@@ -1514,6 +1514,41 @@ def test_sync_works_around_a_checkout_in_an_ignored_folder(
     assert (inner / "work").read_text(encoding="utf-8") == "mine"
 
 
+def test_sync_updates_around_a_broken_submodule(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One submodule that Git cannot get kept the others, and later updates, out."""
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    other, checkout, config = _build_checkout(tmp_path)
+    remotes = {name: tmp_path / name for name in ("good", "moved")}
+    for name, remote in remotes.items():
+        _git(tmp_path, "clone", "--quiet", str(other), str(remote))
+        _git(other, "submodule", "--quiet", "add", remote.as_uri(), name)
+    revision = _git(other, "rev-parse", "HEAD")
+    gitlink = f"160000,{revision},without-url"
+    _git(other, "update-index", "--add", "--cacheinfo", gitlink)
+    _git(other, "commit", "--quiet", "--message", "submodules")
+    _git(other, "push", "--quiet", "origin", "main")
+    remotes["moved"].rename(tmp_path / "elsewhere")
+    command = ["sync", "--all", "--file", str(config)]
+    capsys.readouterr()
+
+    for _ in range(2):
+        cli(command)
+        out, err = capsys.readouterr()
+        assert "✗ Failed syncing flask: submodule-update" in out + err
+        assert "moved" in out + err
+        assert (checkout / "good" / "file").exists()
+
+    (tmp_path / "elsewhere").rename(remotes["moved"])
+    cli(command)
+    assert "✓ Synced flask" in capsys.readouterr().out
+    assert (checkout / "moved" / "file").exists()
+    assert _git(checkout, "status", "--short") == ""
+
+
 def test_discard_stops_at_a_checkout_in_an_ignored_folder(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

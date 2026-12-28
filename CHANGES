@@ -38,6 +38,11 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### Dependencies
+
+Minimum `libvcs>=0.48.2` (was `>=0.48.1`). libvcs 0.48.2 updates a Git repository around
+a broken submodule (#366).
+
 ### What's new
 
 #### One condition for a whole file (#641)
@@ -65,6 +70,13 @@ before they write the entry.
 
 `path: ~deploy/app` in another config file made {ref}`cli-discover` exit with an error on
 a machine without that user. Only commands that need the folder do that now.
+
+#### A broken submodule does not block a repository (#366)
+
+If one submodule had no URL, or could not be downloaded, {ref}`cli-sync` failed every
+time and left the other submodules empty. It now updates everything else. A submodule
+without a URL is left out, and one that can't be downloaded is reported and tried again
+next time. Checkouts that were stuck this way sync again.
 
 ### Documentation
 

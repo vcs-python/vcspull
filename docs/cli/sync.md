@@ -480,6 +480,14 @@ $ echo "/trees/" >> ~/code/flask/.git/info/exclude
 and if `dirty: discard` would discard local changes, because Git could then delete
 the ignored folder. It also stops at any checkout inside a Mercurial or Subversion one.
 
+### Submodules
+
+`sync` clones and updates submodules too. It leaves out one without a URL in
+`.gitmodules`, and its folder stays empty.
+
+If a submodule can't be downloaded, `sync` still updates the repository and its
+other submodules. It reports the repository as failed and tries again next time.
+
 ## JSON and NDJSON output
 
 `--json` buffers events into a single JSON array written on completion;
