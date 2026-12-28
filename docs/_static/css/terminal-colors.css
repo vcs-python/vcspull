@@ -1,0 +1,55 @@
+/*
+ * Colours of command output recorded from a terminal.
+ *
+ * A recording names a terminal colour, not a shade, so each theme has its own.
+ * Each shade has a contrast of 4.5:1 or more on the theme's code background
+ * (#f8fafc light, #272822 dark). Yellow is amber on the light background,
+ * where yellow cannot reach that. Blue is muted: the commands print bullets,
+ * paths, and tips in it.
+ *
+ * The dark shades apply where the theme's own do: with the dark theme chosen,
+ * and with a dark system unless the reader chose light.
+ */
+
+:root {
+	--terminal-red: #b91c1c;
+	--terminal-green: #15803d;
+	--terminal-yellow: #b45309;
+	--terminal-blue: #476a9e;
+	--terminal-magenta: #a21caf;
+	--terminal-cyan: #0e7490;
+}
+
+body[data-theme="dark"] {
+	--terminal-red: #e06c75;
+	--terminal-green: #98c379;
+	--terminal-yellow: #e5c07b;
+	--terminal-blue: #7aa2d6;
+	--terminal-magenta: #c678dd;
+	--terminal-cyan: #56b6c2;
+}
+
+@media (prefers-color-scheme: dark) {
+	body:not([data-theme="light"]) {
+		--terminal-red: #e06c75;
+		--terminal-green: #98c379;
+		--terminal-yellow: #e5c07b;
+		--terminal-blue: #7aa2d6;
+		--terminal-magenta: #c678dd;
+		--terminal-cyan: #56b6c2;
+	}
+}
+
+/*
+ * Pygments names a class after its token: Token.Vt.Green.Bold is "-Vt",
+ * "-Vt-Green", and "-Vt-Green-Bold".
+ */
+
+.highlight .-Vt-Red { color: var(--terminal-red); }
+.highlight .-Vt-Green { color: var(--terminal-green); }
+.highlight .-Vt-Yellow { color: var(--terminal-yellow); }
+.highlight .-Vt-Blue { color: var(--terminal-blue); }
+.highlight .-Vt-Magenta { color: var(--terminal-magenta); }
+.highlight .-Vt-Cyan { color: var(--terminal-cyan); }
+.highlight .-Vt[class*="-Bold"] { font-weight: 700; }
+.highlight .-Vt[class*="-Dim"] { opacity: 0.7; }

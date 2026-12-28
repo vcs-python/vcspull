@@ -70,6 +70,7 @@ def setup(app: Sphinx) -> None:
 
     app.add_lexer("vcspull-output", VcspullOutputLexer)
     app.add_lexer("vcspull-console", VcspullConsoleLexer)
+    app.add_css_file("css/terminal-colors.css")
 
 
 globals().update(conf)
