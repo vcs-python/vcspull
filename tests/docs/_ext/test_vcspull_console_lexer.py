@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 import typing as t
 
 import pytest
 from pygments.token import Token
-from vcspull_console_lexer import VcspullConsoleLexer
+from vcspull_console_lexer import VcspullConsoleLexer, VcspullExampleLexer
+from vcspull_frames import parse_frame
+
+from tests.helpers import walk_parsers
+from vcspull.cli import create_parser
 
 # --- Console session tests ---
 
@@ -175,3 +180,39 @@ def test_continuation_and_output_offsets() -> None:
     assert (20, Token.Text, "\u276f") in tokens
     assert (29, Token.Generic.Inserted, "✓") in tokens
     assert (31, Token.Name.Function, "repo") in tokens
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 14), reason="argparse prints colours on Python >= 3.14"
+)
+def test_examples_have_the_colors_of_help(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A help page shows each example as ``--help`` does on a terminal."""
+    import libvt
+    from libvt.testing import serialize_vt_snapshot
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "200")
+    compared = set()
+    for parser in walk_parsers(create_parser()):
+        text = parser.format_help()
+        terminal = libvt.Terminal(rows=text.count("\n") + 1, cols=200)
+        terminal.feed_text(text.replace("\n", "\r\n"))
+        frame = parse_frame(serialize_vt_snapshot(terminal))
+        assert frame is not None
+        for line, styles in zip(frame.lines, frame.styles, strict=True):
+            example = line.lstrip()
+            if example == line or "vcspull " not in example.partition("  ")[0]:
+                continue
+            prompt = 2
+            indent = len(line) - len(example)
+            colored = [
+                (start - prompt + indent, start - prompt + indent + len(word), token)
+                for start, token, word in VcspullExampleLexer().get_tokens_unprocessed(
+                    f"$ {example}"
+                )
+                if token in Token.Vt
+            ]
+            assert colored == list(styles), example
+            compared.add(example)
+    assert len(compared) >= 20

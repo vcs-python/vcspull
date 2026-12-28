@@ -48,6 +48,7 @@ conf = merge_sphinx_config(
     html_favicon="_static/favicon.ico",
     html_extra_path=["manifest.json"],
     rediraffe_redirects="redirects.txt",
+    argparse_examples_code_language="vcspull-example",
     # Curl quotes and ellipses only: converting dashes would turn the `--alias` in
     # a command's description into a dash and a word.
     smartquotes_action="qe",
@@ -65,12 +66,13 @@ def setup(app: Sphinx) -> None:
     """Configure Sphinx app hooks and register vcspull-specific lexers."""
     _gp_setup(app)
 
-    from vcspull_console_lexer import VcspullConsoleLexer
+    from vcspull_console_lexer import VcspullConsoleLexer, VcspullExampleLexer
     from vcspull_frames import note_frames
     from vcspull_output_lexer import VcspullOutputLexer
 
     app.add_lexer("vcspull-output", VcspullOutputLexer)
     app.add_lexer("vcspull-console", VcspullConsoleLexer)
+    app.add_lexer("vcspull-example", VcspullExampleLexer)
     app.connect("doctree-read", note_frames)
     app.add_css_file("css/terminal-colors.css")
 
