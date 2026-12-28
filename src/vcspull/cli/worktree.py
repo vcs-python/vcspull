@@ -13,7 +13,11 @@ import typing as t
 
 from vcspull import exc
 from vcspull._internal.private_path import PrivatePath, hide_private
-from vcspull._internal.sync import format_recovery_lines, sync_result_data
+from vcspull._internal.sync import (
+    format_recovery_lines,
+    login_hint,
+    sync_result_data,
+)
 from vcspull._internal.sync_process import CancelFlag, defer_sigint
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
@@ -533,6 +537,7 @@ def _handle_sync(
     total_unchanged = 0
     total_blocked = 0
     total_errors = 0
+    login_hints: set[str] = set()
 
     plans = (
         plan_worktrees(repos, timeout=timeout or DEFAULT_STATUS_TIMEOUT)
@@ -578,6 +583,8 @@ def _handle_sync(
 
         for entry in result.entries:
             _emit_worktree_entry(entry, repo, formatter, colors)
+            if hint := login_hint(entry.error or ""):
+                login_hints.add(hint)
 
         total_created += result.created
         total_updated += result.updated
@@ -597,6 +604,8 @@ def _handle_sync(
         f"{colors.warning(f'⚠{total_blocked}')} blocked, "
         f"{colors.error(f'✗{total_errors}')} errors"
     )
+    for hint in sorted(login_hints):
+        formatter.emit_text(f"{colors.info('→')} {hint}")
 
     if dry_run:
         formatter.emit_text(

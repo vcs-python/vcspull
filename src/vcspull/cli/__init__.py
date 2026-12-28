@@ -614,7 +614,7 @@ def cli(_args: builtins.list[str] | None = None) -> None:
     actionable — an invalid configuration, an unreadable file — so it is
     reported as one line rather than a traceback. Run with
     ``--log-level debug`` to see the stack. Ctrl-C ends any command the same way,
-    and so do SIGTERM and SIGHUP.
+    and so do SIGTERM, SIGHUP, and SIGQUIT.
     """
     for stream in (sys.stdout, sys.stderr):
         # An encoding without "✓" or "→" must not end a command halfway.

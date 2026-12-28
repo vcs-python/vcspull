@@ -356,6 +356,21 @@ A command with `--workspace` or `--group` warned that an alias was shared, and c
 the entries that the option leaves out. It now counts only the others, and says nothing
 if one is left.
 
+#### No hidden SSH questions (#676)
+
+`vcspull sync --dry-run --fetch` let SSH ask for a passphrase, or whether to trust a new
+server, on the line that shows the progress. The question was overwritten, and the fetch
+timed out. SSH can no longer ask on the terminal, as in {ref}`cli-sync` itself. If a login
+fails, `sync`, the dry run, and {ref}`cli-worktree-sync` now say what to do, such as
+`ssh-add`. See {ref}`cli-sync-ssh`.
+
+Some advice after a failed sync repeats a branch or remote name in a command. A server
+could choose a name that ran as another command if you pasted it. Such names are now
+quoted.
+
+Ctrl-\\ (`SIGQUIT`) now stops a command as Ctrl-C does. It ended vcspull on the spot, with
+the cursor hidden.
+
 #### `sync` leaves no empty debug logs (#672)
 
 Each {ref}`cli-sync` left a file in the temporary directory, also if there was nothing to

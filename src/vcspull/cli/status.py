@@ -30,7 +30,7 @@ from vcspull._internal.sync import (
     remote_changes,
     unfinished_git_command,
 )
-from vcspull._internal.sync_process import stop_descendants
+from vcspull._internal.sync_process import stop_descendants, stop_sessions
 from vcspull.config import (
     GroupNames,
     load_scoped_configs,
@@ -344,6 +344,7 @@ def _stop_checks(threads: collections.abc.Sequence[threading.Thread]) -> None:
     """
     give_up_at = time.monotonic() + 1
     while running := [thread for thread in threads if thread.is_alive()]:
+        stop_sessions()
         stop_descendants(os.getpid())
         running[0].join(timeout=0.05)
         if time.monotonic() > give_up_at:

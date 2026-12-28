@@ -62,6 +62,40 @@ class SyncExecution:
     changes: tuple[str, ...] = ()
 
 
+def login_hint(error: str) -> str | None:
+    """Return what to do if *error* says that SSH could not log in.
+
+    vcspull runs SSH without a terminal, so it fails where it would ask a question.
+    The answer repeats nothing from *error*, because the server may have written it.
+    For a host key that has changed, SSH itself says what to do.
+
+    Examples
+    --------
+    >>> print(login_hint("git@example.com: Permission denied (publickey)."))
+    SSH could not log in, and it can't ask for a passphrase here. If your key has one,
+    load it with ssh-add, then try again.
+    >>> print(login_hint("Host key verification failed."))
+    SSH does not know the server yet, and it can't ask here if you trust it. Connect
+    to it once with ssh, and compare the fingerprint before you accept it.
+    >>> print(login_hint("rsync: Permission denied (13)"))
+    None
+    """
+    if re.search(r"Permission denied \((publickey|password|keyboard|gssapi)", error):
+        return (
+            "SSH could not log in, and it can't ask for a passphrase here. If your key "
+            "has one, load it with ssh-add, then try again."
+        )
+    if "Host key verification failed" in error and not re.search(
+        "HAS CHANGED|strict checking|revoked", error, re.IGNORECASE
+    ):
+        return (
+            "SSH does not know the server yet, and it can't ask here if you trust it. "
+            "Connect to it once with ssh, and compare the fingerprint before you "
+            "accept it."
+        )
+    return None
+
+
 def create_sync_project(
     repo: collections.abc.Mapping[str, t.Any],
     *,

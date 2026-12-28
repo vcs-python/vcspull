@@ -90,13 +90,35 @@ uninterruptible kernel I/O sit outside that scope).
 Pressing Ctrl-C (`SIGINT`) stops all active worker process groups, prints a partial
 summary, and re-raises `SIGINT` on POSIX (`WIFSIGNALED`, exit status `130`) so shell
 chains (`vcspull sync --all && next-cmd`) halt cleanly. That takes a moment, up to
-five seconds if a VCS command does not react. `SIGTERM` and `SIGHUP` do the same, and
-the exit status names the signal.
+five seconds if a VCS command does not react. `SIGTERM`, `SIGHUP`, and `SIGQUIT`
+(Ctrl-\\) do the same, and the exit status names the signal.
 
 A stopped update can leave partially changed files; its `update_state` remains
 `unknown` unless the worker returned a complete native result. Retained
 preservation material is inspected with a five-second deadline and stays
 available until released through libvcs.
+
+(cli-sync-ssh)=
+
+### SSH keys and new servers
+
+vcspull runs Git, Mercurial, and Subversion without your terminal, so SSH can't ask there
+for a passphrase or whether to trust a server. The repository fails at once, and vcspull
+says what to do. If you have set up a program such as `ssh-askpass`, SSH opens its window
+instead.
+
+If your key has a passphrase, load it into the SSH agent before you sync:
+
+```console
+$ ssh-add
+```
+
+Connect to a new server once, and compare the fingerprint that SSH shows with the one
+that the server's owner publishes. SSH remembers your answer:
+
+```console
+$ git ls-remote git@github.com:pallets/flask.git HEAD
+```
 
 ### Debug logs and verbosity
 
@@ -352,7 +374,8 @@ Additional `--dry-run` plan options:
 
 - `--fetch`: fetch remote tracking refs before computing ahead/behind counts. For
   Mercurial, ask `hg incoming` and `hg outgoing`, which leaves the checkout as it is.
-  A checkout whose remote URL is about to change is not fetched.
+  A checkout whose remote URL is about to change is not fetched. SSH can't ask on
+  your terminal here either ({ref}`cli-sync-ssh`).
 - `--offline`: skip all network queries while planning (overrides `--fetch`).
   Only a dry run can be offline; without `--dry-run` it is an error.
 - `--summary-only`: print only the `Plan:` summary line.
