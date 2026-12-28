@@ -323,13 +323,37 @@ was already configured. Each repository now goes under the directory that holds
 it, and one that is already configured there is skipped. Pass `--workspace` to
 put them all under one workspace root.
 
-#### Comments at the top of a file stay
+#### Saving a YAML file keeps its comments (#671)
 
 {ref}`cli-add`, {ref}`cli-discover`, {ref}`cli-import`, `vcspull fmt --write`, and
 `vcspull migrate --write` deleted every comment in a YAML file without a word, also the
-line that names the schema. They now keep that line, and other comments at the top if a
-blank line follows them, and say how many others they delete. See
-{ref}`config-comments`.
+line that names the schema. Each comment now stays with the entry or the setting that it
+is about, also when `fmt` sorts the entries. If a command removes that entry, a warning
+quotes the comment. See {ref}`config-comments`.
+
+#### `dirty: preserve` leaves no stash entries behind (#668)
+
+Every sync that preserved local changes left a copy of them in `git stash list`, also
+after they were restored. {ref}`cli-sync` and {ref}`cli-worktree-sync` now delete the copy
+once the changes are back, for Git, Mercurial, and Subversion. In JSON, `recovery` is then
+`null`. A copy stays if the changes could not be restored, or conflict. Those that earlier
+versions left are named `libvcs:` and an ID, and you can drop them with `git stash drop`.
+
+#### Branches that `sync` creates track the remote (#669)
+
+A local branch created for `working_copy: {branch: dev}`, or for a worktree, tracked
+nothing, so `git pull` and `git push` failed there. It now tracks `origin/dev`. For one
+that an earlier version created, run `git branch --set-upstream-to=origin/dev dev`.
+
+#### `shell_command_after` is deprecated (#670)
+
+vcspull accepted these commands and never ran one. Loading a file that has them now warns
+and names the entries. Remove the key.
+
+#### `sync` leaves no empty debug logs (#672)
+
+Each {ref}`cli-sync` left a file in the temporary directory, also if there was nothing to
+write to it. An empty log is now deleted, unless you name it with `--log-file`.
 
 #### A project file read from another folder is reported
 
