@@ -32,11 +32,22 @@ $ uv add vcspull --prerelease allow
 $ uvx --from 'vcspull' --prerelease allow vcspull
 ```
 
-## vcspull v1.75.x (unreleased)
+## vcspull v1.76.x (unreleased)
 
 <!-- KEEP THIS PLACEHOLDER - DO NOT REMOVE OR MODIFY THIS LINE -->
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
+
+## vcspull v1.75.0 (2026-12-28)
+
+vcspull v1.75.0 ships repository groups and per-machine conditions.
+`vcspull sync --group web` syncs one named set of repositories
+({ref}`config-groups`), and `if:` lets one shared file sync different repositories
+on each machine ({ref}`config-conditions`). {ref}`cli-status` and {ref}`cli-sync` now
+say where each checkout is and what changed, and a repository that you clone can no
+longer lead the next clone out of a project's folder. Scripts may need changes,
+because more mistakes exit with an error and more commands need `--yes` where nobody
+can answer; see {ref}`migration`.
 
 ### Breaking changes
 
