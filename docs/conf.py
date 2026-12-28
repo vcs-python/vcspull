@@ -66,10 +66,12 @@ def setup(app: Sphinx) -> None:
     _gp_setup(app)
 
     from vcspull_console_lexer import VcspullConsoleLexer
+    from vcspull_frames import note_frames
     from vcspull_output_lexer import VcspullOutputLexer
 
     app.add_lexer("vcspull-output", VcspullOutputLexer)
     app.add_lexer("vcspull-console", VcspullConsoleLexer)
+    app.connect("doctree-read", note_frames)
     app.add_css_file("css/terminal-colors.css")
 
 

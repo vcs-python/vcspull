@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import textwrap
 import typing as t
 
 import pytest
 import vcspull_frames
 from pygments.token import Token
+from sphinx.testing.util import SphinxTestApp
 from vcspull_console_lexer import VcspullConsoleLexer
 
 if t.TYPE_CHECKING:
@@ -82,11 +84,61 @@ libvt-frame 2 1x8
 ┌────────┐
 │ab      │
 └────────┘
-style 0,0:1 fg=indexed:208 bg=default
-style 0,1:2 fg=rgb:#ff0000 bg=default dim
+style 0,0:1 fg=index:208 bg=default
+style 0,1:2 fg=#ff0000 bg=default dim
 """,
         lines=("ab",),
         styles=(((1, 2, Token.Vt.Default.Dim),),),
+    ),
+    FrameFixture(
+        test_id="every_colour",
+        snapshot="""\
+libvt-frame 2 1x8
+┌────────┐
+│kRGYBMCw│
+└────────┘
+style 0,0:1 fg=ansi:black bg=default
+style 0,1:2 fg=ansi:red bg=default
+style 0,2:3 fg=ansi:green bg=default
+style 0,3:4 fg=ansi:yellow bg=default
+style 0,4:5 fg=ansi:blue bg=default
+style 0,5:6 fg=ansi:magenta bg=default
+style 0,6:7 fg=ansi:cyan bg=default
+style 0,7:8 fg=ansi:white bg=default
+""",
+        lines=("kRGYBMCw",),
+        styles=(
+            (
+                (0, 1, Token.Vt.Black),
+                (1, 2, Token.Vt.Red),
+                (2, 3, Token.Vt.Green),
+                (3, 4, Token.Vt.Yellow),
+                (4, 5, Token.Vt.Blue),
+                (5, 6, Token.Vt.Magenta),
+                (6, 7, Token.Vt.Cyan),
+                (7, 8, Token.Vt.White),
+            ),
+        ),
+    ),
+    FrameFixture(
+        test_id="attribute_without_a_colour",
+        snapshot="""\
+libvt-frame 2 1x8
+┌────────┐
+│ab      │
+└────────┘
+style 0,0:1 bold
+style 0,1:2 underline=single
+""",
+        lines=("ab",),
+        styles=(((0, 1, Token.Vt.Default.Bold),),),
+    ),
+    FrameFixture(
+        test_id="style_of_a_missing_row",
+        snapshot="libvt-frame 2 1x8\n┌────────┐\n│ab      │\n└────────┘\n"
+        "style 1,0:1 fg=ansi:green bg=default\n",
+        lines=None,
+        styles=(),
     ),
     FrameFixture(
         test_id="wide_glyph",
@@ -105,6 +157,12 @@ style 0,0:2 fg=ansi:green bg=default
     FrameFixture(
         test_id="combining_mark",
         snapshot="libvt-frame 2 1x8\n┌────────┐\n│e\u0301 ok   │\n└────────┘\n",
+        lines=None,
+        styles=(),
+    ),
+    FrameFixture(
+        test_id="vowel_sign_in_the_cell_of_its_letter",
+        snapshot="libvt-frame 2 1x8\n┌────────┐\n│க\u0bbe red   │\n└────────┘\n",
         lines=None,
         styles=(),
     ),
@@ -240,25 +298,32 @@ def test_trailing_blank_lines_keep_their_text(recorded: None) -> None:
     assert Token.Vt.Cyan.Bold in [token for _, token, _ in tokens]
 
 
+@pytest.mark.parametrize(
+    ("cells", "coloured"),
+    [("0:6", ["✓ ok"]), ("6:8", [])],
+    ids=["goes_on_past_it", "starts_past_it"],
+)
 def test_style_past_the_text_stops_at_the_end_of_the_line(
+    cells: str,
+    coloured: list[str],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A run that goes on over blank cells colours the text, not the newline."""
+    """A run over blank cells colours neither the newline nor the next line."""
     path = tmp_path / "frames.ambr"
     _record(
         path,
-        "libvt-frame 2 2x8\n┌────────┐\n│$ x     │\n│✓ ok    │\n└────────┘\n"
-        "style 1,0:6 fg=ansi:green bg=default\n",
+        "libvt-frame 2 3x8\n┌────────┐\n│$ x     │\n│✓ ok    │\n│next    │\n"
+        f"└────────┘\nstyle 1,{cells} fg=ansi:green bg=default\n",
     )
     monkeypatch.setattr(vcspull_frames, "FRAMES", path)
+    session = "$ x\n✓ ok\nnext\n"
 
-    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed("$ x\n✓ ok\n"))
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(session))
 
-    assert [(token, value) for _, token, value in tokens[-2:]] == [
-        (Token.Vt.Green, "✓ ok"),
-        (Token.Text, "\n"),
-    ]
+    assert "".join(value for _, _, value in tokens) == session
+    assert all(session.startswith(value, start) for start, _, value in tokens)
+    assert [value for _, token, value in tokens if token in Token.Vt] == coloured
 
 
 def test_command_over_several_lines_is_typed_too(
@@ -316,3 +381,28 @@ def test_line_that_changes_directory_is_typed_too(
     assert [(token, value) for _, token, value in tokens if token in Token.Vt] == [
         (Token.Vt.Green, "✓")
     ]
+
+
+def test_page_is_read_again_after_a_new_recording(
+    recorded: None,
+    tmp_path: pathlib.Path,
+) -> None:
+    """A page with a console example depends on the recordings, and no other does."""
+    source = tmp_path / "docs"
+    source.mkdir()
+    (source / "conf.py").touch()
+    (source / "index.rst").write_text(
+        ".. code-block:: vcspull-console\n\n   $ vcspull status\n", encoding="utf-8"
+    )
+    (source / "other.rst").write_text(
+        ":orphan:\n\n.. code-block:: console\n\n   $ vcspull status\n", encoding="utf-8"
+    )
+    app = SphinxTestApp("dummy", srcdir=source)
+    app.connect("doctree-read", vcspull_frames.note_frames)
+    app.build()
+    assert app.env.get_outdated_files(config_changed=False)[1] == set()
+
+    os.utime(vcspull_frames.FRAMES, (4102444800, 4102444800))
+
+    assert app.env.get_outdated_files(config_changed=False)[1] == {"index"}
+    app.cleanup()

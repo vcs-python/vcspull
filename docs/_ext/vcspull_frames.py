@@ -15,12 +15,14 @@ import re
 import typing as t
 import unicodedata
 
+from docutils import nodes
 from pygments.token import Token
 
 if t.TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from pygments.token import _TokenType
+    from sphinx.application import Sphinx
 
     #: The columns a style starts and stops at in its line, and its token.
     Style: t.TypeAlias = tuple[int, int, _TokenType]
@@ -35,7 +37,8 @@ FRAMES = (
 )
 #: A row of the screen. The mark after it says its line goes on in the next row.
 _ROW = re.compile(r"│(.*)│(↪)?")
-_STYLE = re.compile(r"style (\d+),(\d+):(\d+) fg=(\S+) bg=\S+(.*)")
+#: The cells of a run, and its colours if it has any, then its attributes.
+_STYLE = re.compile(r"style (\d+),(\d+):(\d+)(?: fg=(\S+) bg=\S+)?(.*)")
 _COLORS: dict[str, _TokenType] = {
     "black": Token.Vt.Black,
     "red": Token.Vt.Red,
@@ -46,8 +49,8 @@ _COLORS: dict[str, _TokenType] = {
     "cyan": Token.Vt.Cyan,
     "white": Token.Vt.White,
 }
-#: Characters that take no column of their own.
-_NO_COLUMN = frozenset({"Mn", "Me", "Cf"})
+#: Characters that can share the column of the one before them.
+_NO_COLUMN = frozenset({"Mn", "Mc", "Me", "Cf"})
 
 
 def style_token(foreground: str, attributes: Sequence[str]) -> _TokenType:
@@ -126,8 +129,10 @@ def parse_frame(text: str) -> Frame | None:
     for row in rows:
         if not (match := _STYLE.fullmatch(row)):
             continue
+        if int(match[1]) >= len(places):
+            return None
         line, start = places[int(match[1])]
-        token = style_token(match[4], match[5].split())
+        token = style_token(match[4] or "default", match[5].split())
         if line < len(lines) and token is not Token.Text:
             styles[line].append((start + int(match[2]), start + int(match[3]), token))
     return Frame(tuple(lines), tuple(tuple(sorted(line)) for line in styles))
@@ -172,14 +177,24 @@ def output_tokens(
     for row, runs in zip(rows, styles, strict=False):
         width = len(row.rstrip("\n"))
         column = 0
-        for begin, end, token in runs:
+        for first, last, token in runs:
+            begin, end = min(first, width), min(last, width)
             if row[column:begin]:
                 yield start + column, Token.Text, row[column:begin]
-            if row[begin : min(end, width)]:
-                yield start + begin, token, row[begin : min(end, width)]
-            column = max(column, min(end, width))
+            if row[begin:end]:
+                yield start + begin, token, row[begin:end]
+            column = end
         if row[column:]:
             yield start + column, Token.Text, row[column:]
         start += len(row)
     if rest := "".join(rows[len(styles) :]):
         yield start, Token.Text, rest
+
+
+def note_frames(app: Sphinx, doctree: nodes.document) -> None:
+    """Have Sphinx read a page with a console example again after a new recording."""
+    if any(
+        block.get("language") == "vcspull-console"
+        for block in doctree.findall(nodes.literal_block)
+    ):
+        app.env.note_dependency(FRAMES)
