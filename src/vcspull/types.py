@@ -503,8 +503,12 @@ class _ConfigDictOptional(_IfDict, total=False):
     """The kind the entry states; absent when it is told from the URL."""
     alias: str
     groups: list[str]
+    file_if: ConditionsDict
+    """Conditions at the top of the entry's file, which hold as well as its own."""
     skip_reason: str
     """Why the entry does not apply here; absent when it does."""
+    skipped_file: pathlib.Path
+    """File whose conditions skip the entry; absent when its own do."""
     real_paths: list[str]
     """What the checkout and worktree paths resolved to before ``sync`` began."""
     skipped_worktrees: list[pathlib.Path]

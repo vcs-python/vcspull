@@ -9,6 +9,14 @@ import typing as t
 
 import yaml
 
+if t.TYPE_CHECKING:
+    from collections.abc import Iterable
+
+_KeyT = t.TypeVar("_KeyT")
+_ValueT = t.TypeVar("_ValueT")
+
+_TWO_CONDITIONS = "'if' is there twice at the top; put every condition under one"
+
 FormatLiteral = t.Literal["json", "yaml"]
 _SUPPORTED_CONFIG_SUFFIXES: dict[str, FormatLiteral] = {
     ".json": "json",
@@ -303,6 +311,31 @@ def kind_of(value: object) -> str:
     return "a mapping" if isinstance(value, dict) else "a single value"
 
 
+def split_condition(
+    items: Iterable[tuple[_KeyT, _ValueT]],
+) -> tuple[dict[str, _ValueT], list[tuple[_KeyT, _ValueT]]]:
+    """Separate the ``if:`` at the top of a file from its workspace roots.
+
+    The condition comes back as the section it is, ready to be written again, and
+    is empty if the file has none. The last of several counts.
+
+    Examples
+    --------
+    >>> split_condition([("if", {"hostname": "laptop"}), ("~/code/", {})])
+    ({'if': {'hostname': 'laptop'}}, [('~/code/', {})])
+    >>> split_condition([("~/code/", {})])
+    ({}, [('~/code/', {})])
+    """
+    condition: dict[str, _ValueT] = {}
+    roots: list[tuple[_KeyT, _ValueT]] = []
+    for key, value in items:
+        if key == "if":
+            condition = {"if": value}
+        else:
+            roots.append((key, value))
+    return condition, roots
+
+
 def _roots(data: object) -> dict[str, t.Any]:
     """Return what a configuration file holds as its workspace roots.
 
@@ -567,9 +600,15 @@ def _parse_json(content: str) -> tuple[object, list[str]]:
 
 
 class DuplicateAwareConfigReader(ConfigReader):
-    """ConfigReader that tracks repeated workspace sections and keys."""
+    """ConfigReader that tracks repeated workspace sections and keys.
+
+    An ``if:`` at the top of the file is no workspace root, so it is kept out of
+    all of them.
+    """
 
     content: dict[str, t.Any]
+    condition: dict[str, t.Any]
+    """The ``if:`` of the whole file as a section, or an empty mapping."""
 
     def __init__(
         self,
@@ -579,9 +618,10 @@ class DuplicateAwareConfigReader(ConfigReader):
         top_level_items: list[tuple[str, t.Any]] | None = None,
         repeated_keys: list[str] | None = None,
     ) -> None:
-        super().__init__(content)
+        self.condition, roots = split_condition(content.items())
+        super().__init__(dict(roots) if self.condition else content)
         self._duplicate_sections = duplicate_sections or {}
-        self._top_level_items = top_level_items or []
+        self._top_level_items = split_condition(top_level_items or [])[1]
         self._repeated_keys = repeated_keys or []
 
     @property
@@ -618,6 +658,8 @@ class DuplicateAwareConfigReader(ConfigReader):
             for key, values in loader.top_level_key_values.items()
             if len(values) > 1
         }
+        if "if" in duplicate_sections:
+            raise TypeError(_TWO_CONDITIONS)
 
         top_level_items = [
             (t.cast("str", key), copy.deepcopy(value))
@@ -638,7 +680,8 @@ class DuplicateAwareConfigReader(ConfigReader):
         Raises
         ------
         TypeError
-            When *content* does not hold a mapping at the top level.
+            When *content* does not hold a mapping at the top level, or has two
+            conditions there.
 
         Examples
         --------
@@ -654,6 +697,8 @@ class DuplicateAwareConfigReader(ConfigReader):
         if fmt == "yaml":
             return cls._from_yaml(content)
         data, repeated_keys = _parse_json(content)
+        if _key_location(("if",)) in repeated_keys:
+            raise TypeError(_TWO_CONDITIONS)
         return cls(_roots(data), repeated_keys=repeated_keys)
 
     @classmethod

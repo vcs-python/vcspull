@@ -3102,10 +3102,15 @@
       "enum": [
         "env",
         "hostname",
-        "if",
         "unix_group",
         "username"
       ]
+    }
+  },
+  "properties": {
+    "if": {
+      "$ref": "#/$defs/ConditionsDict",
+      "description": "Where the file applies. Elsewhere vcspull skips every entry in it."
     }
   }
 }

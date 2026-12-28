@@ -32,8 +32,9 @@ prompt, so a condition may compare values and must never run a command.
 
 ## Decision
 
-An entry may carry `if:`, a mapping of conditions. The entry applies on a
-machine that meets all of them. Anywhere else vcspull reports it as skipped,
+An entry may carry `if:`, a mapping of conditions, and so may the top of a file,
+for all its entries. An entry applies on a machine that meets all of them.
+Anywhere else vcspull reports it as skipped,
 says why, and leaves the checkout alone. {ref}`config-conditions` is the guide
 for users. With this in `~/.vcspull.yaml`:
 
@@ -105,15 +106,15 @@ $ vcspull list
    mapping to write instead. YAML has errors of its own here, such as a pattern
    `*` without quotes. The message for those names the file and the line too.
 
-   Conditions written outside an entry are an error. v1.74.0 reads a top-level
-   `if: {hostname: laptop}` as a workspace root holding a repository called
-   `hostname`, and syncs every entry in the file. The commands that write
+   Conditions under a workspace root are an error, and so are conditions
+   without `if:`. v1.74.0 reads a top-level `hostname: laptop` as a workspace
+   root, and syncs every entry in the file. The commands that write
    configuration, {ref}`add <cli-add>`, {ref}`discover <cli-discover>`,
    {ref}`import <cli-import>`, {ref}`fmt <cli-fmt>`, and
    {ref}`migrate <cli-migrate>`, refuse such a file and exit with 1. Otherwise
    `add`, which writes under the first root if none is given, could put a
-   repository inside that `if:`, and the mistake would look like a directory
-   from then on.
+   repository inside an `env:`, and the mistake would look like a directory from
+   then on.
 
    `if` and the names of the conditions are reserved: no repository and no
    workspace root can have one of them, whatever its value. The value cannot
@@ -248,6 +249,24 @@ $ vcspull list
     entry with `if:` may name a home that this machine lacks. `add`, `discover`,
     and `import` write no condition.
 
+### A whole file
+
+15. `if:` at the top of a file holds the same mapping as on an entry, and counts
+    for every entry in the file as if each had it. An entry with an `if:` of its
+    own needs both to match. So rules 5 to 14 hold unchanged: a file that does
+    not apply hands each entry over to a weaker file, `worktree prune` keeps
+    what it names, and a project file cannot use `env` there either.
+16. If the file does not apply, that is the reason for each of its entries,
+    whatever their own conditions say. `sync` prints one line for the file in
+    place of one per entry, and so does `config ls`. JSON has a row per entry.
+17. The file is read and checked on every machine. A mistake in it is an error
+    everywhere, as rule 4 says for an entry. A second `if:` at the top is an
+    error, because joining the two, as sections of a workspace root are joined,
+    would leave open which one counts.
+18. The commands that write configuration keep the condition, as the first key of
+    the file. `add`, `discover`, and `import` warn if the file they write to does
+    not apply here, because the next `sync` would skip what they added.
+
 ## Options considered
 
 ### The name `if` (chosen)
@@ -282,23 +301,25 @@ v1.74.0 could write a list inside an entry back as `[]`, which
 The cost is repetition: twenty entries for one machine need `if:` twenty
 times. A YAML anchor on the `if:` of the first entry states a condition once,
 but a command that rewrites the file may write it out again on every entry. A
-file that only some machines link into `~/.config/vcspull/` remains the shorter
-answer for a large set.
+file with a condition of its own is the shorter answer for a large set.
 
-### A condition for a whole file
+### `if:` at the top of a file (chosen)
 
-One `$if:` at the top of `workstation.yaml` would cover every entry in it, and
-it is the shortest form for a machine with many repositories of its own.
-Deferred to [#641](https://github.com/vcs-python/vcspull/issues/641), not
-rejected. A top-level key is a workspace root today, so every command that walks
-roots has to learn that this one is not: `fmt` would rename it, and `add` would
-sort it among the directories. Entries come first because they need none of
-that, and nothing here gets in the way: a file condition would hold the same
-mapping, and rule 4 already refuses a top-level mapping with a condition in it,
-whatever it is called.
+One `if:` at the top of `workstation.yaml` covers every entry in it. That is the
+shortest form for a machine with many repositories of its own, and every machine
+can link the same files
+([#641](https://github.com/vcs-python/vcspull/issues/641)). It came after `if:`
+on an entry, because a top-level key was always a workspace root. The reader now
+takes it out before any command walks the roots, and saving puts it back.
 
-It also needs care with older releases. v1.74.0 refuses `$if: [{hostname: …}]`
-and loads `$if: {hostname: …}` as a workspace root.
+`$if` was considered, to set the key apart from workspace roots. Since rule 4
+reserves `if`, no root can have that name, and one word for both places is
+easier to remember.
+
+The cost falls on older releases. v1.75.0 refuses the file. v1.74.1 refuses some
+of these conditions and reads others, such as `if: {hostname: laptop}`, as a
+workspace root holding a repository called `hostname`. It then syncs every entry
+in the file. No name for the key would avoid that.
 
 ### `if:` on a workspace root or a group
 
@@ -308,8 +329,8 @@ already carry an unknown key under a root through unchanged. The loader,
 `discover`, and `fmt --style` would have to learn that this key is not a
 repository. Deferred to
 [#642](https://github.com/vcs-python/vcspull/issues/642), because it raises
-questions that this record does not answer, such as whether a condition on an
-entry adds to the one on its root or replaces it. Rule 4 keeps the place free.
+questions that this record does not answer, such as what happens when two files
+give one root different conditions. Rule 4 keeps the place free.
 
 Groups ({ref}`ADR 0003 <adr-repository-groups>`) are names on entries and have
 no definition of their own. If they get one, a condition could go there.
@@ -368,8 +389,9 @@ because none of them is meant to be secret and a variable may be.
   ([#679](https://github.com/vcs-python/vcspull/issues/679)).
 - vcspull 1.69.0 through 1.74.1 refuse a file that uses the key, with
   `'~/code/python/' -> 'django'.if: unknown key` and exit status 1. Older
-  releases ignore the key and sync the entry everywhere. Upgrade every machine
-  that shares a configuration before adding it.
+  releases ignore the key and sync the entry everywhere. At the top of a file,
+  only v1.76.0 and later read it, and v1.74.1 may sync the whole file. Upgrade
+  every machine that shares a configuration before adding it.
 - A condition on a variable depends on how vcspull was started. `cron` and
   systemd do not read a shell profile, so a scheduled `sync --all` skips the
   entry unless the job sets the variable. It prints the reason and exits 0, or
@@ -384,7 +406,6 @@ because none of them is meant to be secret and a variable may be.
 
 - **More facts**, such as the operating system or architecture. Each would be
   one more key under rule 1, and older releases would refuse it by name.
-- **A condition for a whole file**, described above.
 - **A command that explains one entry.** `status` and `config ls` print the
   reasons today, and {ref}`vcspull facts <cli-facts>` prints what conditions
   compare on a machine.

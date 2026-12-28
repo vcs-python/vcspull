@@ -39,6 +39,7 @@ from vcspull.config import (
     root_entries,
     save_config,
     save_config_yaml_with_items,
+    skipped_file_warning,
     warn_repeated_keys,
     workspace_root_label,
     writes_relative_roots,
@@ -711,6 +712,8 @@ def discover_repos(
         {found.workspace_path for found in repos_to_add},
         cwd=cwd,
     )
+    if repos_to_add and (warning := skipped_file_warning(config_file_path)):
+        log.warning("%s", warning)
 
     if existing_repos:
         # Show summary only when there are many existing repos

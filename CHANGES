@@ -38,6 +38,15 @@ $ uvx --from 'vcspull' --prerelease allow vcspull
 _Notes on upcoming releases will be added here_
 <!-- END PLACEHOLDER - ADD NEW CHANGELOG ENTRIES BELOW THIS LINE -->
 
+### What's new
+
+#### One condition for a whole file (#641)
+
+`if:` at the top of a config file now says on which machines the file applies, so its
+entries need no condition each. Elsewhere {ref}`cli-sync` skips them with one line.
+Upgrade every machine that has the file first: 1.75.0 refuses it, and older releases can
+sync everything in it. See {ref}`config-conditions-file`.
+
 ### Fixes
 
 #### `add` does not record a checkout twice (#680)

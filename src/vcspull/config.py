@@ -50,6 +50,7 @@ from ._internal.config_reader import (
     DuplicateAwareConfigReader,
     config_format_from_path,
     kind_of,
+    split_condition,
 )
 from ._internal.machine import Machine, read_machine
 from ._internal.private_path import PrivatePath
@@ -156,18 +157,20 @@ def entry_directory(
     cwd : pathlib.Path | Callable[[], pathlib.Path]
         Working directory used to expand relative paths.
     file : pathlib.Path, optional
-        Configuration file that defines the entry, for the error message.
+        Configuration file that defines the entry. The error message names it, and
+        its own condition counts.
 
     Returns
     -------
     pathlib.Path
         Normalized absolute checkout directory. An unknown home stays as written
-        in an entry with ``if:``, whose user may exist only where it applies.
+        in an entry with conditions, whose user may exist only where it applies.
 
     Raises
     ------
     exc.VCSPullError
-        When ``path`` of an entry without ``if:`` is in the home of an unknown user.
+        When ``path`` of an entry without conditions is in the home of an unknown
+        user.
 
     Examples
     --------
@@ -182,9 +185,11 @@ def entry_directory(
     try:
         path = expand_dir(path, cwd)
     except exc.UnknownHomeError as error:
-        if "if" not in repo:
-            if file is None:
-                raise
+        if conditions_of(repo):
+            pass
+        elif file is None:
+            raise
+        elif not _file_condition(file):
             raise _unknown_home_in_entry(error, file, repo, "path") from error
     return pathlib.Path(os.path.normpath(path))
 
@@ -1151,8 +1156,8 @@ def read_config(
     Raises
     ------
     exc.VCSPullError
-        When *file* is not a readable YAML or JSON file with a mapping at the top.
-        The message names the file and the reason.
+        When *file* is not a readable YAML or JSON file with a mapping at the top, or
+        the ``if:`` there is invalid. The message names the file and the reason.
 
     Examples
     --------
@@ -1177,7 +1182,11 @@ def read_config(
     else:
         try:
             content = file.read_text(encoding="utf-8") if text is None else text
-            return DuplicateAwareConfigReader.from_text(content, fmt)
+            reader = DuplicateAwareConfigReader.from_text(content, fmt)
+            if "if" in reader.condition:
+                validate_conditions(reader.condition["if"])
+        except exc.VCSPullError as error:
+            cause, problem = error, str(error)
         except (yaml.YAMLError, json.JSONDecodeError) as error:
             cause, problem = error, _syntax_problem(error)
         except UnicodeDecodeError as error:
@@ -1194,6 +1203,8 @@ def read_config(
                 if file.parent.is_dir():
                     return DuplicateAwareConfigReader({})
                 problem = f"the folder {PrivatePath(file.parent)} does not exist"
+        else:
+            return reader
     msg = f"{PrivatePath(file)}: {problem}"
     raise exc.VCSPullError(msg) from cause
 
@@ -1562,6 +1573,9 @@ def _load_file_repos(
     except exc.VCSPullError as error:
         location_message = f"{PrivatePath(file)}: {error}"
         raise exc.VCSPullError(location_message) from error
+    if reader.condition:
+        for repo in repos:
+            repo["file_if"] = reader.condition["if"]
     if notices is not None and merge_duplicates:
         for root_label, occurrences in duplicate_roots.items():
             for key, kept, dropped in duplicate_alias_drops(occurrences):
@@ -1688,7 +1702,7 @@ def _merge_files(
         # override its destination with ``path:`` and never touch the
         # workspace root the key declares.
         if gate is not None and not gate(file, repos):
-            if any("env" in repo.get("if", {}) for repo in repos):
+            if any("env" in each for repo in repos for each in conditions_of(repo)):
                 for repo in repos:
                     keep_worktrees(repo)
             continue
@@ -1697,12 +1711,12 @@ def _merge_files(
         notices.extend(file_notices)
 
         if check_conditions:
-            repos, machine = mark_skipped_repos(repos, machine)
+            repos, machine = mark_skipped_repos(repos, machine, file=file)
 
         is_project = labels.get(file) == "project"
 
         for repo in repos:
-            if "groups" in repo and "if" not in repo and not is_project:
+            if "groups" in repo and not conditions_of(repo) and not is_project:
                 # On every machine, these replace the groups of weaker files.
                 other_groups.pop(_identity(repo), None)
         for repo in repos:
@@ -1745,7 +1759,7 @@ def _merge_files(
             if "groups" in repo and not is_project:
                 grouped.setdefault(key, []).append((file, repo))
             protected = outside.get(key) if is_project else None
-            if "if" not in repo:
+            if not conditions_of(repo):
                 fallbacks.pop(key, None)
             elif displaced is not None:
                 fallbacks.setdefault(key, []).append(
@@ -2487,6 +2501,8 @@ def _repos_skip_reason(
     if source.scope != "project":
         return None
     repo_list = list(repos)
+    if any("env" in repo.get("file_if", {}) for repo in repo_list):
+        return _Skip("env condition")
     if scopes.escaping_destinations(
         repo_destinations(repo_list, cwd=cwd),
         config_dir=source.root,
@@ -3271,17 +3287,22 @@ def _conditional_entries(
                 shorten_reason(" ".join(str(error).split())),
             )
         return []
+    condition, items = split_condition(items)
     entries: list[ConfigDict] = []
     for label, section in items:
         if not isinstance(section, dict):
             continue
+        fields = {
+            str(key): value if isinstance(value, dict) else {}
+            for key, value in section.items()
+        }
         places = {
-            str(key): {
+            key: {
                 "repo": "git+https://example.com/any.git",
                 **{name: value[name] for name in ("name", "path") if name in value},
             }
-            for key, value in section.items()
-            if isinstance(value, dict) and "if" in value
+            for key, value in fields.items()
+            if condition or "if" in value
         }
         for repo in _expand_leniently({str(label): places}, cwd=cwd):
             repo["if"] = {}
@@ -3329,7 +3350,7 @@ def conditional_checkouts(
             except _LOAD_ERRORS:
                 repos = _conditional_entries(file, cwd, report=report)
         for repo in repos:
-            if "if" in repo:
+            if conditions_of(repo):
                 found[entry_directory(repo, cwd, file=file)] = file
     return found
 
@@ -3415,13 +3436,17 @@ def condition_variables(
                     shorten_reason(reason.removeprefix(f"{PrivatePath(file)}: ")),
                 )
             continue
-        for _label, section in items:
-            if not isinstance(section, dict):
-                continue
-            for entry in section.values():
-                conditions = entry.get("if") if isinstance(entry, dict) else None
-                if isinstance(conditions, dict):
-                    names.update(conditions.get("env", ()))
+        condition, items = split_condition(items)
+        entries = [
+            entry
+            for _label, section in items
+            if isinstance(section, dict)
+            for entry in section.values()
+        ]
+        for entry in (condition, *entries):
+            conditions = entry.get("if") if isinstance(entry, dict) else None
+            if isinstance(conditions, dict):
+                names.update(conditions.get("env", ()))
     return sorted(names)
 
 
@@ -3571,9 +3596,12 @@ def _inspect_project_source(
                 *raw_items,
                 *(content.items() if isinstance(content, dict) else ()),
             ]
+        condition, items = split_condition(items)
         repos: list[ConfigDict] = []
         raw_paths: list[pathlib.Path] = []
         limits: list[_Skip] = []
+        if _entry_limit(condition):
+            limits.append(_Skip("env condition"))
         for label, section in items:
             if not isinstance(label, str) or not isinstance(section, Mapping):
                 continue
@@ -4083,8 +4111,29 @@ def unmet_conditions(conditions: ConditionsDict, machine: Machine) -> list[str]:
     return unmet
 
 
-def mark_skipped(repo: ConfigDict, machine: Machine) -> ConfigDict:
+def conditions_of(repo: Mapping[str, t.Any]) -> list[ConditionsDict]:
+    """Return what has to match for *repo* to apply: its file's ``if:`` and its own.
+
+    Examples
+    --------
+    >>> conditions_of({"file_if": {"username": "ana"}, "if": {"hostname": "laptop"}})
+    [{'username': 'ana'}, {'hostname': 'laptop'}]
+    >>> conditions_of({"name": "flask"})
+    []
+    """
+    return [repo[key] for key in ("file_if", "if") if key in repo]
+
+
+def mark_skipped(
+    repo: ConfigDict,
+    machine: Machine,
+    *,
+    file: pathlib.Path | None = None,
+) -> ConfigDict:
     """Return *repo*, with a ``skip_reason`` if it does not apply on *machine*.
+
+    If the conditions of the whole *file* do not match, that is the reason for each
+    entry in it, and the entry's own conditions are not mentioned.
 
     Examples
     --------
@@ -4094,24 +4143,33 @@ def mark_skipped(repo: ConfigDict, machine: Machine) -> ConfigDict:
     >>> entry = {"name": "tmux", "if": {"username": "deploy"}}
     >>> mark_skipped(entry, laptop)["skip_reason"]
     "username 'ana' does not match 'deploy'"
+    >>> mark_skipped({**entry, "file_if": {"hostname": "server"}}, laptop)[
+    ...     "skip_reason"
+    ... ]
+    "hostname 'laptop' does not match 'server'"
     >>> mark_skipped({"name": "flask"}, laptop)
     {'name': 'flask'}
     """
-    unmet = unmet_conditions(repo.get("if", {}), machine)
+    of_file = unmet_conditions(repo.get("file_if", {}), machine)
+    unmet = of_file or unmet_conditions(repo.get("if", {}), machine)
     if not unmet:
         return repo
     marked = copy.copy(repo)
     marked["skip_reason"] = "; ".join(unmet)
+    if of_file and file is not None:
+        marked["skipped_file"] = file
     return marked
 
 
 def mark_skipped_repos(
     repos: list[ConfigDict],
     machine: Machine | None,
+    *,
+    file: pathlib.Path | None = None,
 ) -> tuple[list[ConfigDict], Machine | None]:
     """Mark the *repos* that do not apply, and return the machine they were checked on.
 
-    Without a *machine*, this one is read, and only if a repository has ``if:``.
+    Without a *machine*, this one is read, and only if a repository has conditions.
     Pass the result on so that one command reads it once.
 
     Examples
@@ -4119,10 +4177,73 @@ def mark_skipped_repos(
     >>> mark_skipped_repos([{"name": "flask"}], None)
     ([{'name': 'flask'}], None)
     """
-    if not any("if" in repo for repo in repos):
+    if not any(map(conditions_of, repos)):
         return repos, machine
     machine = machine or read_machine()
-    return [mark_skipped(repo, machine) for repo in repos], machine
+    return [mark_skipped(repo, machine, file=file) for repo in repos], machine
+
+
+def skipped_file_warning(file: pathlib.Path) -> str | None:
+    r"""Return a warning if nothing that is added to *file* applies here.
+
+    A file that cannot be read gives ``None``: whoever loads it reports that.
+
+    Examples
+    --------
+    >>> file = tmp_path / "server.yaml"
+    >>> _ = file.write_text("if: {env: {NO_SUCH_VARIABLE: '*'}}\n", encoding="utf-8")
+    >>> print(skipped_file_warning(file))
+    vcspull skips .../server.yaml on this machine, with all you add to it: env
+    NO_SUCH_VARIABLE is not set
+    >>> skipped_file_warning(tmp_path / "missing.yaml")
+    """
+    condition = _file_condition(file)
+    unmet = unmet_conditions(condition["if"], read_machine()) if condition else []
+    if not unmet:
+        return None
+    return (
+        f"vcspull skips {PrivatePath(file)} on this machine, with all you add to it: "
+        f"{'; '.join(unmet)}"
+    )
+
+
+def _file_condition(file: pathlib.Path) -> dict[str, t.Any]:
+    r"""Return the ``if:`` at the top of *file* as a section, or an empty mapping.
+
+    Examples
+    --------
+    >>> file = tmp_path / "work.yaml"
+    >>> _file_condition(file)
+    {}
+    >>> _ = file.write_text("if: {username: ana}\n~/code/: {}\n", encoding="utf-8")
+    >>> _file_condition(file)
+    {'if': {'username': 'ana'}}
+    """
+    try:
+        return read_config(file, missing_ok=True).condition
+    except exc.VCSPullError:
+        return {}
+
+
+def _with_file_condition(
+    file: pathlib.Path,
+    items: Iterable[tuple[str, t.Any]],
+) -> tuple[dict[str, t.Any], list[tuple[str, t.Any]]]:
+    r"""Return the ``if:`` to write at the top of *file*, and the roots in *items*.
+
+    What the file has now stays unless *items* brings its own. Every function that
+    saves a file asks here, so no command can turn a file for one machine into one
+    for all of them.
+
+    Examples
+    --------
+    >>> file = tmp_path / "work.yaml"
+    >>> _ = file.write_text("if: {username: ana}\n~/code/: {}\n", encoding="utf-8")
+    >>> _with_file_condition(file, [("~/study/", {})])
+    ({'if': {'username': 'ana'}}, [('~/study/', {})])
+    """
+    given, roots = split_condition(items)
+    return given or _file_condition(file), roots
 
 
 def is_config_file(
@@ -4227,11 +4348,14 @@ def save_config_yaml(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -
     ...     "myrepo" in p.read_text(encoding="utf-8")
     True
     """
-    yaml_content = ConfigReader(data).dump(
-        fmt="yaml",
-        indent=2,
+    condition, roots = _with_file_condition(config_file_path, data.items())
+    condition_yaml = _render_config_yaml_items([*condition.items()], sort_keys=False)
+    yaml_content = (
+        ConfigReader(dict(roots)).dump(fmt="yaml", indent=2)
+        if roots or not condition
+        else ""
     )
-    _write_yaml(config_file_path, yaml_content)
+    _write_yaml(config_file_path, condition_yaml + yaml_content)
 
 
 def save_config_json(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -> None:
@@ -4254,7 +4378,8 @@ def save_config_json(config_file_path: pathlib.Path, data: dict[t.Any, t.Any]) -
     ...     "~/code/" in loaded
     True
     """
-    json_content = ConfigReader(data).dump(
+    condition, roots = _with_file_condition(config_file_path, data.items())
+    json_content = ConfigReader({**condition, **dict(roots)}).dump(
         fmt="json",
         indent=2,
     )
@@ -4827,7 +4952,9 @@ def save_config_yaml_with_items(
     ...     "flask" in content and "django" in content
     True
     """
-    _write_yaml(config_file_path, _render_config_yaml_items(items))
+    condition, roots = _with_file_condition(config_file_path, items)
+    condition_yaml = _render_config_yaml_items([*condition.items()], sort_keys=False)
+    _write_yaml(config_file_path, condition_yaml + _render_config_yaml_items(roots))
 
 
 def _render_config_yaml_items(
@@ -4880,9 +5007,11 @@ def render_config_items(
       a: v
     <BLANKLINE>
     """
+    condition, roots = _with_file_condition(config_file_path, items)
     if config_format_from_path(config_file_path) == "json":
-        return ConfigReader(dict(items)).dump(fmt="json", indent=2)
-    return _render_config_yaml_items(items, sort_keys=sort_keys)
+        return ConfigReader({**condition, **dict(roots)}).dump(fmt="json", indent=2)
+    condition_yaml = _render_config_yaml_items([*condition.items()], sort_keys=False)
+    return condition_yaml + _render_config_yaml_items(roots, sort_keys=sort_keys)
 
 
 def save_config_items(

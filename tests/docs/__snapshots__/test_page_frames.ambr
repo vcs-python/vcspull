@@ -2031,11 +2031,12 @@
   cursor 6,0 block visible
 # ---
 # name: test_page_example_frame[configuration/conditions.md:vcspull config ls]
-  libvt-frame 2 11x200
+  libvt-frame 2 12x200
   ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
   │$ vcspull config ls                                                                                                                                                                                     │
-  │user  ~/.config/vcspull/base.yaml  1 repo                                                                                                                                                               │
-  │user  ~/.vcspull.yaml              3 repos (2 skipped here)                                                                                                                                             │
+  │user  ~/.config/vcspull/base.yaml         1 repo                                                                                                                                                        │
+  │user  ~/.config/vcspull/workstation.yaml  2 repos (skipped here: hostname 'laptop' does not match 'workstation-*')                                                                                      │
+  │user  ~/.vcspull.yaml                     3 repos (2 skipped here)                                                                                                                                      │
   │                                                                                                                                                                                                        │
   │2 repositories in effect.                                                                                                                                                                               │
   │                                                                                                                                                                                                        │
@@ -2046,13 +2047,14 @@
   │                                                                                                                                                                                                        │
   └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
   row 0 used=19 written=19
-  row 1 used=41 written=41
-  row 2 used=59 written=59
-  row 4 used=25 written=25
-  row 6 used=69 written=69
-  row 7 used=91 written=91
-  row 8 used=69 written=69
-  cursor 9,0 block visible
+  row 1 used=48 written=48
+  row 2 used=114 written=114
+  row 3 used=66 written=66
+  row 5 used=25 written=25
+  row 7 used=69 written=69
+  row 8 used=91 written=91
+  row 9 used=69 written=69
+  cursor 10,0 block visible
 # ---
 # name: test_page_example_frame[configuration/conditions.md:vcspull list --file invalid.yaml]
   libvt-frame 2 4x200
@@ -2108,6 +2110,27 @@
   style 3,0:1 fg=ansi:blue bg=default
   style 3,2:10 fg=ansi:cyan bg=default
   style 3,11:12 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[configuration/conditions.md:vcspull sync --all --workspace ~/code/gpu/]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull sync --all --workspace ~/code/gpu/                                                                                                                                                            │
+  │- skipped 2 repositories in ~/.config/vcspull/workstation.yaml: hostname 'laptop' does not match 'workstation-*'                                                                                        │
+  │                                                                                                                                                                                                        │
+  │Summary: 0 repos, 0 synced, 0 failed, 2 skipped                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=44 written=44
+  row 1 used=112 written=112
+  style 1,0:1 fg=ansi:blue bg=default
+  row 3 used=47 written=47
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  style 3,38:39 fg=ansi:blue bg=default
   cursor 4,0 block visible
 # ---
 # name: test_page_example_frame[configuration/conditions.md:vcspull sync flask]

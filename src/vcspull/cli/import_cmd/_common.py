@@ -51,6 +51,7 @@ from vcspull.config import (
     project_handle_warning,
     read_config,
     save_config,
+    skipped_file_warning,
     warn_repeated_keys,
     workspace_root_label,
     writes_relative_roots,
@@ -1102,6 +1103,8 @@ def _run_import(
 
     if is_human:
         warn_repeated_keys(config_file_path)
+        if warning := skipped_file_warning(config_file_path):
+            log.warning("%s", warning)
     check_workspace_roots(
         config_file_path, reader.top_level_items or list(raw_config.items()), cwd=cwd
     )

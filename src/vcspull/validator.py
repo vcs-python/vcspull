@@ -504,7 +504,7 @@ CONDITIONS = tuple(ConditionsDict.__annotations__)
 RESERVED_NAMES = ("if", *CONDITIONS)
 """Names that no repository or workspace root can have.
 
-Outside an entry, one of them is a condition in the wrong place.
+Only ``if`` has a meaning outside an entry, and only at the top of a file.
 """
 
 
@@ -567,23 +567,23 @@ def validate_conditions(value: object, *, location: str = "if") -> None:
 
 
 def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | None:
-    """Return what is wrong with conditions outside an entry, or ``None``.
+    """Return what is wrong with conditions in the wrong place, or ``None``.
 
     Read as a workspace root or a repository, they would hold nothing back.
     Their values do not matter, because a variable can hold a URL too.
-    *sections* are the pairs at the top of a file, with any repeated root in it
-    as often as the file has it.
+    *sections* are the workspace roots of a file, without the ``if:`` at its top
+    and with any repeated root as often as the file has it.
 
     Examples
     --------
-    >>> misplaced_conditions([("if", {"hostname": "laptop"})])
-    "'if': conditions go under 'if' on each entry, next to 'repo'; ..."
+    >>> misplaced_conditions([("hostname", "laptop")])
+    "'hostname': conditions go under 'if', on an entry or at the top of the file; ..."
     >>> url = "git+https://github.com/example/env.git"
     >>> misplaced_conditions([("~/code/", {"env": url})])
-    "'~/code/' -> 'env': conditions go under 'if' on each entry, next to 'repo'; ..."
+    "'~/code/' -> 'env': conditions go under 'if', on an entry or at the top ..."
     >>> misplaced_conditions([("~/code/", {"env-files": url}), ("./env/", {})])
     """
-    advice = "conditions go under 'if' on each entry, next to 'repo'"
+    advice = "conditions go under 'if', on an entry or at the top of the file"
     for root, entries in sections:
         if root in RESERVED_NAMES:
             return f"{root!r}: {advice}; write a folder of that name as './{root}/'"

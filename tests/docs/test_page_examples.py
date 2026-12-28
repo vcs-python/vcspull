@@ -15,6 +15,7 @@ import types
 import typing as t
 
 import pytest
+import yaml
 
 from tests.helpers import write_config
 from vcspull._internal.machine import Machine
@@ -410,7 +411,7 @@ PAGES = {
     "cli/worktree/prune.md": 1,
     "cli/worktree/sync.md": 1,
     "configuration/aliases.md": 26,
-    "configuration/conditions.md": 6,
+    "configuration/conditions.md": 7,
     "configuration/groups.md": 7,
     "configuration/scopes.md": 2,
     "project/adr/0003-repository-groups.md": 2,
@@ -619,7 +620,8 @@ def test_fragment_on_the_conditions_page_does_what_the_page_says(
 ) -> None:
     """The ``if:`` without an entry applies on the machines named under it."""
     text = (DOCS / "configuration/conditions.md").read_text(encoding="utf-8")
-    [body] = [f["body"] for f in FENCE.finditer(text) if f["body"].startswith("if:")]
+    bodies = [f["body"] for f in FENCE.finditer(text) if f["info"] == "yaml"]
+    [body] = [body for body in bodies if list(yaml.safe_load(body)) == ["if"]]
     entry = textwrap.indent(body, "    ")
     path = write_config(
         tmp_path / "one.yaml",

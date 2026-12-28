@@ -8,7 +8,8 @@ workstation, on work machines, for one account. An entry without a condition
 applies everywhere, so skip this page if every machine should have every
 repository.
 
-Add `if:` to an entry, next to `repo:`. In `~/.vcspull.yaml`:
+Add `if:` to an entry, next to `repo:`, or to
+{ref}`a whole file <config-conditions-file>`. In `~/.vcspull.yaml`:
 
 ```yaml
 ~/code/python/:
@@ -48,9 +49,9 @@ $ export VCSPULL_ROLE=work
 in the unit.
 
 :::{warning}
-vcspull 1.69.0 through 1.74.1 refuse to load a file that uses `if:`. Older
-releases ignore the key and sync the entry everywhere. Upgrade every machine
-that shares the file first.
+vcspull 1.69.0 through 1.74.1 refuse to load a file with an `if:` on an entry.
+Older releases ignore the key and sync the entry everywhere. Upgrade every
+machine that shares the file first.
 :::
 
 (config-conditions-keys)=
@@ -91,12 +92,38 @@ This entry applies on `workstation-2` and on `desktop`, if you are in the
 - On Windows, `unix_group` never matches, and variable names have to be in upper
   case.
 
-Every entry needs its own `if:`. For a machine that needs only a few of many
-repositories, a separate file is shorter:
+(config-conditions-file)=
 
-```console
-$ vcspull sync --file ~/server.yaml --all
+## A condition for a whole file
+
+If some machines have many repositories of their own, put these in a separate
+file with one `if:` at the top. In `~/.config/vcspull/workstation.yaml`:
+
+```yaml
+if:
+  hostname: workstation-*
+
+~/code/gpu/:
+  llama.cpp: git+https://github.com/ggml-org/llama.cpp.git
+  whisper.cpp: git+https://github.com/ggml-org/whisper.cpp.git
 ```
+
+Every machine can have this file, and `laptop` skips all of it:
+
+```vcspull-console
+$ vcspull sync --all --workspace ~/code/gpu/
+- skipped 2 repositories in ~/.config/vcspull/workstation.yaml: hostname 'laptop' does not match 'workstation-*'
+
+Summary: 0 repos, 0 synced, 0 failed, 2 skipped
+```
+
+The rest of this page covers the entries in such a file too, as if each had that
+condition. An entry with an `if:` of its own applies where both match.
+
+:::{warning}
+Upgrade every machine that has the file to vcspull 1.76.0 first. 1.75.0 refuses
+the file, and older releases can ignore the condition and sync everything in it.
+:::
 
 (config-conditions-skipped)=
 
@@ -155,9 +182,9 @@ $ vcspull list --file invalid.yaml
 vcspull: invalid.yaml: '~/code/python/' -> 'django'.if.host: unknown condition; expected one of env, hostname, username, unix_group
 ```
 
-An expression such as `if: hostname == 'laptop'` is an error too, and so is a
-condition outside an entry, at the top of the file or directly under a workspace
-root.
+An expression such as `if: hostname == 'laptop'` is an error too. So is a second
+`if:` at the top of a file, a condition directly under a workspace root, and one
+without `if:`.
 
 That is why no repository can be called `if`, `env`, `hostname`, `username`, or
 `unix_group`. Give it another name, and a `path:` if its folder keeps this one:
@@ -186,7 +213,9 @@ instead.
 
 No command writes a condition. An entry from {ref}`vcspull add <cli-add>`,
 {ref}`vcspull discover <cli-discover>`, or {ref}`vcspull import <cli-import>`
-applies on every machine until you give it an `if:`. `add` refuses a repository
+applies on every machine until you give it an `if:`. In a file with a condition
+of its own, it applies where the file does, and the command warns you if that is
+not here. `add` refuses a repository
 that has the name of a condition, and `discover` and `import` skip it and say so.
 These commands do not add an entry again because it is skipped here, and
 {ref}`vcspull fmt <cli-fmt>` and {ref}`vcspull migrate <cli-migrate>` keep every
@@ -238,8 +267,9 @@ here:
 
 ```vcspull-console
 $ vcspull config ls
-user  ~/.config/vcspull/base.yaml  1 repo
-user  ~/.vcspull.yaml              3 repos (2 skipped here)
+user  ~/.config/vcspull/base.yaml         1 repo
+user  ~/.config/vcspull/workstation.yaml  2 repos (skipped here: hostname 'laptop' does not match 'workstation-*')
+user  ~/.vcspull.yaml                     3 repos (2 skipped here)
 
 2 repositories in effect.
 

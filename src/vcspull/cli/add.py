@@ -61,6 +61,7 @@ from vcspull.config import (
     save_config_yaml_with_items,
     scope_of_file,
     shorten_reason,
+    skipped_file_warning,
     warn_repeated_keys,
     workspace_root_label,
     writes_relative_roots,
@@ -2022,7 +2023,11 @@ def _preflight_alias(
     )
     if other is not None:
         other_repo = expand_single_entry(other.label, other.key, other.value, cwd=cwd)
-        where = entry_directory(other_repo, cwd) if other_repo is not None else None
+        where = (
+            entry_directory(other_repo, cwd, file=target)
+            if other_repo is not None
+            else None
+        )
         why = (
             f"the entry '{other.key}' under '{other.label}' in "
             f"{PrivatePath(target)} does not load, so vcspull cannot tell "
@@ -2517,6 +2522,9 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 "Cannot add %s: %s; choose another with --name", repo_name, problem
             )
             return 1
+
+    if warning := skipped_file_warning(config_file_path):
+        log.warning("%s", warning)
 
     question = (
         f"Attach alias '{alias_arg}' to this repository?"

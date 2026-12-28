@@ -20,6 +20,7 @@ from vcspull import types as vcspull_types
 from vcspull.validator import (
     ALIAS_MAX_LENGTH,
     ALIAS_PATTERN,
+    CONDITIONS,
     EXTRA_EXPLICIT_URL_PATTERNS,
     RESERVED_NAMES,
 )
@@ -258,10 +259,18 @@ def build_schema() -> dict[str, t.Any]:
     workspace = schema["additionalProperties"]
     workspace["additionalProperties"] = {"anyOf": [url, ref("RepoEntryDict")]}
 
-    # Outside an entry, one of these names is a condition in the wrong place.
-    not_reserved = {"not": {"enum": list(RESERVED_NAMES)}}
-    workspace["propertyNames"] = not_reserved
-    schema["propertyNames"] = not_reserved
+    # Outside an entry, one of these names is a condition in the wrong place. Only
+    # `if` has a meaning there: at the top, it holds for the whole file.
+    workspace["propertyNames"] = {"not": {"enum": list(RESERVED_NAMES)}}
+    schema["propertyNames"] = {"not": {"enum": list(CONDITIONS)}}
+    schema["properties"] = {
+        "if": {
+            **ref("ConditionsDict"),
+            "description": (
+                "Where the file applies. Elsewhere vcspull skips every entry in it."
+            ),
+        }
+    }
 
     # Every entry of the root may be commented out.
     schema["additionalProperties"] = {"anyOf": [workspace, {"type": "null"}]}

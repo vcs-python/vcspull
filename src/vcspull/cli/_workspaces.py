@@ -281,6 +281,9 @@ def drop_skipped(
 ) -> list[ConfigDict]:
     """Return the *repos* that apply here, printing one line per reason for others.
 
+    Several entries that their file skips are counted, not listed: a file for
+    another machine can hold any number of them.
+
     Examples
     --------
     >>> from vcspull.cli._colors import ColorMode, Colors
@@ -290,16 +293,18 @@ def drop_skipped(
     - skipped /c/jq: env CI is not set
     []
     """
-    skipped: dict[str, list[str]] = {}
+    skipped: dict[tuple[str, pathlib.Path | None], list[str]] = {}
     for repo in repos:
         if "skip_reason" in repo:
             path = str(PrivatePath(repo["path"]))
-            skipped.setdefault(repo["skip_reason"], []).append(
-                repo_label(path, repo.get("alias"))
-            )
+            cause = repo["skip_reason"], repo.get("skipped_file")
+            skipped.setdefault(cause, []).append(repo_label(path, repo.get("alias")))
     if not quiet:
-        for reason, paths in skipped.items():
-            formatter.emit_text(
-                f"{colors.muted('-')} skipped {', '.join(paths)}: {reason}"
+        for (reason, file), paths in skipped.items():
+            what = (
+                f"{len(paths)} repositories in {PrivatePath(file)}"
+                if file is not None and len(paths) > 1
+                else ", ".join(paths)
             )
+            formatter.emit_text(f"{colors.muted('-')} skipped {what}: {reason}")
     return [repo for repo in repos if "skip_reason" not in repo]

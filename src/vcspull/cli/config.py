@@ -11,7 +11,6 @@ import yaml
 
 from vcspull import exc
 from vcspull._internal import scopes
-from vcspull._internal.config_reader import DuplicateAwareConfigReader
 from vcspull._internal.private_path import PrivatePath
 from vcspull.config import (
     _project_limit,
@@ -23,6 +22,7 @@ from vcspull.config import (
     holder_lines,
     mark_skipped_repos,
     merge_duplicate_workspace_roots,
+    read_config,
     warn_repeated_keys,
 )
 from vcspull.validator import is_valid_config, misplaced_conditions
@@ -83,6 +83,7 @@ def _note(
     *,
     skipped: int = 0,
     skip_reason: str | None = None,
+    unmet: str | None = None,
 ) -> str:
     """Return the parenthetical explaining why a file's count is not its whole.
 
@@ -96,9 +97,13 @@ def _note(
     ' (1 overridden, 2 skipped here)'
     >>> _note(2, 0, skip_reason="outside directory")
     ' (outside directory, skipped)'
+    >>> _note(2, 0, skipped=2, unmet="env CI is not set")
+    ' (skipped here: env CI is not set)'
     """
     if skip_reason:
         return f" ({skip_reason}, skipped)"
+    if unmet:
+        return f" (skipped here: {unmet})"
     counts = {
         "overridden": declared - effective - skipped,
         "skipped here": skipped,
@@ -117,10 +122,13 @@ def _declared_repos(
     A workspace root in the home of an unknown user is added to *unknown_homes*.
     """
     try:
-        content, duplicates, items = DuplicateAwareConfigReader.load_with_duplicates(
-            path,
+        reader = read_config(path)
+        content, duplicates, items = (
+            reader.content,
+            reader.duplicate_sections,
+            reader.top_level_items,
         )
-        if duplicates and isinstance(content, dict):
+        if duplicates:
             content, *_ = merge_duplicate_workspace_roots(content, duplicates)
         if misplaced_conditions(items or content.items()) or not is_valid_config(
             content
@@ -128,7 +136,7 @@ def _declared_repos(
             log.warning("could not read %s", PrivatePath(path))
             return []
         warn_repeated_keys(path)
-        return extract_repos(content, cwd=cwd)
+        repos = extract_repos(content, cwd=cwd)
     except exc.UnknownHomeError as error:
         unknown_homes.append(f"{PrivatePath(path)}: {error}")
         log.warning("could not read %s", PrivatePath(path))
@@ -144,6 +152,10 @@ def _declared_repos(
     ):
         log.warning("could not read %s", PrivatePath(path))
         return []
+    if reader.condition:
+        for repo in repos:
+            repo["file_if"] = reader.condition["if"]
+    return repos
 
 
 _AUDIT_SECTIONS = (
@@ -225,7 +237,7 @@ def config_ls(
         emit_text("no configuration files found")
         return
 
-    rows: list[tuple[str, str, int, int, _Skip | None]] = []
+    rows: list[tuple[str, str, int, int, _Skip | None, str | None]] = []
     skipped_here: dict[tuple[str, str], list[str]] = {}
     winner: dict[pathlib.Path, int] = {}
     skipped_paths: set[pathlib.Path] = set()
@@ -239,9 +251,10 @@ def config_ls(
             if _project_symlink_escapes(source)
             else _declared_repos(source.path, cwd, unknown_homes)
         )
-        declared, machine = mark_skipped_repos(declared, machine)
+        declared, machine = mark_skipped_repos(declared, machine, file=source.path)
         here = [repo for repo in declared if "skip_reason" not in repo]
         path = str(PrivatePath(source.path))
+        of_file = [repo["skip_reason"] for repo in declared if "skipped_file" in repo]
         rows.append(
             (
                 source.scope,
@@ -249,6 +262,7 @@ def config_ls(
                 len(declared),
                 len(declared) - len(here),
                 skip,
+                next(iter(of_file), None),
             ),
         )
         if skip is not None:
@@ -257,7 +271,7 @@ def config_ls(
         for repo in here:
             winner[pathlib.Path(repo["path"]).parent / repo["name"]] = index
         for repo in declared:
-            if "skip_reason" in repo:
+            if "skip_reason" in repo and not of_file:
                 skipped_here.setdefault((path, repo["skip_reason"]), []).append(
                     repo_label(str(PrivatePath(repo["path"])), repo.get("alias"))
                 )
@@ -265,13 +279,14 @@ def config_ls(
     scope_width = max(len(scope) for scope, *_ in rows)
     path_width = max(len(path) for _, path, *_ in rows)
 
-    for index, (scope, path, declared_count, skipped, skip) in enumerate(rows):
+    for index, (scope, path, declared_count, skipped, skip, unmet) in enumerate(rows):
         effective = sum(1 for owner in winner.values() if owner == index)
         count = _plural(declared_count, "repo") + _note(
             declared_count,
             effective,
             skipped=skipped,
             skip_reason=skip.reason if skip else None,
+            unmet=unmet,
         )
         emit_text(f"{scope:<{scope_width}}  {path:<{path_width}}  {count}")
 
@@ -283,7 +298,7 @@ def config_ls(
     for (path, reason), names in skipped_here.items():
         emit_text(f"  {', '.join(names)} in {path}: {reason}")
     _print_handle_audit(sources, cwd=cwd, skipped_paths=skipped_paths, machine=machine)
-    for reason in dict.fromkeys(skip.reason for *_, skip in rows if skip):
+    for reason in dict.fromkeys(skip.reason for *_, skip, _unmet in rows if skip):
         verb, what = _project_limit(_Skip(reason))
         emit_text(
             f"Skipped project configs {verb} {what}; "

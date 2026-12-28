@@ -90,7 +90,8 @@ your shell session.
 
 When an entry has a {ref}`condition <config-conditions>` that does not match
 this machine, its file's row counts it as `skipped here`, and a list below the
-rows gives the reason. {ref}`config-conditions-scopes` has an example.
+rows gives the reason. If the whole file has a condition that does not match, its
+row gives the reason. {ref}`config-conditions-scopes` has an example of both.
 
 ## Auditing aliases
 
