@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import pathlib
 import shutil
 import signal
 import subprocess
@@ -23,15 +24,29 @@ from libvcs.pytest_plugin import (
 )
 
 from tests.helpers import write_config
+from vcspull._internal.sync import login_hint
+from vcspull._internal.worktree_sync import (
+    WorktreeAction,
+    WorktreePlanEntry,
+    WorktreeSyncResult,
+)
 from vcspull.cli import cli
 from vcspull.cli._output import PlanAction
-from vcspull.cli.sync import SyncPlanConfig, _build_plan_entry, _maybe_fetch, sync
+from vcspull.cli.status import _stop_checks
+from vcspull.cli.sync import (
+    SyncPlanConfig,
+    _ask_server,
+    _build_plan_entry,
+    _failure_hint,
+    _maybe_fetch,
+    sync,
+)
 
 if t.TYPE_CHECKING:
-    import pathlib
-
     from libvcs.pytest_plugin import CreateRepoFn
     from libvcs.sync.git import GitSync
+
+    from vcspull.types import ConfigDict
 
 
 CompletedProcessArgs: t.TypeAlias = (
@@ -1605,3 +1620,214 @@ def test_missing_worktree_branch_is_named(
     output = capsys.readouterr()
     assert "(Branch 'topic' not found in repository at " in output.out + output.err
     assert "rev-parse" not in output.out + output.err
+
+
+_LOCKED = "git@example.org: Permission denied (publickey)."
+_UNKNOWN = "Host key verification failed."
+_WORKING_SSH = '#!/bin/sh\nfor last; do :; done\nexec sh -c "$last"\n'
+
+
+def _ssh_repos(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: str,
+    *,
+    vcs: str = "git",
+) -> pathlib.Path:
+    """Return a config with checkouts whose server now answers with *error*."""
+    ssh = tmp_path / "ssh"
+    ssh.write_text(_WORKING_SSH, encoding="utf-8")
+    ssh.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(ssh))
+    config = tmp_path / "ssh.yaml"
+    if vcs == "git":
+        _build_checkout(tmp_path)
+        url = f"git+ssh://git@example.org{tmp_path / 'server.git'}"
+        options = "worktrees: [{dir: ../wt-%s, tag: v1}]"
+    else:
+        subprocess.run(["hg", "init", str(tmp_path / "hg")], check=True)
+        (tmp_path / "hg" / "file").touch()
+        commit = ["hg", "-R", str(tmp_path / "hg"), "commit", "--addremove"]
+        subprocess.run([*commit, "--user", "a", "--message", "a"], check=True)
+        url = f"hg+ssh://git@example.org/{tmp_path / 'hg'}"
+        options = f"hg: {{ssh: '{ssh}'}}, working_copy: {{branch: default}}"
+    entry = f"{{repo: '{url}', {options}}}"
+    names = ["a", "b"] if vcs == "git" else ["a"]
+    entries = [f"  {name}: {entry.replace('%s', name)}\n" for name in names]
+    config.write_text(f"{tmp_path}/new/:\n{''.join(entries)}", encoding="utf-8")
+    cli(["sync", "--all", "--file", str(config)])
+    ssh.write_text(f"#!/bin/sh\necho '{error}' >&2\nexit 255\n", encoding="utf-8")
+    return config
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sync --all --jobs 1",
+        "sync --all --jobs 2",
+        "sync --all --dry-run --fetch",
+        "worktree sync",
+    ],
+)
+@pytest.mark.parametrize(
+    ("error", "advice"),
+    [
+        (_LOCKED, "load it with ssh-add, then try again."),
+        (_UNKNOWN, "SSH does not know the server yet"),
+    ],
+    ids=["locked", "unknown"],
+)
+def test_ssh_login_advice_is_given_once(
+    command: str,
+    error: str,
+    advice: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each repository failed with SSH's own words, and nothing said what to do."""
+    config = _ssh_repos(tmp_path, monkeypatch, error)
+    capsys.readouterr()
+
+    with contextlib.suppress(SystemExit):
+        cli([*command.split(), "--file", str(config)])
+    printed = "".join(capsys.readouterr())
+    assert printed.count(error) >= 2
+    assert printed.count(advice) == 1
+
+    with contextlib.suppress(SystemExit):
+        cli([*command.split(), "--json", "--file", str(config)])
+    assert advice not in "".join(capsys.readouterr())
+
+
+@skip_if_hg_missing
+def test_ssh_login_advice_for_mercurial(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The dry run asks a Mercurial server in another way than a Git server."""
+    config = _ssh_repos(tmp_path, monkeypatch, _LOCKED, vcs="hg")
+    capsys.readouterr()
+
+    for options in ([], ["--dry-run", "--fetch"]):
+        with contextlib.suppress(SystemExit):
+            cli(["sync", "--all", *options, "--file", str(config)])
+        assert "".join(capsys.readouterr()).count("ssh-add") == 1
+
+
+def test_ssh_login_advice_for_worktrees_of_a_sync(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The checkout itself may need no server, and its new worktree does."""
+    config = _ssh_repos(tmp_path, monkeypatch, _LOCKED)
+    capsys.readouterr()
+
+    def refuse(*args: object, **kwargs: object) -> WorktreeSyncResult:
+        result = WorktreeSyncResult()
+        result.add(
+            WorktreePlanEntry(
+                worktree_path=tmp_path / "wt",
+                ref_type="tag",
+                ref_value="v1",
+                action=WorktreeAction.ERROR,
+                error=_LOCKED,
+            )
+        )
+        return result
+
+    (tmp_path / "ssh").write_text(_WORKING_SSH, encoding="utf-8")
+    monkeypatch.setattr(sys.modules["vcspull.cli.sync"], "sync_all_worktrees", refuse)
+    for jobs in ("1", "2"):
+        options = ["--include-worktrees", "--jobs", jobs, "--file", str(config)]
+        with contextlib.suppress(SystemExit):
+            cli(["sync", "--all", *options])
+        assert "".join(capsys.readouterr()).count("ssh-add") == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "cannot open '.git/FETCH_HEAD': Permission denied",
+        "rsync: Permission denied (13)",
+        f"WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\n{_UNKNOWN}",
+        f"you have requested strict checking.\n{_UNKNOWN}",
+        f"Host key is marked as revoked.\n{_UNKNOWN}",
+    ],
+)
+def test_ssh_login_advice_stays_out_of_other_failures(error: str) -> None:
+    """Connecting once does not help here, and for a changed key it may do harm."""
+    assert login_hint(error) is None
+
+
+def test_advice_repeats_no_command_from_a_server(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A server writes part of an error, and names its default branch."""
+    error = f"{_LOCKED} could not fetch --upload-pack=touch${{IFS}}x;id"
+    config = _ssh_repos(tmp_path, monkeypatch, error)
+    capsys.readouterr()
+
+    with contextlib.suppress(SystemExit):
+        cli(["sync", "--all", "--file", str(config)])
+    advice = [
+        line for line in capsys.readouterr().err.splitlines() if line.startswith("→")
+    ]
+    assert any("ssh-add" in line for line in advice)
+    for line in advice:
+        assert "touch" not in line.replace(
+            "'remote.--upload-pack=touch${IFS}x;id.skipFetchAll'", ""
+        )
+
+    repo: ConfigDict = {
+        "vcs": "git",
+        "name": "a",
+        "path": tmp_path / "new" / "a",
+        "url": "",
+        "workspace_root": f"{tmp_path}/new/",
+        "working_copy": {"branch": "x;id"},
+    }
+    hint = _failure_hint(repo, "fast-forward required")
+    assert hint is not None
+    assert hint.endswith(" rebase 'origin/x;id' 'x;id'")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX sessions")
+def test_stopped_dry_run_needs_no_ps(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git and SSH went on after Ctrl-C where the ``ps`` program is missing."""
+    started = tmp_path / "started"
+    threads = [
+        threading.Thread(
+            target=_ask_server,
+            args=(["sh", "-c", f"sleep 60 & echo $! > {started}; wait"], tmp_path),
+            kwargs={"config": SyncPlanConfig(fetch=True, offline=False, timeout=60)},
+        )
+    ]
+    threads[0].start()
+    while not (started.exists() and started.read_text(encoding="utf-8").strip()):
+        time.sleep(0.01)
+    child = int(started.read_text(encoding="utf-8"))
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    _stop_checks(threads)
+
+    assert not threads[0].is_alive()
+    deadline = time.monotonic() + 5
+    while _runs(child) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not _runs(child)
+
+
+def _runs(pid: int) -> bool:
+    """Return whether the process *pid* exists."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True

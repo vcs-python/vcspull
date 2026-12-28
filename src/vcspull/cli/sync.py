@@ -49,6 +49,7 @@ from vcspull._internal.sync import (
     foresee_inner_checkout,
     format_recovery_lines,
     ignored_folders,
+    login_hint,
     read_position,
     release_restored,
     remote_changes,
@@ -64,7 +65,8 @@ from vcspull._internal.sync_process import (
     SyncOutcome as _SyncOutcome,
     defer_sigint,
     run_sync_process,
-    stop_descendants,
+    stop_session,
+    tracked_session,
 )
 from vcspull._internal.worktree_sync import (
     WorktreeAction,
@@ -321,22 +323,29 @@ def _maybe_fetch(
 def _ask_server(
     command: list[str], repo_path: pathlib.Path, *, config: SyncPlanConfig
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command that may wait for a server, and leave nothing running."""
-    with subprocess.Popen(
-        command,
-        cwd=repo_path,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
-        env={**_get_no_prompt_env(), "HGPLAIN": "1"},
-    ) as process:
+    """Run a command that may wait for a server, and leave nothing running.
+
+    It gets a session of its own, and so no terminal: SSH would ask there for a
+    passphrase that nobody sees, or whether to trust a server. Now it fails instead.
+    """
+    with (
+        subprocess.Popen(
+            command,
+            cwd=repo_path,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            env={**_get_no_prompt_env(), "HGPLAIN": "1"},
+            start_new_session=True,
+        ) as process,
+        tracked_session(process),
+    ):
         try:
             out, err = process.communicate(timeout=config.timeout)
         except subprocess.TimeoutExpired:
-            stop_descendants(process.pid)
-            process.kill()
+            stop_session(process)
             raise
     return subprocess.CompletedProcess(command, process.returncode, out, err)
 
@@ -836,6 +845,14 @@ def _render_plan(
                 for msg in extra_lines:
                     formatter.emit_text(f"    {colors.muted(msg)}")
 
+    login_hints = {
+        login_hint(entry.detail or "")
+        for entry in display_entries
+        if entry.action is PlanAction.ERROR
+    }
+    for hint in sorted(filter(None, login_hints)):
+        formatter.emit_text(f"{colors.info('→')} {hint}")
+
     if dry_run:
         formatter.emit_text(colors.muted(tip))
 
@@ -1284,11 +1301,12 @@ _exit_signal: signal.Signals = signal.SIGINT
 
 @contextlib.contextmanager
 def stop_on_termination() -> collections.abc.Generator[None]:
-    """Let SIGTERM and SIGHUP stop a command as Ctrl-C does.
+    """Let SIGTERM, SIGHUP, and SIGQUIT stop a command as Ctrl-C does.
 
     Without a handler they end the interpreter on the spot, with the cursor hidden
-    and Git processes still running. A signal that is ignored, as under ``nohup``,
-    stays ignored.
+    and Git processes still running: the terminal sends SIGQUIT to vcspull, and
+    not to a fetch that runs in a session of its own. A signal that is ignored, as
+    under ``nohup``, stays ignored.
 
     Examples
     --------
@@ -1321,7 +1339,7 @@ def stop_on_termination() -> collections.abc.Generator[None]:
 
     handled = [
         signum
-        for signum in (signal.SIGTERM, signal.SIGHUP)
+        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
         if signal.getsignal(signum) is signal.SIG_DFL
     ]
     for signum in handled:
@@ -1774,9 +1792,10 @@ Check its URL: git ls-remote https://example.com/flask.git'
         current = _current_branch(repo_path)
         branch = str(target.get("branch") or target.get("rev") or current or "BRANCH")
         upstream = _upstream(repo_path, target, branch)
-        command = f"git -C {path} rebase {upstream}"
+        # The server chose the name of its default branch.
+        command = f"git -C {path} rebase {shlex.quote(upstream)}"
         if branch != current:
-            command += f" {branch}"
+            command += f" {shlex.quote(branch)}"
         return (
             f"{branch} and {upstream} have diverged. Rebase or merge yours, "
             f"then sync again: {command}"
@@ -1795,7 +1814,8 @@ Check its URL: git ls-remote https://example.com/flask.git'
         if name not in {"origin", target.get("remote")}:
             return (
                 "This sync does not need that remote. To leave it out: "
-                f"git -C {path} config remote.{name}.skipFetchAll true"
+                f"git -C {path} config {shlex.quote(f'remote.{name}.skipFetchAll')} "
+                "true"
             )
     if "nested repository prevents" in err_msg:
         ignored = ignored_folders(repo_path)
@@ -2241,6 +2261,7 @@ def _sync_impl(
         "skipped": skipped,
     }
     timed_out_repos: list[_TimedOutRepo] = []
+    login_hints: set[str] = set()
 
     indicator = build_indicator(
         human=is_human,
@@ -2301,6 +2322,7 @@ def _sync_impl(
                     colors=colors,
                     summary=summary,
                     timed_out_repos=timed_out_repos,
+                    login_hints=login_hints,
                     progress_callback=progress_callback,
                     finish_progress=plain_progress.finish,
                     is_human=is_human,
@@ -2319,6 +2341,7 @@ def _sync_impl(
                     colors=colors,
                     summary=summary,
                     timed_out_repos=timed_out_repos,
+                    login_hints=login_hints,
                     is_human=is_human,
                     repo_timeout=repo_timeout,
                     exit_on_error=exit_on_error,
@@ -2379,6 +2402,8 @@ def _sync_impl(
             timeout=repo_timeout,
             options=rerun_options,
         )
+        for hint in sorted(login_hints):
+            formatter.emit_text(f"{colors.info('→')} {hint}")
 
         # Surface the debug log path once, only when something went wrong, so the
         # user has a single post-mortem trail regardless of the failure mode.
@@ -2518,6 +2543,7 @@ def _record_repo_outcome(
     colors: Colors,
     summary: dict[str, int],
     timed_out_repos: list[_TimedOutRepo],
+    login_hints: set[str],
     is_human: bool,
     finish_indicator: collections.abc.Callable[[str | None], bool],
 ) -> bool:
@@ -2598,6 +2624,8 @@ def _record_repo_outcome(
                 )
                 if hint := _failure_hint(repo, err_msg):
                     formatter.emit_text(f"{colors.info('→')} {hint}")
+                if hint := login_hint(raw_err):
+                    login_hints.add(hint)
         return True
 
     summary["synced"] += 1
@@ -2664,12 +2692,15 @@ def _record_worktrees(
     formatter: OutputFormatter,
     colors: Colors,
     summary: dict[str, int],
+    login_hints: set[str],
 ) -> bool:
     """Emit a repository's worktrees; return ``True`` if one failed."""
     if result is None:
         return False
     for entry in result.entries:
         _emit_worktree_entry(entry, repo, formatter, colors)
+        if hint := login_hint(entry.error or ""):
+            login_hints.add(hint)
     failed = result.errors + result.blocked
     if interrupted := sum(entry.status == "interrupted" for entry in result.entries):
         summary["interrupted"] = summary.get("interrupted", 0) + interrupted
@@ -2687,6 +2718,7 @@ def _run_sync_loop(
     colors: Colors,
     summary: dict[str, int],
     timed_out_repos: list[_TimedOutRepo],
+    login_hints: set[str],
     progress_callback: ProgressCallback,
     finish_progress: collections.abc.Callable[[], None],
     is_human: bool,
@@ -2749,6 +2781,7 @@ def _run_sync_loop(
             colors=colors,
             summary=summary,
             timed_out_repos=timed_out_repos,
+            login_hints=login_hints,
             is_human=is_human,
             finish_indicator=indicator.stop_repo,
         )
@@ -2767,7 +2800,12 @@ def _run_sync_loop(
                 cancel_event=cancel_event,
             )
             wt_failed = _record_worktrees(
-                repo, worktrees, formatter=formatter, colors=colors, summary=summary
+                repo,
+                worktrees,
+                formatter=formatter,
+                colors=colors,
+                summary=summary,
+                login_hints=login_hints,
             )
             if wt_interrupted or cancel_event.is_set():
                 raise KeyboardInterrupt
@@ -2802,6 +2840,7 @@ def _run_sync_parallel(
     colors: Colors,
     summary: dict[str, int],
     timed_out_repos: list[_TimedOutRepo],
+    login_hints: set[str],
     is_human: bool,
     repo_timeout: int,
     exit_on_error: bool,
@@ -2992,6 +3031,7 @@ def _run_sync_parallel(
                 colors=colors,
                 summary=summary,
                 timed_out_repos=timed_out_repos,
+                login_hints=login_hints,
                 is_human=is_human,
                 finish_indicator=functools.partial(indicator.finish_slot, done.slot_id),
             )
@@ -3001,6 +3041,7 @@ def _run_sync_parallel(
                 formatter=formatter,
                 colors=colors,
                 summary=summary,
+                login_hints=login_hints,
             )
             if exit_on_error and (repo_failed or wt_failed):
                 stopping = True
@@ -3064,6 +3105,7 @@ def _run_sync_parallel(
                         colors=colors,
                         summary=summary,
                         timed_out_repos=timed_out_repos,
+                        login_hints=login_hints,
                         is_human=is_human,
                         finish_indicator=lambda _line: False,
                     )
@@ -3073,6 +3115,7 @@ def _run_sync_parallel(
                         formatter=formatter,
                         colors=colors,
                         summary=summary,
+                        login_hints=login_hints,
                     )
         for thread in threads:
             thread.join(timeout=1.0)

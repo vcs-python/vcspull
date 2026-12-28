@@ -231,12 +231,45 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
         raise RuntimeError(message) from error
 
 
+_sessions: set[subprocess.Popen[str]] = set()
+
+
+@contextlib.contextmanager
+def tracked_session(
+    process: subprocess.Popen[str],
+) -> collections.abc.Generator[None, None, None]:
+    """Let :func:`stop_sessions` find *process*, which leads a session of its own.
+
+    Ctrl-C in the terminal does not reach it there.
+    """
+    _sessions.add(process)
+    try:
+        yield
+    finally:
+        _sessions.discard(process)
+
+
+def stop_session(process: subprocess.Popen[str]) -> None:
+    """Kill the session that *process* leads, also without a ``ps`` program."""
+    stop_descendants(process.pid)
+    if sys.platform == "win32":
+        process.kill()
+    elif process.poll() is None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def stop_sessions() -> None:
+    """Kill each session that :func:`tracked_session` knows."""
+    for process in tuple(_sessions):
+        stop_session(process)
+
+
 def stop_descendants(pid: int) -> None:
     """Kill every process below *pid*, such as the helpers of a hung ``git fetch``.
 
-    They share the terminal's process group, so that Ctrl-C reaches them. That
-    leaves no group to signal without *pid* itself. Without a ``ps`` program, as in
-    small container images, they end on their own.
+    Most share the process group of *pid*, so there is no group to signal without it.
+    Without a ``ps`` program, as in small container images, they end on their own.
     """
     try:
         listing = subprocess.run(

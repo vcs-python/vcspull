@@ -463,7 +463,7 @@ def test_kill_stops_a_background_job(git_repo: GitSync, tmp_path: pathlib.Path) 
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-group supervision")
-@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT, signal.SIGQUIT])
 def test_stopped_plan_leaves_no_fetch_running(
     git_repo: GitSync, tmp_path: pathlib.Path, stop: signal.Signals
 ) -> None:

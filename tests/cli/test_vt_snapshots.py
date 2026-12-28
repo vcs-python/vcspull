@@ -1788,6 +1788,7 @@ def test_sync_indicator_target_drift_and_recovery_vt_snapshots(
             colors=colors,
             summary=summary,
             timed_out_repos=[],
+            login_hints=set(),
             is_human=True,
             finish_indicator=ind.stop_repo,
         )
@@ -2312,3 +2313,42 @@ def test_cli_sync_explicit_escaping_project_live_pty_vt_snapshots(
     asyncio.run(_exercise())
     assert (fake_home / ".ssh" / "key-sync" / ".git").exists()
     assert (fake_home / "code" / "shared-sdk" / ".git").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY required")
+def test_cli_dry_run_keeps_ssh_off_the_terminal(
+    tmp_path: pathlib.Path, vt_pty: PtyFactory
+) -> None:
+    """SSH asked for a passphrase over the progress line until the fetch timed out."""
+    home = tmp_path / "home"
+    checkout = home / "code" / "flask"
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+    remote = ["remote", "add", "origin", "git@example.org:flask.git"]
+    subprocess.run(["git", "-C", str(checkout), *remote], check=True)
+    save_config_yaml(
+        home / ".vcspull.yaml", {"~/code/": {"flask": "git@example.org:flask.git"}}
+    )
+    ssh = tmp_path / "ssh"
+    ssh.write_text(
+        "#!/bin/sh\n"
+        "printf 'Enter passphrase: ' 2>/dev/null >/dev/tty && read answer </dev/tty\n"
+        "echo 'git@example.org: Permission denied (publickey).' >&2\n"
+        "exit 255\n",
+        encoding="utf-8",
+    )
+    ssh.chmod(0o755)
+    argv = [
+        *(sys.executable, "-c", "from vcspull.cli import cli; cli()"),
+        *("sync", "--all", "--dry-run", "--fetch", "--timeout", "3"),
+    ]
+    env = {**_pty_cli_env(home), "GIT_SSH_COMMAND": str(ssh)}
+
+    async def _exercise() -> None:
+        async with vt_pty(argv, rows=24, cols=160, env=env, tty_mode="cooked") as pty:
+            screen = await pty.wait_for(lambda _: pty.eof, timeout=10.0)
+        assert "Enter passphrase" not in screen.text
+        assert "timed out" not in screen.text
+        assert "Permission denied (publickey)" in screen.text
+        assert "ssh-add" in screen.text
+
+    asyncio.run(_exercise())
