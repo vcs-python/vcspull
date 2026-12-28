@@ -160,7 +160,8 @@ $ vcspull sync --all
 ```
 
 With this `~/.vcspull.yaml`, each line says what changed: `cloned`,
-`up to date`, or the old and the new commit:
+`up to date`, or the old and the new commit. A line prints when its repository
+finishes, so yours can come in another order:
 
 ```yaml
 ~/code/:

@@ -249,7 +249,7 @@ Two other files run the `vcspull-console` blocks of every page and compare what
 they print. Neither reaches the network.
 
 - `tests/docs/test_page_examples.py` reads a command's output from a pipe. It
-  leaves out the few commands that ask a question or draw their progress.
+  skips the few commands that ask a question or draw their progress.
 - `tests/docs/test_page_frames.py` runs every command in a terminal, on Python
   3.12 or later, and stores each screen in `tests/docs/__snapshots__/`. The site
   colours a block from that recording. Without one it guesses by pattern.

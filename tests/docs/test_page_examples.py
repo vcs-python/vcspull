@@ -416,15 +416,16 @@ PAGES = {
     "project/adr/0003-repository-groups.md": 2,
     "project/adr/0004-per-machine-conditions.md": 3,
 }
-# The pages describe a machine named `laptop` and a user in no special group. Only
-# the reading of the facts is replaced, and what a service answers over HTTP; every
+# The pages describe a machine named `laptop`, with a user in no special group and
+# no system files. That is replaced, and what a service answers over HTTP; every
 # command works with them as usual.
 RUN = """\
 import io, json, os, pathlib, urllib.parse, urllib.request
 from vcspull import config
+from vcspull._internal import scopes
 from vcspull._internal.machine import Machine
-from vcspull.cli import SYNC_DESCRIPTION
 from vcspull.cli import cli, facts
+scopes.SYSTEM_CONFIG_DIR = pathlib.Path.home() / ".etc"
 config.read_machine = facts.read_machine = lambda: Machine(
     env=os.environ, hostname="laptop", username="ana", unix_groups=frozenset({"ana"})
 )
@@ -518,18 +519,21 @@ def _environment(words: list[str], home: pathlib.Path) -> dict[str, str]:
     """Return the environment of a command in *home*.
 
     *words* are the ``NAME=value`` before ``vcspull``. A sync runs one repository
-    at a time, so that its lines come in the order of the file.
+    at a time, so that its lines come in the order of the file. ``git`` reads no
+    settings of this machine: they could name another repository, or a server.
     """
     return {
         **{
             key: value
             for key, value in os.environ.items()
-            if not key.startswith("VCSPULL_") and not key.endswith("_TOKEN")
+            if not key.startswith(("GIT_", "VCSPULL_")) and not key.endswith("_TOKEN")
         },
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / ".config"),
         "TMPDIR": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
         "VCSPULL_JOBS": "1",
+        "VCSPULL_SYNC_TIMEOUT_SECONDS": "30",
         **dict(word.split("=", 1) for word in words),
     }
 
@@ -559,23 +563,20 @@ def _run(command: str, home: pathlib.Path, cwd: str = "~") -> str:
     return result.stdout
 
 
-def test_every_page_with_an_example_runs() -> None:
-    """A page cannot show a command that nothing here runs."""
-    pages = {
-        path.relative_to(DOCS).as_posix()
+def test_every_console_example_is_found() -> None:
+    """A page has no example but those counted, however its fence is written."""
+    named = {
+        path.relative_to(DOCS).as_posix(): count
         for path in DOCS.rglob("*.md")
         if "_build" not in path.relative_to(DOCS).parts
-        and "```vcspull-console\n" in path.read_text(encoding="utf-8")
+        and (count := path.read_text(encoding="utf-8").count("vcspull-console"))
     }
 
-    assert pages == set(PAGES)
-
-
-PIPED = [example for example in EXAMPLES if example.scene.answers is None]
+    assert named == PAGES
 
 
 @pytest.mark.parametrize(
-    list(Example._fields), PIPED, ids=[example.test_id for example in PIPED]
+    list(Example._fields), EXAMPLES, ids=[example.test_id for example in EXAMPLES]
 )
 def test_page_example_prints_what_the_page_shows(
     test_id: str,
@@ -587,9 +588,30 @@ def test_page_example_prints_what_the_page_shows(
     tmp_path: pathlib.Path,
 ) -> None:
     """Each command prints the output shown under it."""
+    if scene.answers is not None:
+        pytest.skip("runs on a terminal only, in test_page_frames.py")
     _prepare(files, scene, tmp_path)
 
     assert _run(command, tmp_path, cwd) == output
+
+
+def test_example_leaves_the_repository_of_a_git_hook_alone(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While ``git`` runs a hook, ``GIT_DIR`` names the repository it runs for."""
+    [example] = _examples("cli/worktree/sync.md")
+    home, other = tmp_path / "home", tmp_path / "other"
+    home.mkdir()
+    _git(home, tmp_path, "init", "--quiet", str(other))
+    before = sorted(other.rglob("*"))
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+
+    _prepare(example.files, example.scene, home)
+
+    assert _run(example.command, home, example.cwd) == example.output
+    assert sorted(other.rglob("*")) == before
 
 
 def test_fragment_on_the_conditions_page_does_what_the_page_says(
@@ -716,12 +738,8 @@ def test_page_shows_the_json_about_a_checkout(
     ``status`` prints a row when its checkout is done, so the order can differ.
     """
     remote = tmp_path / "remote"
-    author = ["-c", "user.name=ana", "-c", "user.email=ana@example.com"]
-    subprocess.run(["git", "init", "--quiet", "-b", "main", str(remote)], check=True)
-    subprocess.run(
-        ["git", "-C", str(remote), *author, "commit", "-q", "--allow-empty", "-m", "a"],
-        check=True,
-    )
+    _git(tmp_path, tmp_path, "init", "--quiet", "--initial-branch=main", str(remote))
+    _git(tmp_path, remote, "commit", "--quiet", "--allow-empty", "--message", "a")
     write_config(
         tmp_path / ".vcspull.yaml",
         f"{content}~/code/: {{flask: 'git+file://{remote}'}}\n",

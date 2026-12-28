@@ -82,7 +82,7 @@ def test_page_example_frame(
             for answer in scene.answers or ():
                 asked = output.index(f": {answer}\n", asked) + 2
                 question = output[:asked].rpartition("\n")[2]
-                await pty.wait_for(lambda frame, q=question: q in frame.text)
+                await pty.wait_for(question, timeout=30.0)
                 await pty.send_line(answer)
             await pty.wait_for(lambda _: pty.eof, timeout=30.0)
             await pty.process.wait()
