@@ -461,6 +461,13 @@ the old and the new URL, in text and in JSON. It also names remotes that
 `remotes:` adds or changes. `drift: keep` and `drift: warn` still plan nothing,
 because `sync` leaves the remotes alone there.
 
+#### Commands that only read do not lock a checkout
+
+{ref}`cli-status`, {ref}`cli-worktree-list`, and the dry runs let Git refresh its
+index, which locks it for a moment. Two dry runs at once could report `another git
+command is running` for a checkout that was fine, or make your own `git commit` fail.
+They now take no lock.
+
 #### One bad checkout no longer hides the others
 
 A file where a repository belongs, or a folder that can't be read, ended

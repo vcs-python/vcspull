@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import signal
 import subprocess
 import threading
@@ -854,6 +855,54 @@ def test_status_names_an_unfinished_command(
 
     expected = f"⚠ {git_repo.path.name}: up to date; rebase in progress"
     assert expected in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["status"],
+        ["sync", "--all", "--dry-run", "--offline"],
+        ["worktree", "list"],
+        ["worktree", "sync", "--dry-run", "*"],
+    ],
+    ids=" ".join,
+)
+def test_reading_a_checkout_does_not_lock_it(
+    command: list[str], tmp_path: pathlib.Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Git would lock and rewrite the index, and a second dry run would stop at that."""
+    remote = tmp_path / "remote"
+    init_git_repo(remote)
+    configure_git_identity(remote)
+    commit_file(remote, "file", "text", "Add file")
+    git(remote, "tag", "v1")
+    checkout, worktree = tmp_path / "code" / "app", tmp_path / "app-v1"
+    git(tmp_path, "clone", str(remote), str(checkout))
+    git(checkout, "worktree", "add", str(worktree), "v1")
+    config_file = tmp_path / "repos.yaml"
+    config_file.write_text(
+        f"{tmp_path}/code/:\n"
+        "  app:\n"
+        f"    repo: git+file://{remote}\n"
+        "    worktrees:\n"
+        f"      - {{dir: {worktree}, tag: v1}}\n",
+        encoding="utf-8",
+    )
+    indexes = [checkout / ".git/index", checkout / ".git/worktrees/app-v1/index"]
+    # A file with another time than the index says makes Git refresh the index.
+    for folder in (checkout, worktree):
+        os.utime(folder / "file", (1_000_000_000, 1_000_000_000))
+    before = [index.read_bytes() for index in indexes]
+
+    cli([*command, "--file", str(config_file)])
+
+    assert [index.read_bytes() for index in indexes] == before
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "1")
+    git(checkout, "status")
+    git(worktree, "status")
+    assert all(
+        index.read_bytes() != old for index, old in zip(indexes, before, strict=True)
+    ), "git had nothing to refresh, so this test proves nothing"
 
 
 def test_map_in_threads_stops_what_a_stopped_check_starts_next() -> None:

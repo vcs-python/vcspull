@@ -6,6 +6,7 @@ import argparse
 import builtins
 import io
 import logging
+import os
 import pathlib
 import sys
 import textwrap
@@ -662,6 +663,9 @@ def cli(_args: builtins.list[str] | None = None) -> None:
         # An encoding without "✓" or "→" must not end a command halfway.
         if isinstance(stream, io.TextIOWrapper) and stream.errors == "strict":
             stream.reconfigure(errors="replace")
+    # Without this, git status locks a checkout to refresh its index, and the user's
+    # own Git command, or another vcspull, finds it in use.
+    os.environ.setdefault("GIT_OPTIONAL_LOCKS", "0")
     try:
         with stop_on_termination():
             _run(_args)
