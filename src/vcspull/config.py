@@ -592,25 +592,38 @@ def find_home_config_files(
     return configs
 
 
-def find_default_config_file(cwd: pathlib.Path) -> pathlib.Path | None:
-    """Return the file that ``add``, ``discover``, ``fmt``, and ``migrate`` edit.
+def find_default_config_file(cwd: pathlib.Path | None) -> pathlib.Path | None:
+    """Return the file that a command edits if ``--file`` names none.
 
-    That is the home file or, without one, the project file in *cwd*.
+    That is the home file, else the project file in *cwd*, else the only file in the
+    user's config directory. ``import`` passes no *cwd*, as it leaves projects alone.
 
     Raises
     ------
     vcspull.exc.MultipleConfigError
-        When more than one home file exists.
+        When there is no telling which of several files is meant.
 
     Examples
     --------
     >>> with getfixture("monkeypatch").context() as patch:
     ...     patch.setenv("HOME", str(tmp_path / "home"))
+    ...     patch.setenv("VCSPULL_CONFIGDIR", str(tmp_path))
+    ...     (tmp_path / "work.yaml").touch()
+    ...     print(find_default_config_file(tmp_path).name)
     ...     (tmp_path / ".vcspull.yml").touch()
-    ...     find_default_config_file(tmp_path).name
-    '.vcspull.yml'
+    ...     print(find_default_config_file(tmp_path).name)
+    work.yaml
+    .vcspull.yml
     """
-    files = find_home_config_files() or scopes.project_files_in(cwd)
+    if home_files := find_home_config_files():
+        return home_files[0]
+    if cwd is not None and (project_files := scopes.project_files_in(cwd)):
+        return project_files[0]
+    files = scopes.user_dir_files()
+    if len(files) > 1:
+        names = ", ".join(str(PrivatePath(path)) for path in files)
+        msg = f"found several config files; pass one with --file: {names}"
+        raise exc.MultipleConfigError(msg)
     return files[0] if files else None
 
 

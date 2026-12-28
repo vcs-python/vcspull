@@ -17,6 +17,7 @@ import typing as t
 import yaml
 from libvcs.url.git import GitURL
 
+from vcspull import exc
 from vcspull._internal import preview, scopes
 from vcspull._internal.config_reader import (
     DuplicateAwareConfigReader,
@@ -210,7 +211,8 @@ def create_add_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help=(
             "path to config file to write "
-            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml, else the "
+            "one in ~/.config/vcspull/)"
         ),
     )
     parser.add_argument(
@@ -588,10 +590,14 @@ class ConfigFileResolution(t.NamedTuple):
         Config file to write to.
     creates_new_default : bool
         Whether writing creates a config file that did not exist yet.
+    problem : MultipleConfigError | None
+        Why no file can be chosen for a new entry. An alias for an entry that a file
+        already has goes into that file, so this is raised only for others.
     """
 
     path: pathlib.Path
     creates_new_default: bool
+    problem: exc.MultipleConfigError | None = None
 
 
 def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResolution:
@@ -610,11 +616,6 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
     -------
     ConfigFileResolution
         The file, and whether writing creates it.
-
-    Raises
-    ------
-    vcspull.exc.MultipleConfigError
-        When both home files exist and *config_file_path_str* does not say which.
 
     Examples
     --------
@@ -644,9 +645,13 @@ def _resolve_config_file(config_file_path_str: str | None) -> ConfigFileResoluti
             creates_new_default=False,
         )
 
-    if existing := find_default_config_file(pathlib.Path.cwd()):
-        return ConfigFileResolution(path=existing, creates_new_default=False)
     new_file = pathlib.Path.cwd() / ".vcspull.yaml"
+    try:
+        existing = find_default_config_file(pathlib.Path.cwd())
+    except exc.MultipleConfigError as error:
+        return ConfigFileResolution(new_file, creates_new_default=False, problem=error)
+    if existing:
+        return ConfigFileResolution(path=existing, creates_new_default=False)
     return ConfigFileResolution(
         path=new_file, creates_new_default=not new_file.is_symlink()
     )
@@ -2122,6 +2127,8 @@ def handle_add_command(args: argparse.Namespace) -> int:
     config_file_path = resolution.path
     explicit_arg = bool(getattr(args, "config", None))
     if not (found and configured is not None and configured.plan.target is not None):
+        if resolution.problem is not None:
+            raise resolution.problem
         _check_project_write_target(config_file_path, cwd=cwd, explicit=explicit_arg)
 
     override_name = getattr(args, "override_name", None)
@@ -2728,6 +2735,9 @@ def add_repo(
         if preflight.refusal:
             log.error("%s", preflight.refusal)
             return False
+
+    if resolution.problem is not None and not redirected:
+        raise resolution.problem
 
     attaching_existing = (
         alias is not None and preflight is not None and preflight.located is not None

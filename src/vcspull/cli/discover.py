@@ -171,7 +171,8 @@ def create_discover_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help=(
             "path to config file to write "
-            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml, else the "
+            "one in ~/.config/vcspull/)"
         ),
     )
     parser.add_argument(

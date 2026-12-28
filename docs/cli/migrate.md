@@ -61,7 +61,8 @@ Given:
 
 ## Writing changes
 
-Preview the rewrite first:
+Preview the rewrite first. Without `--file`, it reads
+{ref}`the file that commands edit <config-scopes-writing>`:
 
 ```console
 $ vcspull migrate --file ~/.vcspull.yaml

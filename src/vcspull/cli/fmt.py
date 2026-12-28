@@ -60,7 +60,8 @@ def create_fmt_subparser(parser: argparse.ArgumentParser) -> None:
         metavar="FILE",
         help=(
             "path to config file "
-            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml)"
+            "(default: ~/.vcspull.yaml or .json, else ./.vcspull.yaml, else the "
+            "one in ~/.config/vcspull/)"
         ),
     )
     parser.add_argument(
@@ -933,7 +934,7 @@ def format_config_file(
         else:
             log.error(
                 "%s✗%s No configuration file found at ~/.vcspull.yaml or "
-                "./.vcspull.yaml. Name one with --file.",
+                "./.vcspull.yaml, or in ~/.config/vcspull/. Name one with --file.",
                 Fore.RED,
                 Style.RESET_ALL,
             )

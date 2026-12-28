@@ -38,7 +38,7 @@ from vcspull.config import (
     check_alias_conflict,
     check_workspace_roots,
     conditional_checkouts,
-    find_home_config_files,
+    find_default_config_file,
     find_raw_entry_at_checkout,
     get_pin_reason,
     in_active_stack,
@@ -591,7 +591,10 @@ def _create_shared_parent() -> argparse.ArgumentParser:
         "--file",
         dest="config",
         metavar="FILE",
-        help="Config file to write to (default: ~/.vcspull.yaml or .json)",
+        help=(
+            "config file to write to (default: ~/.vcspull.yaml or .json, else the "
+            "one in ~/.config/vcspull/)"
+        ),
     )
     output_group.add_argument(
         "--dry-run",
@@ -754,11 +757,7 @@ def _resolve_config_file(config_path_str: str | None) -> pathlib.Path:
             raise ValueError(msg)
         return path
 
-    home_configs = find_home_config_files(filetype=["yaml", "json"])
-    if home_configs:
-        return home_configs[0]
-
-    return pathlib.Path.home() / ".vcspull.yaml"
+    return find_default_config_file(None) or pathlib.Path.home() / ".vcspull.yaml"
 
 
 # ---------------------------------------------------------------------------

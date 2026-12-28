@@ -142,7 +142,8 @@ becomes:
 
 ## Writing changes
 
-Run the formatter in preview mode first to inspect the adjustments:
+Run the formatter in preview mode first to inspect the adjustments. Without `--file`,
+it reads {ref}`the file that commands edit <config-scopes-writing>`:
 
 ```console
 $ vcspull fmt --file ~/.vcspull.yaml

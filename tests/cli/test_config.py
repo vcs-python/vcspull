@@ -404,7 +404,9 @@ def test_discover_and_add_guard_project_targets(
     assert hg_exc.value.code == 1
     assert "hg.ssh or hg.remote_cmd" in capsys.readouterr().err
 
+    # Without a file in the user directory either, they would start one here
     escaping.unlink()
+    (user_dir / "existing.json").unlink()
     with pytest.raises(SystemExit) as out_exc:
         cli(
             [
@@ -455,7 +457,6 @@ def test_discover_and_add_guard_project_targets(
     (scoped_cli.parent / ".vcspull.yaml").unlink()
     (scoped_cli / ".vcspull.yaml").unlink()
 
-    (user_dir / "existing.json").unlink()
     write_config(
         home / ".vcspull.yaml",
         "~/w/:\n  a: {repo: git+https://e.com/a, alias: x}\n  x: git+https://e.com/x\n",
@@ -2036,6 +2037,116 @@ def test_without_a_home_file_the_project_file_is_edited(
     assert [path.name for path in project.glob(".vcspull*")] == [name]
 
 
+_WRITERS = [
+    "add git+https://e.com/n.git -w ~/code/ --yes",
+    "discover ~/code --yes",
+    "fmt --write",
+    "migrate --write",
+]
+
+
+@pytest.fixture
+def user_dir(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Return the user's config directory, in a home with one checkout."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    found = str(tmp_path / "code" / "n")
+    subprocess.run(["git", "init", "--quiet", found], check=True)
+    remote = ["remote", "add", "origin", "https://e.com/n.git"]
+    subprocess.run(["git", "-C", found, *remote], check=True)
+    (tmp_path / "work").mkdir()
+    monkeypatch.chdir(tmp_path / "work")
+    directory = tmp_path / ".config" / "vcspull"
+    directory.mkdir(parents=True)
+    return directory
+
+
+_OLD_STYLE = "~/code/:\n  flask: {url: git+https://e.com/flask.git, rev: v1}\n"
+
+
+@pytest.mark.parametrize("command", _WRITERS)
+def test_the_only_file_in_the_user_directory_is_edited(
+    command: str,
+    user_dir: pathlib.Path,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``sync`` read the file, and ``add`` started another that it did not read."""
+    team = write_config(user_dir / "team.yaml", _OLD_STYLE)
+
+    with contextlib.suppress(SystemExit):
+        cli(command.split())
+
+    assert team.read_text(encoding="utf-8") != _OLD_STYLE
+    assert [*tmp_path.rglob("*.yaml")] == [team]
+    capsys.readouterr()
+    cli(["list", "--json"])
+    names = {repo["name"] for repo in json.loads(capsys.readouterr().out)}
+    assert names == ({"flask", "n"} if command[0] in "ad" else {"flask"})
+
+
+@pytest.mark.parametrize(
+    "command", [*_WRITERS, "import github someone -w ~/code/ --yes"]
+)
+def test_several_files_in_the_user_directory_are_named(
+    command: str,
+    user_dir: pathlib.Path,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Nothing says which one is meant, and a new file would not help."""
+    files = [write_config(user_dir / name, _OLD_STYLE) for name in ("a.yaml", "b.json")]
+
+    with pytest.raises(SystemExit) as error:
+        cli(command.split())
+
+    assert error.value.code == 1
+    assert (
+        "found several config files; pass one with --file: "
+        "~/.config/vcspull/a.yaml, ~/.config/vcspull/b.json\n"
+    ) in capsys.readouterr().err
+    assert {file.read_text(encoding="utf-8") for file in files} == {_OLD_STYLE}
+    assert not [*tmp_path.rglob(".vcspull*")]
+
+
+@pytest.mark.parametrize("command", _WRITERS)
+@pytest.mark.parametrize("place", [".vcspull.yaml", "work/.vcspull.yaml"])
+def test_the_home_and_the_project_file_come_before_the_user_directory(
+    command: str,
+    place: str,
+    user_dir: pathlib.Path,
+    tmp_path: pathlib.Path,
+) -> None:
+    """Whoever has one of these keeps the file that the commands edited before."""
+    others = [
+        write_config(user_dir / name, _OLD_STYLE) for name in ("a.yaml", "b.yaml")
+    ]
+    text = _OLD_STYLE.replace("~/code", "." if "work" in place else "~/code")
+    edited = write_config(tmp_path / place, text)
+
+    arguments = command.replace("~/code", ".") if "work" in place else command
+    if arguments.startswith("discover"):
+        (tmp_path / "code" / "n").rename(tmp_path / "work" / "n")
+        arguments = "discover . --yes" if "work" in place else "discover ~/work --yes"
+    with contextlib.suppress(SystemExit):
+        cli(arguments.split())
+
+    assert edited.read_text(encoding="utf-8") != text
+    assert {other.read_text(encoding="utf-8") for other in others} == {_OLD_STYLE}
+
+
+def test_an_alias_goes_into_the_file_that_has_the_entry(
+    user_dir: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """There is only one such file, however many there are."""
+    write_config(user_dir / "a.yaml", "~/other/: {jinja: git+https://e.com/j.git}\n")
+    team = write_config(user_dir / "b.yaml", "~/code/: {n: git+https://e.com/n.git}\n")
+
+    cli(["add", str(tmp_path / "code" / "n"), "--alias", "short", "--yes"])
+
+    assert "alias: short" in team.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("command", ["add", "discover", "fmt", "migrate", "import"])
 def test_help_names_both_home_files(
     command: str, capsys: pytest.CaptureFixture[str]
@@ -2046,6 +2157,7 @@ def test_help_names_both_home_files(
         cli([*arguments, "--help"])
     printed = " ".join(capsys.readouterr().out.split())
     assert "(default: ~/.vcspull.yaml or .json" in printed
+    assert "else the one in ~/.config/vcspull/)" in printed
 
 
 @pytest.mark.parametrize("command", ["list", "status", "fmt"])

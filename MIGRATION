@@ -150,6 +150,20 @@ $ vcspull fmt --file .vcspull.yaml --write
 vcspull now also reads `~/.vcspull.yml`. If you have more than one home file, every
 command stops and names them. Merge them into one and delete the others.
 
+### A configuration file in `~/.config/vcspull/`
+
+Without a home file and without a project file, {ref}`add <cli-add>`,
+{ref}`discover <cli-discover>`, {ref}`fmt <cli-fmt>`, {ref}`migrate <cli-migrate>`, and
+{ref}`import <cli-import>` now edit the only file in `~/.config/vcspull/`. `add` and
+`discover` used to create `./.vcspull.yaml`, and `import` created `~/.vcspull.yaml`. If
+the folder holds several files, the commands exit 1 until you name one:
+
+```console
+$ vcspull add https://github.com/pallets/flask.git \
+    --workspace ~/code/ \
+    --file ~/.config/vcspull/work.yaml
+```
+
 ### `ahead` and `behind` in `status --json`
 
 Both numbers now compare the checkout with `target_position`, which is what

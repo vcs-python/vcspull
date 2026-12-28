@@ -167,8 +167,9 @@ $ vcspull add ~/projects/libs/my-lib --file ~/.vcspull.yaml
   entry's key with `--name` (which writes no `path:`, so `sync` targets
   `<workspace_root>/<name>`).
 - `--dry-run` previews the update, while `--yes` skips the confirmation prompt.
-- `--file` is needed only until `~/.vcspull.yaml` exists: without a configuration file,
-  `add` writes one in the current directory.
+- `--file` is needed only until you have a configuration file: without one, `add`
+  creates `.vcspull.yaml` in the current directory. If you have several in
+  `~/.config/vcspull/`, name the one to edit.
 - Append `--no-merge` if you prefer to review duplicate workspace roots
   yourself instead of having vcspull merge them automatically.
 - Follow with `vcspull sync my-lib` to clone or update the working tree
@@ -186,7 +187,7 @@ $ vcspull discover ~/code \
 ```
 
 The scan shows each repository before import unless you opt into `--yes`.
-`--file` is needed only until `~/.vcspull.yaml` exists, as for `add`.
+`--file` is needed only until you have a configuration file, as for `add`.
 Each repository is added under the directory that holds it. Add
 `--workspace ~/code/` to put them all under one workspace root.
 Duplicate workspace roots are merged by default; include `--no-merge` to
