@@ -1732,6 +1732,12 @@ def _failure_hint(repo: ConfigDict, err_msg: str) -> str | None:
     "Commit or stash them, or carry them over with \
 'working_copy: {branch: BRANCH, sync: {dirty: preserve}}': \
 cd ~/code/flask && git status"
+    >>> _failure_hint(
+    ...     {**repo, "url": "git+https://example.com/flask.git"},
+    ...     "fatal: could not read Username for 'https://example.com'",
+    ... )
+    'Servers also ask for a login if a repository is gone, renamed, or private. \
+Check its URL: git ls-remote https://example.com/flask.git'
     >>> _failure_hint(repo, "fetch: timed out") is None
     True
     """
@@ -1784,6 +1790,12 @@ cd ~/code/flask && git status"
         return (
             f"{shell_path(inner)} is a checkout inside this one, and vcspull can't "
             f"sync around it. Move it out of {path}, then sync again."
+        )
+    if "could not read Username for" in err_msg:
+        url = mask_passwords(_extract_repo_url(repo) or "").removeprefix("git+")
+        return (
+            "Servers also ask for a login if a repository is gone, renamed, or "
+            f"private. Check its URL: git ls-remote {shlex.quote(url)}"
         )
     if "indexed restoration has unresolved conflicts" in err_msg:
         return f"Resolve them, and 'git add' the files: git -C {path} status"

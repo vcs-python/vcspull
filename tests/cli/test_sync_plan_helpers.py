@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections.abc as cabc
+import contextlib
 import dataclasses
 import json
 import os
@@ -1515,3 +1516,21 @@ def test_status_says_when_the_url_names_no_vcs(
     output = capsys.readouterr().out
     assert "cannot tell whether ssh://me@example.org/flask is Git" in output
     assert "sync will" not in output
+
+
+@pytest.mark.parametrize("command", ["sync --all --include-worktrees", "worktree sync"])
+def test_missing_worktree_branch_is_named(
+    command: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line held a git command and ``fatal: Needed a single revision``."""
+    _other, _checkout, config = _build_checkout(tmp_path)
+    with config.open("a", encoding="utf-8") as file:
+        file.write("    worktrees: [{dir: ../topic, branch: topic}]\n")
+    capsys.readouterr()
+
+    with contextlib.suppress(SystemExit):
+        cli([*command.split(), "--file", str(config)])
+
+    output = capsys.readouterr()
+    assert "(Branch 'topic' not found in repository at " in output.out + output.err
+    assert "rev-parse" not in output.out + output.err

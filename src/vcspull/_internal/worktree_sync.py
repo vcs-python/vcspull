@@ -990,8 +990,14 @@ def sync_worktree(
                 )
                 else WorktreeAction.ERROR
             )
+            missing = exc.WorktreeRefNotFoundError(
+                entry.ref_value, entry.ref_type, str(repo_path)
+            )
             entry.error = "; ".join(
-                f"{error.step}: {error.message}" for error in result.errors
+                str(missing)
+                if error.step == "target" and "git rev-parse --verify" in error.message
+                else f"{error.step}: {error.message}"
+                for error in result.errors
             )
             entry.detail = entry.error
         else:
