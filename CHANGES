@@ -66,6 +66,13 @@ before they write the entry.
 `path: ~deploy/app` in another config file made {ref}`cli-discover` exit with an error on
 a machine without that user. Only commands that need the folder do that now.
 
+### Documentation
+
+#### Recordings of the commands (#560)
+
+Most pages of the {ref}`CLI reference <cli>` now start with a short recording of the
+command. {ref}`cli-sync` has one on the front page and in the README too.
+
 ## vcspull v1.75.0 (2026-12-28)
 
 vcspull v1.75.0 ships repository groups and per-machine conditions.
