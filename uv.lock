@@ -1846,7 +1846,7 @@ wheels = [
 
 [[package]]
 name = "vcspull"
-version = "1.75.0a4"
+version = "1.75.0a5"
 source = { editable = "." }
 dependencies = [
     { name = "colorama" },
