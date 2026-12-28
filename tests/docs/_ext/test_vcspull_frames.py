@@ -15,6 +15,8 @@ from vcspull_console_lexer import VcspullConsoleLexer
 if t.TYPE_CHECKING:
     import pathlib
 
+    from vcspull_frames import Style
+
 STATUS = """\
 libvt-frame 2 5x24
 ┌────────────────────────┐
@@ -41,7 +43,7 @@ class FrameFixture(t.NamedTuple):
     test_id: str
     snapshot: str
     lines: tuple[str, ...] | None
-    styles: tuple[tuple[tuple[int, int, t.Any], ...], ...]
+    styles: tuple[tuple[Style, ...], ...]
 
 
 FRAME_FIXTURES: list[FrameFixture] = [
@@ -184,7 +186,7 @@ def test_parse_frame(
     test_id: str,
     snapshot: str,
     lines: tuple[str, ...] | None,
-    styles: tuple[tuple[tuple[int, int, t.Any], ...], ...],
+    styles: tuple[tuple[Style, ...], ...],
 ) -> None:
     """A snapshot gives the lines of the screen and the styles of each."""
     frame = vcspull_frames.parse_frame(snapshot)

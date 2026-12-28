@@ -59,6 +59,8 @@ def style_token(foreground: str, attributes: Sequence[str]) -> _TokenType:
     Pygments names the CSS class of a token after it: ``Token.Vt.Green.Bold``
     gets ``-Vt``, ``-Vt-Green``, and ``-Vt-Green-Bold``.
 
+    Examples
+    --------
     >>> style_token("ansi:green", ["bold"])
     Token.Vt.Green.Bold
     >>> style_token("default", ["bold"])
@@ -76,7 +78,15 @@ def style_token(foreground: str, attributes: Sequence[str]) -> _TokenType:
 
 @dataclasses.dataclass(frozen=True)
 class Frame:
-    """The lines a terminal showed, and the styled runs of each line."""
+    """The lines a terminal showed, and the styled runs of each line.
+
+    Attributes
+    ----------
+    lines : tuple[str, ...]
+        The text of each line, without trailing blanks.
+    styles : tuple[tuple[Style, ...], ...]
+        The styled runs of each line, from left to right.
+    """
 
     lines: tuple[str, ...]
     styles: tuple[tuple[Style, ...], ...]
@@ -89,6 +99,8 @@ def parse_frame(text: str) -> Frame | None:
     another kind of snapshot, and for a frame with a character that is not one
     column wide: its columns would not be positions in the text.
 
+    Examples
+    --------
     >>> frame = parse_frame(
     ...     "libvt-frame 2 2x8\n┌────────┐\n│✓ flask │\n│        │\n└────────┘\n"
     ...     "row 0 used=7 written=7\nstyle 0,0:1 fg=ansi:green bg=default\n"
@@ -139,7 +151,15 @@ def parse_frame(text: str) -> Frame | None:
 
 
 def read_frames(path: pathlib.Path) -> dict[tuple[str, ...], Frame]:
-    """Return the frames in the syrupy snapshot file at *path*, by their lines."""
+    """Return the frames in the syrupy snapshot file at *path*, by their lines.
+
+    Examples
+    --------
+    >>> all(lines[0].startswith("$ ") for lines in read_frames(FRAMES))
+    True
+    >>> read_frames(FRAMES.with_name("missing.ambr"))
+    {}
+    """
     frames: dict[tuple[str, ...], Frame] = {}
     if not path.exists():
         return frames
@@ -153,14 +173,26 @@ def read_frames(path: pathlib.Path) -> dict[tuple[str, ...], Frame]:
 
 @functools.cache
 def _frames(path: pathlib.Path) -> dict[tuple[str, ...], Frame]:
+    """Return the frames at *path*, and read them once.
+
+    Examples
+    --------
+    >>> _frames(FRAMES) is _frames(FRAMES)
+    True
+    """
     return read_frames(path)
 
 
 def recorded_frame(session: str) -> Frame | None:
-    """Return the frame of *session*: the lines typed, then all they printed.
+    r"""Return the frame of *session*: the lines typed, then all they printed.
 
     The frame is the one whose lines are the session's, so an example that no
     longer says what its command prints has none.
+
+    Examples
+    --------
+    >>> recorded_frame("$ vcspull list\nnot what it prints\n") is None
+    True
     """
     lines = tuple(line.rstrip() for line in session.rstrip("\n").split("\n"))
     return _frames(FRAMES).get(lines)
@@ -172,6 +204,11 @@ def output_tokens(
     """Yield *output* with the *styles* of its lines.
 
     *start* is where *output* begins in the text being tokenized.
+
+    Examples
+    --------
+    >>> list(output_tokens([((0, 1, Token.Vt.Green),)], "✓ flask", 0))
+    [(0, Token.Vt.Green, '✓'), (1, Token.Text, ' flask')]
     """
     rows = output.splitlines(keepends=True)
     for row, runs in zip(rows, styles, strict=False):
@@ -192,7 +229,20 @@ def output_tokens(
 
 
 def note_frames(app: Sphinx, doctree: nodes.document) -> None:
-    """Have Sphinx read a page with a console example again after a new recording."""
+    """Have Sphinx read a page with a console example again after a new recording.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> from docutils.utils import new_document
+    >>> page = new_document("page")
+    >>> page += nodes.literal_block(language="vcspull-console")
+    >>> noted = []
+    >>> env = SimpleNamespace(note_dependency=noted.append)
+    >>> note_frames(SimpleNamespace(env=env), page)
+    >>> noted == [FRAMES]
+    True
+    """
     if any(
         block.get("language") == "vcspull-console"
         for block in doctree.findall(nodes.literal_block)
