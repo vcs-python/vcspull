@@ -1102,6 +1102,28 @@ def test_sync_cli_retains_recovery_outcome(
     assert event["update_state"] == "completed"
 
 
+def test_shell_command_after_is_deprecated(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Vcspull accepted the commands, and nothing said that it never runs them."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    entries = "".join(
+        f"  r{number}: {{repo: 'git+https://e.com/r', shell_command_after: make}}\n"
+        for number in range(6)
+    )
+    empty = "  z: {repo: 'git+https://e.com/z', shell_command_after: null}\n"
+    file = write_config(tmp_path / "repos.yaml", f"~/code/:\n{entries}{empty}")
+
+    assert len(load_configs([file])) == 7
+
+    affected = ", ".join(f"'~/code/' -> 'r{number}'" for number in range(5))
+    reason = "shell_command_after is deprecated, because vcspull never runs it"
+    message = f"~/repos.yaml: {reason}. Affected: {affected} (+1 more)"
+    assert caplog.messages == [message]
+
+
 @pytest.mark.parametrize("outcome", ["restored", "conflicted", "not deleted"])
 def test_sync_preserve_deletes_the_copy_of_restored_changes(
     outcome: str,

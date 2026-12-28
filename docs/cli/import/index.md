@@ -268,7 +268,7 @@ When syncing, vcspull replaces only the `repo` URL (migrating any legacy
 - `git`, `hg`, and `svn` backend blocks
 - `pin`, `pin_reason`, and `allow_overwrite`
 - `remotes`
-- `shell_command_after` (vcspull keeps it, but does not run it)
+- `shell_command_after` (deprecated, because vcspull never runs it)
 - `if`
 - `worktrees`
 
@@ -287,12 +287,12 @@ For example, given this config before the import:
     repo: "git+https://github.com/myorg/api-server.git"
     remotes:
       upstream: "git+https://github.com/upstream/api-server.git"
-    shell_command_after:
-      - make setup
+    groups:
+      - work
 ```
 
 After `vcspull import gh myorg --workspace ~/code/ --sync`, the `repo` URL
-is updated to SSH while `remotes` and `shell_command_after` are kept:
+is updated to SSH while `remotes` and `groups` are kept:
 
 ```yaml
 ~/code/:
@@ -300,8 +300,8 @@ is updated to SSH while `remotes` and `shell_command_after` are kept:
     repo: "git+git@github.com:myorg/api-server.git"
     remotes:
       upstream: "git+https://github.com/upstream/api-server.git"
-    shell_command_after:
-      - make setup
+    groups:
+      - work
 ```
 
 ### Provenance tracking

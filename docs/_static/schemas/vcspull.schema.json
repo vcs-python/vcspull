@@ -448,7 +448,7 @@
               "type": "null"
             }
           ],
-          "description": "Commands for other tools. vcspull keeps them and runs none of them.",
+          "description": "Deprecated: vcspull accepts these commands and never runs them.",
           "title": "Shell Command After"
         },
         "git": {

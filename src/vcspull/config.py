@@ -1512,23 +1512,30 @@ def _load_file_repos(
     if warn_legacy_options:
         legacy_entries = detect_legacy_repo_options(config_content)
         if legacy_entries:
-            preview_limit = 5
-            preview = ", ".join(
-                f"{label!r} -> {name!r}"
-                for label, name in legacy_entries[:preview_limit]
-            )
-            remaining = len(legacy_entries) - preview_limit
-            affected = f"{preview} (+{remaining} more)" if remaining > 0 else preview
             warn(
                 "%s: legacy option locations are deprecated; move targets to "
                 "working_copy and backend options to git/hg/svn "
                 "(run 'vcspull migrate --write'). Affected: %s",
                 PrivatePath(file),
-                affected,
+                _preview_entries(legacy_entries),
                 extra={
                     "vcspull_config_path": str(file),
                     "vcspull_legacy_count": len(legacy_entries),
                 },
+            )
+        commands = [
+            (label, name)
+            for label, repos in config_content.items()
+            if isinstance(repos, dict)
+            for name, entry in repos.items()
+            if isinstance(entry, dict) and entry.get("shell_command_after")
+        ]
+        if commands:
+            warn(
+                "%s: shell_command_after is deprecated, because vcspull never runs "
+                "it. Affected: %s",
+                PrivatePath(file),
+                _preview_entries(commands),
             )
 
     if problem := misplaced_conditions(config_content.items()):
@@ -4516,6 +4523,17 @@ def migrate_repo_entry(
             merged.update(canonical)
             new_entry[backend] = merged
     return new_entry != entry, new_entry
+
+
+def _preview_entries(entries: Sequence[tuple[str, str]], limit: int = 5) -> str:
+    """Name the first entries, each with its workspace root, and count the others.
+
+    >>> _preview_entries([("~/code/", "flask"), ("~/code/", "click")], limit=1)
+    "'~/code/' -> 'flask' (+1 more)"
+    """
+    preview = ", ".join(f"{label!r} -> {name!r}" for label, name in entries[:limit])
+    more = len(entries) - limit
+    return f"{preview} (+{more} more)" if more > 0 else preview
 
 
 def detect_legacy_repo_options(raw_config: t.Any) -> list[tuple[str, str]]:
