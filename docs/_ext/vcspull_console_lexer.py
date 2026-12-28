@@ -12,6 +12,7 @@ import typing as t
 from pygments.lexer import Lexer
 from pygments.lexers.shell import BashSessionLexer
 from pygments.token import Generic
+from vcspull_frames import output_tokens, recorded_frame
 from vcspull_output_lexer import VcspullOutputLexer
 
 if t.TYPE_CHECKING:
@@ -25,6 +26,7 @@ class VcspullConsoleLexer(Lexer):
 
     BashSessionLexer recognizes shell commands and continuations.
     VcspullOutputLexer highlights the output between those commands.
+    A session recorded in a terminal has the colours it had there instead.
 
     Examples
     --------
@@ -71,6 +73,11 @@ class VcspullConsoleLexer(Lexer):
         session = BashSessionLexer(**self.options)
         session._ps1rgx = self._ps1rgx
         shell: Lexer = session
+        if (frame := recorded_frame(text)) is not None:
+            command = text.partition("\n")[0] + "\n"
+            yield from shell.get_tokens_unprocessed(command)
+            yield from output_tokens(frame, text[len(command) :], len(command))
+            return
         output = VcspullOutputLexer(**self.options)
         for start, token, value in shell.get_tokens_unprocessed(text):
             if token is Generic.Output:

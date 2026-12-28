@@ -1,0 +1,261 @@
+"""Tests for reading recorded terminal frames and colouring examples from them."""
+
+from __future__ import annotations
+
+import textwrap
+import typing as t
+
+import pytest
+import vcspull_frames
+from pygments.token import Token
+from vcspull_console_lexer import VcspullConsoleLexer
+
+if t.TYPE_CHECKING:
+    import pathlib
+
+STATUS = """\
+libvt-frame 2 5x24
+┌────────────────────────┐
+│$ vcspull status        │
+│✓ flask: up to date     │
+│                        │
+│Summary: 1 exist        │
+│                        │
+└────────────────────────┘
+row 0 used=16 written=16
+row 1 used=19 written=19
+style 1,0:1 fg=ansi:green bg=default
+style 1,2:7 fg=ansi:cyan bg=default
+style 1,9:19 fg=ansi:green bg=default
+row 3 used=16 written=16
+style 3,0:8 fg=ansi:cyan bg=default bold
+cursor 4,0 block visible
+"""
+
+
+class FrameFixture(t.NamedTuple):
+    """A snapshot and the frame it holds."""
+
+    test_id: str
+    snapshot: str
+    lines: tuple[str, ...] | None
+    styles: tuple[tuple[tuple[int, int, t.Any], ...], ...]
+
+
+FRAME_FIXTURES: list[FrameFixture] = [
+    FrameFixture(
+        test_id="colours_and_blank_rows",
+        snapshot=STATUS,
+        lines=("$ vcspull status", "✓ flask: up to date", "", "Summary: 1 exist"),
+        styles=(
+            (),
+            (
+                (0, 1, Token.Vt.Green),
+                (2, 7, Token.Vt.Cyan),
+                (9, 19, Token.Vt.Green),
+            ),
+            (),
+            ((0, 8, Token.Vt.Cyan.Bold),),
+        ),
+    ),
+    FrameFixture(
+        test_id="wrapped_line_is_one_line",
+        snapshot="""\
+libvt-frame 2 3x8
+┌────────┐
+│✗ flask:│↪
+│ missing│
+│        │
+└────────┘
+row 0 used=8 written=8
+style 0,0:1 fg=ansi:red bg=default
+row 1 used=8 written=8
+style 1,1:8 fg=ansi:red bg=default
+""",
+        lines=("✗ flask: missing",),
+        styles=(((0, 1, Token.Vt.Red), (9, 16, Token.Vt.Red)),),
+    ),
+    FrameFixture(
+        test_id="other_colours_are_default",
+        snapshot="""\
+libvt-frame 2 1x8
+┌────────┐
+│ab      │
+└────────┘
+style 0,0:1 fg=indexed:208 bg=default
+style 0,1:2 fg=rgb:#ff0000 bg=default dim
+""",
+        lines=("ab",),
+        styles=(((1, 2, Token.Vt.Default.Dim),),),
+    ),
+    FrameFixture(
+        test_id="wide_glyph",
+        snapshot="""\
+libvt-frame 2 1x8
+┌────────┐
+│漢 ok   │
+└────────┘
+cell 0,0 width=2 role=wide
+cell 0,1 width=0 role=continuation
+style 0,0:2 fg=ansi:green bg=default
+""",
+        lines=None,
+        styles=(),
+    ),
+    FrameFixture(
+        test_id="combining_mark",
+        snapshot="libvt-frame 2 1x8\n┌────────┐\n│e\u0301 ok   │\n└────────┘\n",
+        lines=None,
+        styles=(),
+    ),
+    FrameFixture(
+        test_id="another_kind_of_snapshot",
+        snapshot="cursor: 3,61 block hidden -> 9,0 block visible\n",
+        lines=None,
+        styles=(),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    list(FrameFixture._fields),
+    FRAME_FIXTURES,
+    ids=[fixture.test_id for fixture in FRAME_FIXTURES],
+)
+def test_parse_frame(
+    test_id: str,
+    snapshot: str,
+    lines: tuple[str, ...] | None,
+    styles: tuple[tuple[tuple[int, int, t.Any], ...], ...],
+) -> None:
+    """A snapshot gives the lines of the screen and the styles of each."""
+    frame = vcspull_frames.parse_frame(snapshot)
+
+    if lines is None:
+        assert frame is None
+    else:
+        assert frame == vcspull_frames.Frame(lines, styles)
+
+
+def _record(path: pathlib.Path, *snapshots: str) -> None:
+    """Write *snapshots* to *path* as syrupy stores them."""
+    path.write_text(
+        "# serializer version: 1\n"
+        + "".join(
+            f"# name: test_frame[{number}]\n{textwrap.indent(snapshot, '  ')}# ---\n"
+            for number, snapshot in enumerate(snapshots)
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.fixture
+def recorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Record the ``STATUS`` session, beside a snapshot that is not a frame."""
+    path = tmp_path / "frames.ambr"
+    _record(path, STATUS, "cursor: 0,0 block hidden -> 1,0 block visible\n")
+    monkeypatch.setattr(vcspull_frames, "FRAMES", path)
+
+
+def test_read_frames_skips_other_snapshots(
+    recorded: None,
+) -> None:
+    """Only the frames of a snapshot file are read."""
+    frames = vcspull_frames.read_frames(vcspull_frames.FRAMES)
+
+    assert list(frames) == [
+        ("$ vcspull status", "✓ flask: up to date", "", "Summary: 1 exist")
+    ]
+
+
+def test_read_frames_without_a_file(tmp_path: pathlib.Path) -> None:
+    """A checkout with no recordings has no frames."""
+    assert vcspull_frames.read_frames(tmp_path / "missing.ambr") == {}
+
+
+SESSION = "$ vcspull status\n✓ flask: up to date\n\nSummary: 1 exist\n"
+
+
+def test_recorded_session_has_the_colours_of_its_frame(recorded: None) -> None:
+    """The lexer gives a recorded session the styles the terminal showed."""
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(SESSION))
+
+    assert "".join(value for _, _, value in tokens) == SESSION
+    assert all(SESSION.startswith(value, start) for start, _, value in tokens)
+    assert [(token, value) for _, token, value in tokens[:2]] == [
+        (Token.Generic.Prompt, "$ "),
+        (Token.Text, "vcspull"),
+    ]
+    assert [(token, value) for _, token, value in tokens if token in Token.Vt] == [
+        (Token.Vt.Green, "✓"),
+        (Token.Vt.Cyan, "flask"),
+        (Token.Vt.Green, "up to date"),
+        (Token.Vt.Cyan.Bold, "Summary:"),
+    ]
+
+
+class UnrecordedFixture(t.NamedTuple):
+    """A session that differs from the recorded one."""
+
+    test_id: str
+    session: str
+
+
+UNRECORDED_FIXTURES: list[UnrecordedFixture] = [
+    UnrecordedFixture("another_command", SESSION.replace("status", "status -v")),
+    UnrecordedFixture("another_word", SESSION.replace("1 exist", "2 exist")),
+    UnrecordedFixture("a_line_less", SESSION.rpartition("Summary")[0]),
+    UnrecordedFixture("a_line_more", SESSION + "Tip: run sync\n"),
+]
+
+
+@pytest.mark.parametrize(
+    list(UnrecordedFixture._fields),
+    UNRECORDED_FIXTURES,
+    ids=[fixture.test_id for fixture in UNRECORDED_FIXTURES],
+)
+def test_changed_session_is_coloured_by_pattern(
+    test_id: str,
+    session: str,
+    recorded: None,
+) -> None:
+    """A session that is not word for word the recorded one has no frame."""
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(session))
+
+    assert "".join(value for _, _, value in tokens) == session
+    assert not [token for _, token, _ in tokens if token in Token.Vt]
+    assert (Token.Generic.Inserted, "✓") in [
+        (token, value) for _, token, value in tokens
+    ]
+
+
+def test_trailing_blank_lines_keep_their_text(recorded: None) -> None:
+    """Text after the last recorded line is passed through."""
+    session = SESSION + "\n\n"
+
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed(session))
+
+    assert "".join(value for _, _, value in tokens) == session
+    assert all(session.startswith(value, start) for start, _, value in tokens)
+    assert Token.Vt.Cyan.Bold in [token for _, token, _ in tokens]
+
+
+def test_style_past_the_text_stops_at_the_end_of_the_line(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run that goes on over blank cells colours the text, not the newline."""
+    path = tmp_path / "frames.ambr"
+    _record(
+        path,
+        "libvt-frame 2 2x8\n┌────────┐\n│$ x     │\n│✓ ok    │\n└────────┘\n"
+        "style 1,0:6 fg=ansi:green bg=default\n",
+    )
+    monkeypatch.setattr(vcspull_frames, "FRAMES", path)
+
+    tokens = list(VcspullConsoleLexer().get_tokens_unprocessed("$ x\n✓ ok\n"))
+
+    assert [(token, value) for _, token, value in tokens[-2:]] == [
+        (Token.Vt.Green, "✓ ok"),
+        (Token.Text, "\n"),
+    ]
