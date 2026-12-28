@@ -177,6 +177,11 @@ not with the upstream branch, and are there without `--detailed`.
 {func}`~vcspull.config.filter_repos` returned a repository twice if it matched both
 `path` and `name`.
 
+### Dependencies
+
+Minimum `libvcs>=0.48.1` (was `>=0.48.0`). libvcs 0.48.1 updates a Git repository that
+has other checkouts in ignored folders (#667).
+
 ### What's new
 
 #### Repository groups (#644)
@@ -258,6 +263,13 @@ next repository, or created a worktree, through that link. It now refuses to.
 
 If a folder on the way to a checkout was a symbolic link, such as `~/code` to another
 disk, no repository there could be synced: `unsafe symlink in recovery path`.
+
+#### `sync` works around checkouts in ignored folders (#667)
+
+A worktree in `.claude/worktrees/`, a dependency in `build/`, or any other checkout in a
+folder that Git ignores made every sync of the repository around it fail. {ref}`cli-sync`
+now updates the repository and leaves the inner checkout alone. For one in a folder that
+Git does not ignore, the error says that ignoring it helps.
 
 #### `git.depth` works with branches, tags, and worktrees (#629)
 
@@ -557,7 +569,7 @@ commands of git, Mercurial, or Subversion. If a revision is missing from a clone
 #### `sync` says why a checkout cannot be updated
 
 - `sync` and `sync --dry-run` name a worktree or another checkout inside the one to
-  update, which libvcs refuses to work around. The dry run used to promise an update.
+  update, if it is one that stops the sync. The dry run used to promise an update.
 - Both say if a merge, rebase, or cherry-pick is unfinished, and so does
   {ref}`cli-status`.
 - If your branch and the server's have diverged, the advice names the right ones, also
