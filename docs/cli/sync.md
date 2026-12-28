@@ -407,9 +407,8 @@ released through libvcs; a failed operation never deletes it.
 ### Checkouts that sync leaves alone
 
 Whatever the policy, `sync` stops at a checkout that is in the middle of a merge,
-rebase, or cherry-pick, and at one with another checkout inside it. Submodules are
-fine; a worktree in a subfolder is not, even if Git ignores the folder. The error
-names it, and `--dry-run` lists such a checkout as blocked:
+rebase, or cherry-pick, and at one with another checkout inside it. The error names
+it, and `--dry-run` lists such a checkout as blocked:
 
 ```vcspull-console
 $ vcspull sync --dry-run flask
@@ -420,6 +419,18 @@ Plan: 0 to clone (+), 0 to update (~), 0 unchanged (✓), 1 blocked (⚠), 0 err
 Tip: run without --dry-run to apply.
 Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
+
+Submodules are fine, and so is a checkout in a folder that Git ignores, such as a
+worktree in `.claude/worktrees/` or a dependency in `build/`. To sync around the
+worktree above, let Git ignore its folder:
+
+```console
+$ echo "/trees/" >> ~/code/flask/.git/info/exclude
+```
+
+`sync` still stops if the new version has a file in the place of the inner checkout,
+and if `dirty: discard` would discard local changes, because Git could then delete
+the ignored folder. It also stops at any checkout inside a Mercurial or Subversion one.
 
 ## JSON and NDJSON output
 

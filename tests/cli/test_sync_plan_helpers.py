@@ -164,9 +164,10 @@ def _build_state(checkout: pathlib.Path, other: pathlib.Path, state: str) -> Non
         commit(checkout, "mine")
     if "dirty" in state:
         (checkout / "file").write_text("changed", encoding="utf-8")
-    if state == "worktree inside":
-        with (checkout / ".git" / "info" / "exclude").open("a") as file:
-            file.write("trees/\n")
+    if "worktree inside" in state:
+        if "ignored" in state:
+            with (checkout / ".git" / "info" / "exclude").open("a") as file:
+                file.write("trees/\n")
         _git(checkout, "worktree", "add", "--quiet", "--detach", "trees/fix")
     if state == "unfinished cherry-pick":
         _git(checkout, "checkout", "--quiet", "-b", "topic", "v1")
@@ -290,6 +291,20 @@ PREVIEW_FIXTURES = [
         "has another checkout inside: trees/fix",
     ),
     PreviewFixture(
+        "ignored-worktree-inside",
+        "behind, ignored worktree inside",
+        "",
+        _UPDATE,
+        "behind by 1",
+    ),
+    PreviewFixture(
+        "ignored-worktree-inside-preserve",
+        "dirty behind, ignored worktree inside",
+        _PRESERVE,
+        _UPDATE,
+        "preserve local changes during update",
+    ),
+    PreviewFixture(
         "cherry-pick",
         "unfinished cherry-pick",
         "",
@@ -356,7 +371,7 @@ def test_preview_says_what_sync_does(
     assert preview_fails is sync_fails
     if action in {_SAME, _BLOCKED, _ERROR}:
         assert head() == before
-    elif state != "dirty behind" or test_id == "dirty-preserve":
+    elif "dirty behind" not in state or "preserve" in test_id:
         assert head() != before
     output = capsys.readouterr().out
     assert ("no branch or tag holds" in output) is ("no branch or tag" in detail)
@@ -373,7 +388,7 @@ def test_preview_says_what_sync_does(
         ("ahead behind", "git -C CHECKOUT rebase origin/main"),
         ("folder with files", "CHECKOUT is not a checkout. Move it away"),
         ("on another branch", "This branch has no matching remote branch."),
-        ("worktree inside", "CHECKOUT/trees/fix is a checkout inside this one"),
+        ("worktree inside", "Let Git ignore its folder, or move it out of CHECKOUT"),
         ("unfinished cherry-pick", "(cherry-pick in progress): git -C CHECKOUT status"),
     ],
 )
@@ -1434,24 +1449,80 @@ def test_preview_of_a_subversion_checkout(
         assert sorted(checkout.iterdir()) == before, "svn checked out into the folder"
 
 
-@pytest.mark.parametrize("folder", ["ignored/deep", "untracked", "mercurial"])
-def test_plan_finds_a_checkout_in_any_folder(
-    folder: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Sync stops at a checkout inside another one, in an ignored folder too."""
-    _other, checkout, config = _build_checkout(tmp_path)
-    (checkout / ".git" / "info" / "exclude").write_text("ignored/\n", encoding="utf-8")
+def _add_inner_checkout(checkout: pathlib.Path, folder: str) -> pathlib.Path:
+    """Put a checkout in a folder of another one, and return its folder."""
     inner = checkout / folder
-    if folder == "mercurial":
+    if "mercurial" in folder:
         (inner / ".hg").mkdir(parents=True)
         (inner / ".hg" / "requires").write_text("", encoding="utf-8")
     else:
-        _git(tmp_path, "init", "--quiet", str(inner))
+        _git(checkout, "init", "--quiet", str(inner))
+    return inner
+
+
+@pytest.mark.parametrize("folder", ["untracked", "deep/mercurial"])
+def test_plan_finds_a_checkout_that_sync_stops_at(
+    folder: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git may remove or overwrite a checkout in a folder that it does not ignore."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    inner = _add_inner_checkout(checkout, folder)
+    command = ["sync", "--all", "--file", str(config)]
     capsys.readouterr()
 
-    cli(["sync", "--dry-run", "--all", "--file", str(config)])
-
+    cli([*command, "--dry-run"])
     assert f"has another checkout inside: {folder}\n" in capsys.readouterr().out
+
+    cli(command)
+    assert f"{inner} is a checkout inside this one" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("folder", ["ignored/git", "ignored/mercurial"])
+def test_sync_works_around_a_checkout_in_an_ignored_folder(
+    folder: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Agents and build tools keep checkouts in folders that Git ignores."""
+    other, checkout, config = _build_checkout(tmp_path)
+    (checkout / ".git" / "info" / "exclude").write_text("ignored/\n", encoding="utf-8")
+    inner = _add_inner_checkout(checkout, folder)
+    (inner / "work").write_text("mine", encoding="utf-8")
+    _build_state(checkout, other, "behind")
+    command = ["sync", "--all", "--file", str(config)]
+    capsys.readouterr()
+
+    cli([*command, "--dry-run", "--fetch"])
+    assert "~ flask" in capsys.readouterr().out
+
+    cli(command)
+    assert "✓ Synced flask" in capsys.readouterr().out
+    assert (checkout / "theirs").exists()
+    assert (inner / "work").read_text(encoding="utf-8") == "mine"
+
+
+def test_discard_stops_at_a_checkout_in_an_ignored_folder(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Discarding may drop the rule that ignores the folder, and then delete it."""
+    _other, checkout, config = _build_checkout(tmp_path)
+    with config.open("a", encoding="utf-8") as file:
+        file.write("    working_copy: {branch: main, sync: {dirty: discard}}\n")
+    (checkout / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    inner = _add_inner_checkout(checkout, "ignored/mercurial")
+    command = ["sync", "--all", "--file", str(config)]
+    capsys.readouterr()
+
+    cli([*command, "--dry-run"])
+    detail = "has another checkout inside: ignored/mercurial\n"
+    assert detail in capsys.readouterr().out
+
+    cli([*command, "--yes"])
+    assert "discarding local changes could delete it" in capsys.readouterr().err
+    assert (inner / ".hg").exists()
+
+    (checkout / ".gitignore").unlink()
+    (checkout / ".git" / "info" / "exclude").write_text("ignored/\n", encoding="utf-8")
+    cli([*command, "--dry-run"])
+    assert detail not in capsys.readouterr().out
 
 
 def test_plan_gives_a_large_checkout_time(

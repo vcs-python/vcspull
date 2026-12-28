@@ -48,6 +48,7 @@ from vcspull._internal.sync import (
     find_obstacle,
     foresee_inner_checkout,
     format_recovery_lines,
+    ignored_folders,
     read_position,
     remote_changes,
     require_discard_authorization,
@@ -538,11 +539,14 @@ def _check_switch(
     return PlanAction.UPDATE, detail
 
 
-def _refusal(repo_path: pathlib.Path) -> str | None:
+def _refusal(repo_path: pathlib.Path, status: StatusResult) -> str | None:
     """Say why sync won't touch a checkout, wherever the config wants it."""
     if unfinished := unfinished_git_command(repo_path):
         return unfinished
-    if inner := foresee_inner_checkout(repo_path):
+    policy = status["policy"]
+    discards = policy is not None and policy["dirty"] == "discard"
+    discards = discards and status["clean"] is False
+    if inner := foresee_inner_checkout(repo_path, discards=discards):
         return f"has another checkout inside: {inner.relative_to(repo_path)}"
     return None
 
@@ -605,7 +609,7 @@ def _build_plan_entry(
             action, detail = _check_switch(repo_path, status, detail)
         if changes:
             action, detail = _add_remote_changes(status, action, detail, changes)
-        if status["vcs"] is not None and (reason := _refusal(repo_path)):
+        if status["vcs"] is not None and (reason := _refusal(repo_path, status)):
             action, detail = PlanAction.BLOCKED, reason
 
     position = status.get("position")
@@ -1786,10 +1790,19 @@ Check its URL: git ls-remote https://example.com/flask.git'
                 f"git -C {path} config remote.{name}.skipFetchAll true"
             )
     if "nested repository prevents" in err_msg:
+        ignored = ignored_folders(repo_path)
+        if inner := find_inner_checkout(repo_path, skip=ignored):
+            ways = f"Move it out of {path}"
+            if (repo_path / ".git").exists():
+                ways = f"Let Git ignore its folder, or move it out of {path}"
+            return (
+                f"{shell_path(inner)} is a checkout inside this one, and vcspull "
+                f"can't sync around it. {ways}, then sync again."
+            )
         inner = find_inner_checkout(repo_path) or repo_path / "..."
         return (
-            f"{shell_path(inner)} is a checkout inside this one, and vcspull can't "
-            f"sync around it. Move it out of {path}, then sync again."
+            f"{shell_path(inner)} is a checkout inside this one, and discarding local "
+            f"changes could delete it. Commit or stash them, then sync again."
         )
     if "could not read Username for" in err_msg:
         url = mask_passwords(_extract_repo_url(repo) or "").removeprefix("git+")

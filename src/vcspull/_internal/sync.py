@@ -527,14 +527,41 @@ def unfinished_git_command(repo_path: pathlib.Path) -> str | None:
 _METADATA: t.Final = frozenset({".git", ".hg", ".svn"})
 
 
-def find_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
+def ignored_folders(repo_path: pathlib.Path) -> set[pathlib.Path]:
+    """Return the ignored folders of a git checkout that hold no tracked file.
+
+    libvcs works around another checkout in one of them. Mercurial and Subversion
+    checkouts have none, because libvcs stops at any checkout inside those.
+    """
+    if not (repo_path / ".git").exists():
+        return set()
+    options = ["--others", "--ignored", "--exclude-standard", "--directory", "-z"]
+    listing = subprocess.run(
+        ["git", "ls-files", *options],
+        cwd=repo_path,
+        capture_output=True,
+        check=False,
+    ).stdout
+    return {
+        repo_path / os.fsdecode(entry)
+        for entry in listing.split(b"\0")
+        if entry.endswith(b"/")
+    }
+
+
+def find_inner_checkout(
+    repo_path: pathlib.Path, *, skip: collections.abc.Set[pathlib.Path] = frozenset()
+) -> pathlib.Path | None:
     """Return a checkout inside *repo_path* that isn't one of its git submodules.
 
-    libvcs refuses to sync a checkout with another one inside it, ignored or not.
+    Folders in *skip* are not searched.
     """
     submodules: set[pathlib.Path] | None = None
     for folder, dirs, files in os.walk(repo_path):
         path = pathlib.Path(folder)
+        if path in skip:
+            dirs.clear()
+            continue
         found = _METADATA.intersection(dirs) or _METADATA.intersection(files)
         if path != repo_path and found:
             if submodules is None:
@@ -546,8 +573,32 @@ def find_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
-def foresee_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
-    """Return what `find_inner_checkout` finds, fast enough for a plan.
+def _listed_checkout(entry: bytes) -> bytes | None:
+    """Return the checkout that an entry of ``git ls-files --others`` is part of.
+
+    >>> _listed_checkout(b"build/lib/")  # git does not look into another repository
+    b'build/lib/'
+    >>> _listed_checkout(b"build/lib/.hg/requires")
+    b'build/lib'
+    >>> _listed_checkout(b"build/lib.o") is None
+    True
+    """
+    if entry.endswith(b"/"):
+        return entry
+    for metadata in (b"/.hg/", b"/.svn/"):
+        folder, found, _file = entry.partition(metadata)
+        if found:
+            return folder
+    return None
+
+
+def foresee_inner_checkout(
+    repo_path: pathlib.Path, *, discards: bool = False
+) -> pathlib.Path | None:
+    """Return the checkout inside *repo_path* that sync will stop at, if any.
+
+    Sync works around one in an ignored folder, unless it *discards* local changes.
+    That may drop the rule that ignores the folder, and then delete the folder.
 
     A plan reads many checkouts at once, and Python's threads slow each other down
     when they list folders. Git lists the files of its checkouts much faster. It
@@ -562,13 +613,16 @@ def foresee_inner_checkout(repo_path: pathlib.Path) -> pathlib.Path | None:
         capture_output=True,
         check=False,
     ).stdout
+    ignored: set[pathlib.Path] | None = set() if discards else None
     for entry in listing.split(b"\0"):
-        if entry.endswith(b"/"):  # git does not look into another repository
-            return repo_path / os.fsdecode(entry)
-        for metadata in (b"/.hg/", b"/.svn/"):
-            folder, found, _file = entry.partition(metadata)
-            if found:
-                return repo_path / os.fsdecode(folder)
+        folder = _listed_checkout(entry)
+        if folder is None:
+            continue
+        if ignored is None:
+            ignored = ignored_folders(repo_path)
+        inner = repo_path / os.fsdecode(folder)
+        if ignored.isdisjoint((inner, *inner.parents)):
+            return inner
     return None
 
 
