@@ -260,6 +260,14 @@ file. `sync httpx` finds a repository whose name starts with `http`, `git`, `hg`
 `vcspull add hg+https://…` and `vcspull add svn+https://…` record the entry. They used
 to look for a folder of that name.
 
+#### `vcspull facts` shows what `if:` compares (#663)
+
+{ref}`cli-facts` prints the hostname, username, and Unix groups of this machine as
+YAML that you can paste under `if:`. It names the variables that your conditions
+compare and says whether each is set, never its value. For scripts,
+`vcspull facts hostname` prints one value, and `--json` and `--ndjson` print an
+object.
+
 ### Fixes
 
 #### A cloned symbolic link cannot lead out of a project
