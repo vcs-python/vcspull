@@ -53,3 +53,40 @@ body[data-theme="dark"] {
 .highlight .-Vt-Cyan { color: var(--terminal-cyan); }
 .highlight .-Vt[class*="-Bold"] { font-weight: 700; }
 .highlight .-Vt[class*="-Dim"] { opacity: 0.7; }
+
+/*
+ * Help pages. The theme colours a usage block and an option list from its own
+ * variables; these point them at the colours above, which `--help` prints in
+ * on a terminal. The selectors are the ones the theme sets its variables on,
+ * so that the values hold in both themes.
+ */
+
+body,
+body[data-theme="dark"],
+body[data-theme="light"],
+body:not([data-theme="light"]) {
+	--gp-sphinx-argparse-usage-label: var(--terminal-blue);
+	--gp-sphinx-argparse-command: var(--terminal-magenta);
+	--gp-sphinx-argparse-subcommand: var(--terminal-green);
+	--gp-sphinx-argparse-option: var(--terminal-cyan);
+	--gp-sphinx-argparse-metavar: var(--terminal-yellow);
+	--gp-sphinx-argparse-choice: var(--terminal-yellow);
+}
+
+/* A short option is green on a terminal, and a long one cyan. */
+.argparse-usage .na,
+.argparse-argument-name .na {
+	color: var(--terminal-green);
+}
+
+/* A terminal prints the option list in bold, and nothing in italics. */
+.argparse-argument-name .nt,
+.argparse-argument-name .na,
+.argparse-argument-name .nv {
+	font-weight: 700;
+}
+
+.argparse-usage .nv,
+.argparse-argument-name .nv {
+	font-style: normal;
+}
