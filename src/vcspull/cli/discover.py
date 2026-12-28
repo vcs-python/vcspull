@@ -45,6 +45,7 @@ from vcspull.config import (
 )
 from vcspull.exc import VCSPullError
 from vcspull.types import ConfigDict
+from vcspull.validator import reserved_name_problem
 
 from ._colors import Colors, get_color_mode
 from ._output import ask
@@ -655,6 +656,16 @@ def discover_repos(
                     f" ({reason})" if reason else "",
                 )
             existing_repos.append((found, configured_in))
+        elif problem := reserved_name_problem(name):
+            log.warning(
+                "%s Skipping '%s' at %s: %s. Add it under another one with "
+                "'vcspull add %s --name NAME'.",
+                colors.warning("!"),
+                name,
+                PrivatePath(found.source),
+                problem,
+                shell_path(found.source),
+            )
         elif conflict := check_alias_conflict(
             raw_config,
             name,

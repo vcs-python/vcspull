@@ -198,9 +198,10 @@ $ vcspull import gh myuser \
 ```
 
 Every object has a `name`, a `workspace_root`, and an `action`: `add`, `update_url`,
-`prune`, `skip_unchanged`, `skip_existing`, or `skip_pinned`. Entries to prune are
-included, also with `--dry-run`. Neither format asks a question: without `--yes` or
-`--dry-run`, vcspull prints the plan, writes nothing, and exits 1.
+`prune`, `skip_unchanged`, `skip_existing`, `skip_pinned`, or `skip_reserved`, for a
+repository with {ref}`a name that conditions use <config-conditions-errors>`. Entries
+to prune are included, also with `--dry-run`. Neither format asks a question: without
+`--yes` or `--dry-run`, vcspull prints the plan, writes nothing, and exits 1.
 
 ## Dry runs and confirmation
 

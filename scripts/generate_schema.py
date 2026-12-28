@@ -20,13 +20,11 @@ from vcspull import types as vcspull_types
 from vcspull.validator import (
     ALIAS_MAX_LENGTH,
     ALIAS_PATTERN,
-    CONDITIONS,
     EXTRA_EXPLICIT_URL_PATTERNS,
+    RESERVED_NAMES,
 )
 
 if t.TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from libvcs._internal.types import VCSLiteral
     from libvcs.url.base import RuleMap
 
@@ -260,38 +258,10 @@ def build_schema() -> dict[str, t.Any]:
     workspace = schema["additionalProperties"]
     workspace["additionalProperties"] = {"anyOf": [url, ref("RepoEntryDict")]}
 
-    def holds(key: str, value: Mapping[str, object]) -> dict[str, object]:
-        """Match a mapping with this value under *key*."""
-        return {"required": [key], "properties": {key: value}}
-
-    # A condition outside an entry, such as `hostname: laptop` where a URL goes.
-    # Refused with `not`, because editors offer the names under `properties`.
-    # Repositories are told apart by the URL rules that the loader uses.
-    backend_names = ("git", "hg", "svn")
-    definitions["NotURL"] = {
-        "type": "string",
-        "not": {
-            "anyOf": [
-                *(ref(f"{name.title()}URL") for name in backend_names),
-                {"pattern": "://"},
-            ]
-        },
-    }
-    keys = ("if", *CONDITIONS)
-    workspace["not"] = {"anyOf": [holds(key, ref("NotURL")) for key in keys]}
-    schema["not"] = {
-        "anyOf": [
-            holds(
-                key,
-                {
-                    "type": ["object", "null"],
-                    "minProperties": 1,
-                    "additionalProperties": ref("NotURL"),
-                },
-            )
-            for key in keys
-        ]
-    }
+    # Outside an entry, one of these names is a condition in the wrong place.
+    not_reserved = {"not": {"enum": list(RESERVED_NAMES)}}
+    workspace["propertyNames"] = not_reserved
+    schema["propertyNames"] = not_reserved
 
     # Every entry of the root may be commented out.
     schema["additionalProperties"] = {"anyOf": [workspace, {"type": "null"}]}
@@ -494,6 +464,7 @@ def build_schema() -> dict[str, t.Any]:
         },
     )
 
+    backend_names = ("git", "hg", "svn")
     for name, patterns in url_predicates().items():
         definitions[f"{name.title()}URL"] = {
             "type": "string",

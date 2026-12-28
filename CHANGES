@@ -40,28 +40,30 @@ _Notes on upcoming releases will be added here_
 
 ### Breaking changes
 
-#### Conditions outside an entry are refused (#651)
+#### No repository can be called `env` or `if` (#679)
 
-`if`, `env`, `hostname`, `username`, and `unix_group` now name conditions. A
-workspace root or an entry with one of these names is refused if it holds no
-repository URL, because it looks like a misplaced condition. vcspull could never
-sync such an entry, but it loaded the file and synced the others. Remove the
-entry, or give it a URL that vcspull can clone.
+`if`, `env`, `hostname`, `username`, and `unix_group` now name conditions, and
+nothing else. vcspull refuses a file that has one of them as the name of a
+repository or as a workspace root. {ref}`cli-add` refuses such a name too, and
+{ref}`cli-discover` and {ref}`cli-import` skip the repository and say so.
+
+Give the repository another name. With `path:`, its checkout stays where it is. A
+folder of that name can still be a workspace root, written as `./env/`.
 
 Before:
 
 ```yaml
 ~/code/:
-  jq: git+https://github.com/jqlang/jq.git
-  env: /srv/git/env.git
+  env: git+https://github.com/example/env.git
 ```
 
 After 1.75.0:
 
 ```yaml
 ~/code/:
-  jq: git+https://github.com/jqlang/jq.git
-  env: git+file:///srv/git/env.git
+  env-files:
+    repo: git+https://github.com/example/env.git
+    path: ~/code/env
 ```
 
 #### `add` and `discover` ask only at a terminal (#603)

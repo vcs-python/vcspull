@@ -58,6 +58,7 @@ from vcspull.config import (
 from vcspull.exc import MultipleConfigError, VCSPullError
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user
+from vcspull.validator import reserved_name_problem
 
 from .._colors import Colors, get_color_mode
 from .._output import OutputFormatter, ask, get_output_mode
@@ -118,6 +119,7 @@ class ImportAction(enum.Enum):
     SKIP_EXISTING = "skip_existing"
     UPDATE_URL = "update_url"
     SKIP_PINNED = "skip_pinned"
+    SKIP_RESERVED = "skip_reserved"
     PRUNE = "prune"
 
 
@@ -1115,6 +1117,7 @@ def _run_import(
     error_labels: set[str] = set()
     added_count = updated_url_count = 0
     skip_existing_count = skip_pinned_count = skip_unchanged_count = 0
+    skip_reserved_count = 0
     provenance_tagged_count = 0
     imported_workspace_repos: set[tuple[str, str]] = set()
     changes: list[str] = []
@@ -1236,15 +1239,32 @@ def _run_import(
             if action == ImportAction.ADD
             else None
         )
+        reserved = (
+            reserved_name_problem(repo.name) if action == ImportAction.ADD else None
+        )
+        if reserved:
+            action = ImportAction.SKIP_RESERVED
+        elif conflict:
+            action = ImportAction.SKIP_EXISTING
         formatter.emit(
             {
                 **repo.to_dict(),
                 "workspace_root": entry_label,
-                "action": (ImportAction.SKIP_EXISTING if conflict else action).value,
+                "action": action.value,
             }
         )
 
-        if conflict:
+        if reserved:
+            log.warning(
+                "%s Skipping %s: %s. Add it under another one with "
+                "'vcspull add %s --name NAME'.",
+                colors.warning("⊘"),
+                repo.name,
+                reserved,
+                incoming_url,
+            )
+            skip_reserved_count += 1
+        elif conflict:
             if is_human:
                 log.warning(
                     "%s Skipping %s: %s. Rename or remove that alias to import it.",
@@ -1569,7 +1589,9 @@ def _run_import(
     ):
         if not is_human:
             return 0
-        if repos and skip_existing_count == 0 and skip_pinned_count == 0:
+        if repos and not (
+            skip_existing_count or skip_pinned_count or skip_reserved_count
+        ):
             log.info(
                 "%s All repositories already exist in config. Nothing to add.",
                 colors.success("✓"),

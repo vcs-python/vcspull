@@ -115,16 +115,13 @@ $ vcspull list
    repository inside that `if:`, and the mistake would look like a directory
    from then on.
 
-   At the top level, a mapping counts as misplaced if it is called `if` or like
-   a condition, or if all its keys are conditions, unless something in it looks
-   like a repository. Under a workspace root the same goes for each of those
-   names. A repository or a directory called `if` or `env` still loads. A
-   repository is a mapping with `repo:` or `url:`, or a string that matches one
-   of the rules by which the loader tells Git, Mercurial, and Subversion URLs
-   apart. Any other address with `://` counts too, so
-   `env: {HTTP_PROXY: 'http://proxy:3128'}` at the top level is read as a
-   repository. The JSON Schema uses the same rules. v1.74.0 loads any other
-   string and can never sync it.
+   `if` and the names of the conditions are reserved: no repository and no
+   workspace root can have one of them, whatever its value. The value cannot
+   tell the two apart, because a variable can hold an address, as in
+   `env: {HTTP_PROXY: 'http://proxy:3128'}`. A repository called `env` gets
+   another name, and `path:` keeps its checkout. A folder called `env` is written
+   as `./env/`. `add` refuses a reserved name, and `discover` and `import` skip
+   the repository and say so. The JSON Schema has the same rule.
 
 ### What is compared
 
@@ -297,8 +294,8 @@ rejected. A top-level key is a workspace root today, so every command that walks
 roots has to learn that this one is not: `fmt` would rename it, and `add` would
 sort it among the directories. Entries come first because they need none of
 that, and nothing here gets in the way: a file condition would hold the same
-mapping, and rule 4 already refuses a top-level mapping whose keys are all
-conditions, whatever it is called.
+mapping, and rule 4 already refuses a top-level mapping with a condition in it,
+whatever it is called.
 
 It also needs care with older releases. v1.74.0 refuses `$if: [{hostname: …}]`
 and loads `$if: {hostname: …}` as a workspace root.
@@ -312,8 +309,7 @@ already carry an unknown key under a root through unchanged. The loader,
 repository. Deferred to
 [#642](https://github.com/vcs-python/vcspull/issues/642), because it raises
 questions that this record does not answer, such as whether a condition on an
-entry adds to the one on its root or replaces it. Rule 4 keeps the place free. A
-root that holds a repository called `if` could not have a condition as well.
+entry adds to the one on its root or replaces it. Rule 4 keeps the place free.
 
 Groups ({ref}`ADR 0003 <adr-repository-groups>`) are names on entries and have
 no definition of their own. If they get one, a condition could go there.
@@ -367,9 +363,9 @@ because none of them is meant to be secret and a variable may be.
   ls` for each definition.
 - Configurations without `if:` select what they selected before. JSON rows
   gain a field, and the `status` and `sync` summaries gain a count. The
-  exception is a workspace root or an entry named like a condition that holds no
-  URL, as rule 4 describes. It could never be synced, but the other entries in
-  its file could, and that file is now refused.
+  exception is a file with a reserved name, as rule 4 describes. It is now
+  refused, and the repository or the workspace root has to be renamed
+  ([#679](https://github.com/vcs-python/vcspull/issues/679)).
 - vcspull 1.69.0 through 1.74.1 refuse a file that uses the key, with
   `'~/code/python/' -> 'django'.if: unknown key` and exit status 1. Older
   releases ignore the key and sync the entry everywhere. Upgrade every machine

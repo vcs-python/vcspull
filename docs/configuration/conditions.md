@@ -159,6 +159,19 @@ An expression such as `if: hostname == 'laptop'` is an error too, and so is a
 condition outside an entry, at the top of the file or directly under a workspace
 root.
 
+That is why no repository can be called `if`, `env`, `hostname`, `username`, or
+`unix_group`. Give it another name, and a `path:` if its folder keeps this one:
+
+```yaml
+~/code/:
+  env-files:
+    repo: git+https://github.com/example/env.git
+    path: ~/code/env
+```
+
+A workspace root cannot have these names either. Write a folder called `env` as
+`./env/`.
+
 A pattern that matches none of your machines is not an error, and neither is a
 misspelled variable. {ref}`vcspull status <cli-status>` prints why each entry is
 skipped.
@@ -173,9 +186,11 @@ instead.
 
 No command writes a condition. An entry from {ref}`vcspull add <cli-add>`,
 {ref}`vcspull discover <cli-discover>`, or {ref}`vcspull import <cli-import>`
-applies on every machine until you give it an `if:`. These commands do not add
-an entry again because it is skipped here, and {ref}`vcspull fmt <cli-fmt>` and
-{ref}`vcspull migrate <cli-migrate>` keep every `if:`.
+applies on every machine until you give it an `if:`. `add` refuses a repository
+that has the name of a condition, and `discover` and `import` skip it and say so.
+These commands do not add an entry again because it is skipped here, and
+{ref}`vcspull fmt <cli-fmt>` and {ref}`vcspull migrate <cli-migrate>` keep every
+`if:`.
 
 (config-conditions-project)=
 

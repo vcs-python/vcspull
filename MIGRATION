@@ -109,22 +109,40 @@ Warnings and errors went to standard output, and so did the repositories that
 ### Names that `if:` uses
 
 `if`, `env`, `hostname`, `username`, and `unix_group` are the names of
-{ref}`conditions <config-conditions>`. If a workspace root or an entry has one of
-these names and no repository URL, vcspull refuses the whole file. Remove the
-entry, or give it a URL that vcspull can clone.
+{ref}`conditions <config-conditions>`. If a repository or a workspace root has one
+of these names, vcspull refuses the whole file. Give the repository another name,
+and set `path:` to keep its checkout where it is.
 
 Before:
 
 ```yaml
 ~/code/:
-  env: /srv/git/env.git
+  env: git+https://github.com/example/env.git
 ```
 
 After 1.75.0:
 
 ```yaml
 ~/code/:
-  env: git+file:///srv/git/env.git
+  env-files:
+    repo: git+https://github.com/example/env.git
+    path: ~/code/env
+```
+
+Write a workspace root as a path.
+
+Before:
+
+```yaml
+env:
+  flask: git+https://github.com/pallets/flask.git
+```
+
+After 1.75.0:
+
+```yaml
+./env/:
+  flask: git+https://github.com/pallets/flask.git
 ```
 
 ### Entries that `discover --recursive` recorded in the wrong place

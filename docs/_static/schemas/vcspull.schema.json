@@ -1626,25 +1626,6 @@
         }
       ]
     },
-    "NotURL": {
-      "type": "string",
-      "not": {
-        "anyOf": [
-          {
-            "$ref": "#/$defs/GitURL"
-          },
-          {
-            "$ref": "#/$defs/HgURL"
-          },
-          {
-            "$ref": "#/$defs/SvnURL"
-          },
-          {
-            "pattern": "://"
-          }
-        ]
-      }
-    },
     "JsonValue": {
       "anyOf": [
         {
@@ -3095,59 +3076,16 @@
           ]
         },
         "type": "object",
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "if"
-              ],
-              "properties": {
-                "if": {
-                  "$ref": "#/$defs/NotURL"
-                }
-              }
-            },
-            {
-              "required": [
-                "env"
-              ],
-              "properties": {
-                "env": {
-                  "$ref": "#/$defs/NotURL"
-                }
-              }
-            },
-            {
-              "required": [
-                "hostname"
-              ],
-              "properties": {
-                "hostname": {
-                  "$ref": "#/$defs/NotURL"
-                }
-              }
-            },
-            {
-              "required": [
-                "username"
-              ],
-              "properties": {
-                "username": {
-                  "$ref": "#/$defs/NotURL"
-                }
-              }
-            },
-            {
-              "required": [
-                "unix_group"
-              ],
-              "properties": {
-                "unix_group": {
-                  "$ref": "#/$defs/NotURL"
-                }
-              }
-            }
-          ]
+        "propertyNames": {
+          "not": {
+            "enum": [
+              "env",
+              "hostname",
+              "if",
+              "unix_group",
+              "username"
+            ]
+          }
         }
       },
       {
@@ -3159,93 +3097,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vcspull.git-pull.com/_static/schemas/vcspull.schema.json",
   "title": "vcspull workspace configuration",
-  "not": {
-    "anyOf": [
-      {
-        "required": [
-          "if"
-        ],
-        "properties": {
-          "if": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "minProperties": 1,
-            "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        }
-      },
-      {
-        "required": [
-          "env"
-        ],
-        "properties": {
-          "env": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "minProperties": 1,
-            "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        }
-      },
-      {
-        "required": [
-          "hostname"
-        ],
-        "properties": {
-          "hostname": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "minProperties": 1,
-            "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        }
-      },
-      {
-        "required": [
-          "username"
-        ],
-        "properties": {
-          "username": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "minProperties": 1,
-            "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        }
-      },
-      {
-        "required": [
-          "unix_group"
-        ],
-        "properties": {
-          "unix_group": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "minProperties": 1,
-            "additionalProperties": {
-              "$ref": "#/$defs/NotURL"
-            }
-          }
-        }
-      }
-    ]
+  "propertyNames": {
+    "not": {
+      "enum": [
+        "env",
+        "hostname",
+        "if",
+        "unix_group",
+        "username"
+      ]
+    }
   }
 }

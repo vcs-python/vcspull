@@ -501,6 +501,24 @@ def groups_problem(value: object) -> str | None:
 CONDITIONS = tuple(ConditionsDict.__annotations__)
 """Names of the conditions an entry can carry."""
 
+RESERVED_NAMES = ("if", *CONDITIONS)
+"""Names that no repository or workspace root can have.
+
+Outside an entry, one of them is a condition in the wrong place.
+"""
+
+
+def reserved_name_problem(name: str) -> str | None:
+    """Return why no repository can be called *name*, or ``None`` if one can.
+
+    Examples
+    --------
+    >>> reserved_name_problem("env")
+    "'env' is the name of a condition"
+    >>> reserved_name_problem("env-files")
+    """
+    return f"{name!r} is the name of a condition" if name in RESERVED_NAMES else None
+
 
 def validate_conditions(value: object, *, location: str = "if") -> None:
     """Require at least one known condition, each with text patterns.
@@ -552,40 +570,29 @@ def misplaced_conditions(sections: Iterable[tuple[object, object]]) -> str | Non
     """Return what is wrong with conditions outside an entry, or ``None``.
 
     Read as a workspace root or a repository, they would hold nothing back.
+    Their values do not matter, because a variable can hold a URL too.
     *sections* are the pairs at the top of a file, with any repeated root in it
     as often as the file has it.
 
     Examples
     --------
-    >>> misplaced_conditions([("if", {"host": "laptop"})])
-    "'if': conditions go under 'if' on each entry, next to 'repo'"
-    >>> misplaced_conditions([("env", {"SHELL": "*/zsh"})])
-    "'env': conditions go under 'if' on each entry, next to 'repo'"
-    >>> misplaced_conditions([("~/code/", {"if": {"hostname": "laptop"}})])
-    "'~/code/' -> 'if': conditions go under 'if' on each entry, next to 'repo'"
-    >>> url = "git+https://github.com/deep-floyd/IF.git"
-    >>> misplaced_conditions([("~/code/", {"if": url})])
-    >>> misplaced_conditions([("~/code/", {"env": "ssh://git@example.com/env.git"})])
+    >>> misplaced_conditions([("if", {"hostname": "laptop"})])
+    "'if': conditions go under 'if' on each entry, next to 'repo'; ..."
+    >>> url = "git+https://github.com/example/env.git"
+    >>> misplaced_conditions([("~/code/", {"env": url})])
+    "'~/code/' -> 'env': conditions go under 'if' on each entry, next to 'repo'; ..."
+    >>> misplaced_conditions([("~/code/", {"env-files": url}), ("./env/", {})])
     """
-
-    def is_repo(value: object) -> bool:
-        if isinstance(value, dict):
-            return not value.keys().isdisjoint(("repo", "url"))
-        return isinstance(value, str) and ("://" in value or bool(match_vcs_url(value)))
-
-    keys = ("if", *CONDITIONS)
     advice = "conditions go under 'if' on each entry, next to 'repo'"
     for root, entries in sections:
-        if entries == {}:
-            continue
-        repos = entries if isinstance(entries, dict) else {}
-        if (root in keys or (repos and repos.keys() <= {*CONDITIONS})) and not any(
-            is_repo(value) for value in repos.values()
-        ):
-            return f"{root!r}: {advice}"
-        for key in keys:
-            if key in repos and not is_repo(repos[key]):
-                return f"{root!r} -> {key!r}: {advice}"
+        if root in RESERVED_NAMES:
+            return f"{root!r}: {advice}; write a folder of that name as './{root}/'"
+        for name in RESERVED_NAMES:
+            if isinstance(entries, dict) and name in entries:
+                return (
+                    f"{root!r} -> {name!r}: {advice}; a repository needs another "
+                    "name, and 'path' if its folder keeps this one"
+                )
     return None
 
 

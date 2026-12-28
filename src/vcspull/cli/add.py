@@ -67,7 +67,7 @@ from vcspull.config import (
 )
 from vcspull.exc import VCSPullError
 from vcspull.types import ConfigDict
-from vcspull.validator import alias_problem
+from vcspull.validator import alias_problem, reserved_name_problem
 
 from ._colors import Colors, get_color_mode
 from ._output import ask, stdin_is_terminal
@@ -2404,6 +2404,11 @@ def handle_add_command(args: argparse.Namespace) -> int:
                 else " Nothing to add.",
             )
             return 1 if unrecorded else 0
+        if problem := reserved_name_problem(repo_name):
+            log.error(
+                "Cannot add %s: %s; choose another with --name", repo_name, problem
+            )
+            return 1
 
     question = (
         f"Attach alias '{alias_arg}' to this repository?"

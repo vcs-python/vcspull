@@ -33,6 +33,7 @@ SCHEMA = jsonschema.Draft202012Validator(
     json.loads((ROOT / "docs/_static/schemas/vcspull.schema.json").read_text())
 )
 CONDITIONS = list(SCHEMA.schema["$defs"]["ConditionsDict"]["properties"])
+RESERVED = ["if", *CONDITIONS]
 LAPTOP = Machine(
     env={"ROLE": "web", "EMPTY": ""},
     hostname="Laptop.local",
@@ -291,7 +292,7 @@ def test_env_name_read_as_a_boolean_is_an_error(tmp_path: pathlib.Path) -> None:
         ("if:\n~/code/: {{flask: {url}}}\n", "'if'"),
         (
             ".laptop: &on {{hostname: laptop}}\n~/code/: {{flask: {{if: *on}}}}\n",
-            "'.laptop'",
+            "'.laptop' -> 'hostname'",
         ),
         (
             "~/code/: {{if: {{host: laptop}}, flask: {url}}}\n",
@@ -340,14 +341,15 @@ def test_condition_outside_an_entry_is_an_error(
 
     with pytest.raises(exc.VCSPullError) as error:
         load_configs([path])
-    assert str(error.value) == f"~/.vcspull.yaml: {problem}"
+    message = str(error.value)
+    assert message.startswith(f"~/.vcspull.yaml: {problem}; ")
     assert not SCHEMA.is_valid(yaml.safe_load(before))
 
     for command in ("fmt", "migrate"):
         caplog.clear()
         with pytest.raises(SystemExit):
             cli([command, "--write"])
-        assert f"~/.vcspull.yaml: {problem}" in caplog.messages
+        assert message in caplog.messages
     remote = ["remote", "add", "origin", RIPGREP.removeprefix("git+")]
     checkout = str(home / "code" / "ripgrep")
     subprocess.run(["git", "init", "--quiet", checkout], check=True)
@@ -361,7 +363,7 @@ def test_condition_outside_an_entry_is_an_error(
             cli(arguments)
         assert stopped.value.code == 1
         output = capsys.readouterr()
-        assert f"vcspull: ~/.vcspull.yaml: {problem}\n" in output.err
+        assert f"vcspull: {message}\n" in output.err
     assert output.out == "", "it must not offer the conditions as a workspace root"
     with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
         _import_flask(path)
@@ -443,53 +445,104 @@ def test_writers_find_a_misplaced_condition_in_an_earlier_section(
     assert "user  ~/.vcspull.yaml  0 repos" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("name", ["if", *CONDITIONS])
-def test_only_a_repository_can_be_named_like_a_condition(
+@pytest.mark.parametrize("name", RESERVED)
+def test_no_repository_or_root_has_the_name_of_a_condition(
     name: str,
     tmp_path: pathlib.Path,
 ) -> None:
-    """The same key is a repository with a URL, and a misplaced condition without."""
+    """What the value looks like does not decide what the key means."""
     path = tmp_path / "repos.yaml"
-    for content in (
-        f"{name}: {{flask: {FLASK}}}\n",
-        f"~/code/: {{{name}: {FLASK}}}\n",
-        f"~/code/: {{{name}: {{repo: {FLASK}}}}}\n",
-        f"~/code/: {{{name}: {{url: {FLASK}}}}}\n",
+    root, entry = f"{name!r}: ", f"'~/code/' -> {name!r}: "
+    advice = "conditions go under 'if' on each entry, next to 'repo'"
+    for content, place in (
+        (f"{name}: {{flask: {FLASK}}}\n", root),
+        (f"{name}: {{DOCKER_HOST: 'unix:///run/docker.sock'}}\n", root),
+        (f"{name}: {{}}\n", root),
+        (f"~/code/: {{{name}: {FLASK}}}\n", entry),
+        (f"~/code/: {{{name}: {{repo: {FLASK}}}}}\n", entry),
+        (f"~/code/: {{{name}: 'ssh://git@example.com/a.git'}}\n", entry),
+        (f"~/code/: {{{name}: /srv/git/a.git, flask: {FLASK}}}\n", entry),
+        (f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n", entry),
+        (f"~/code/: {{{name}: }}\n", entry),
     ):
         write_config(path, content)
+        with pytest.raises(exc.VCSPullError) as error:
+            load_configs([path])
+        assert f"{place}{advice}; " in str(error.value), content
+        assert not SCHEMA.is_valid(yaml.safe_load(content)), content
+
+
+@pytest.mark.parametrize("name", RESERVED)
+def test_a_checkout_and_a_folder_keep_the_name_of_a_condition(
+    name: str,
+    home: pathlib.Path,
+) -> None:
+    """What the errors advise loads, and leads to the same folders."""
+    for content, checkout in (
+        (
+            f"~/code/: {{tool: {{repo: {FLASK}, path: ~/code/{name}}}}}\n",
+            home / "code" / name,
+        ),
+        (f"./{name}/: {{flask: {FLASK}}}\n", home / name / "flask"),
+    ):
+        path = write_config(home / ".vcspull.yaml", content)
         [repo] = load_configs([path])
-        assert repo["url"] == FLASK
+        assert repo["path"] == checkout
         assert SCHEMA.is_valid(yaml.safe_load(content)), content
 
-    # vcspull cannot sync some of these, which is no reason to refuse the others.
-    for address in ("ssh://git@example.com/a.git", "git@example.com:o/a.git"):
-        content = f"~/code/: {{{name}: '{address}', flask: {FLASK}}}\n"
-        write_config(path, content)
-        assert {repo["name"] for repo in load_configs([path])} == {name, "flask"}
-        assert SCHEMA.is_valid(yaml.safe_load(content))
 
-    # Any address counts, so a variable that holds one is not told apart.
-    content = f"{name}: {{DOCKER_HOST: 'unix:///run/docker.sock'}}\n"
-    write_config(path, content)
-    assert [repo["name"] for repo in load_configs([path])] == ["DOCKER_HOST"]
-    assert SCHEMA.is_valid(yaml.safe_load(content))
+@pytest.mark.parametrize("name", RESERVED)
+def test_no_command_writes_the_name_of_a_condition(
+    name: str,
+    home: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A file with it could not be read back, by any command."""
+    path = home / ".vcspull.yaml"
+    for folder in (name, "flask"):
+        checkout = str(home / "code" / folder)
+        subprocess.run(["git", "init", "--quiet", checkout], check=True)
+        url = f"https://example.com/{folder}.git"
+        subprocess.run(
+            ["git", "-C", checkout, "remote", "add", "origin", url], check=True
+        )
+    problem = f"{name!r} is the name of a condition"
 
-    # A workspace root without entries holds no condition either.
-    write_config(path, f"{name}: {{}}\n")
-    assert load_configs([path]) == []
-    assert SCHEMA.is_valid({name: {}})
+    for source in (f"~/code/{name}", f"git+https://example.com/{name}.git"):
+        with pytest.raises(SystemExit) as stopped:
+            cli(["add", source, "--workspace", "~/code/", "--yes"])
+        assert stopped.value.code == 1
+        assert f"{problem}; choose another with --name" in caplog.text
+        assert not path.exists()
+        caplog.clear()
 
-    for content in (
-        f"{name}: {{default: root}}\n",
-        f"{name}: {{SHELL: '*/zsh', PAGER: /bin/less}}\n",
-        f"~/code/: {{{name}: root, flask: {FLASK}}}\n",
-        f"~/code/: {{{name}: /srv/git/a.git, flask: {FLASK}}}\n",
-        f"~/code/: {{{name}: {{CI: '1'}}, flask: {FLASK}}}\n",
-    ):
-        write_config(path, content)
-        with pytest.raises(exc.VCSPullError, match="conditions go under 'if'"):
-            load_configs([path])
-        assert not SCHEMA.is_valid(yaml.safe_load(content)), content
+    cli(["discover", "~/code", "--yes"])
+    assert f"Skipping {name!r} at ~/code/{name}: {problem}" in caplog.text
+    assert list(yaml.safe_load(path.read_text())["~/code/"]) == ["flask"]
+
+    path.unlink()
+    write_config(path, "~/code/: {}\n")
+    capsys.readouterr()
+    for output_json in (False, True):
+        caplog.clear()
+        assert _import_flask(path, output_json=output_json, also=name) == 0
+        assert f"Skipping {name}: {problem}" in caplog.text
+        assert list(yaml.safe_load(path.read_text())["~/code/"]) == ["flask"]
+    rows = json.loads(capsys.readouterr().out.partition("[")[2].join(("[", "")))
+    assert {row["name"]: row["action"] for row in rows}[name] == "skip_reserved"
+
+    # Under another name, the same checkout is not found a second time.
+    write_config(
+        path,
+        f"~/code/: {{tool: {{repo: 'git+https://example.com/{name}.git', "
+        f"path: ~/code/{name}}}, flask: {FLASK}}}\n",
+    )
+    before = path.read_text()
+    caplog.clear()
+    cli(["discover", "~/code", "--yes"])
+    assert problem not in caplog.text
+    assert path.read_text() == before
 
 
 def test_example_file_selects_what_its_comments_say() -> None:
@@ -1980,26 +2033,30 @@ def test_fmt_says_how_to_keep_two_definitions(
 
 
 class _Forge:
-    """Importer that lists one repository without a network."""
+    """Importer that lists its repositories without a network."""
 
     service_name = "GitHub"
 
+    def __init__(self, also: str | None = None) -> None:
+        self.names = [name for name in (also, "flask") if name is not None]
+
     def fetch_repos(self, options: ImportOptions) -> t.Iterator[RemoteRepo]:
-        """Yield ``flask`` under its current URL."""
-        yield RemoteRepo(
-            name="flask",
-            clone_url="https://github.com/pallets/flask.git",
-            ssh_url="git@github.com:pallets/flask.git",
-            html_url="https://github.com/pallets/flask",
-            description=None,
-            language=None,
-            topics=(),
-            stars=0,
-            is_fork=False,
-            is_archived=False,
-            default_branch="main",
-            owner="pallets",
-        )
+        """Yield each repository under its current URL."""
+        for name in self.names:
+            yield RemoteRepo(
+                name=name,
+                clone_url=f"https://github.com/pallets/{name}.git",
+                ssh_url=f"git@github.com:pallets/{name}.git",
+                html_url=f"https://github.com/pallets/{name}",
+                description=None,
+                language=None,
+                topics=(),
+                stars=0,
+                is_fork=False,
+                is_archived=False,
+                default_branch="main",
+                owner="pallets",
+            )
 
 
 def _import_flask(
@@ -2007,10 +2064,11 @@ def _import_flask(
     *,
     include_project: bool = True,
     output_json: bool = False,
+    also: str | None = None,
 ) -> int:
-    """Run ``vcspull import`` for one repository into ``~/code/``."""
+    """Run ``vcspull import`` for ``flask`` and *also* into ``~/code/``."""
     return _run_import(
-        _Forge(),
+        _Forge(also),
         service_name="github",
         target="pallets",
         workspace="~/code/",
