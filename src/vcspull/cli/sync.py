@@ -79,6 +79,7 @@ from vcspull.config import (
     migrate_repo_entry,
     record_real_paths,
 )
+from vcspull.exc import CouldNotGuessVCSFromURL
 from vcspull.log import default_debug_log_path, setup_file_logger, teardown_file_logger
 from vcspull.types import ConfigDict
 from vcspull.util import expand_user, write_stderr, write_stdout
@@ -3132,16 +3133,6 @@ def guess_vcs(url: str) -> VCSLiteral | None:
     vcs_matches = match_vcs_url(url)
 
     return vcs_matches[0] if len(vcs_matches) == 1 else None
-
-
-class CouldNotGuessVCSFromURL(exc.VCSPullError):
-    """Raised when no VCS could be guessed from a URL."""
-
-    def __init__(self, repo_url: str) -> None:
-        super().__init__(
-            f"cannot tell whether {repo_url} is Git, Mercurial, or Subversion; start "
-            "the URL with git+, hg+, or svn+"
-        )
 
 
 class SyncFailedError(exc.VCSPullError):

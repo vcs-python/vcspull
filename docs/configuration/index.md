@@ -551,7 +551,11 @@ vcspull clones over SSH from each of these:
 git@github.com:tony/kaptan.git
 git+git@github.com:tony/kaptan.git
 git+ssh://git@github.com/tony/kaptan.git
+ssh://git@github.com/tony/kaptan.git
 ```
+
+An `ssh://` URL without `git+` or `hg+` needs the user `git` or `hg`, or a path that
+ends in `.git`. Otherwise vcspull can't tell which of the two it is.
 
 ```{toctree}
 :hidden:

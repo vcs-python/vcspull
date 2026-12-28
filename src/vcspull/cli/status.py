@@ -21,6 +21,7 @@ import typing as t
 from libvcs import SyncTarget, exc as vcs_exc
 from libvcs._internal.types import VCSLiteral
 
+from vcspull import exc
 from vcspull._internal.private_path import PrivatePath, hide_private
 from vcspull._internal.sync import (
     checkout_settings,
@@ -584,12 +585,16 @@ def check_repo_status(repo: ConfigDict, detailed: bool = False) -> StatusResult:
             "dirty": policy.dirty,
         }
         expected = repo.get("vcs")
-        if expected is None and (url := repo.get("url", repo.get("pip_url"))):
+        url = repo.get("url", repo.get("pip_url"))
+        if expected is None and url:
             matches = match_vcs_url(str(url))
             expected = matches[0] if len(matches) == 1 else None
         if expected is not None and (msg := find_obstacle(repo_path, expected)):
             raise ValueError(msg)  # noqa: TRY301 - report configuration with unknown state
-        if policy.drift == "follow":
+        if expected is None and url:
+            reason = str(exc.CouldNotGuessVCSFromURL(str(url)))
+            status["errors"].append({"step": step, "message": reason})
+        elif policy.drift == "follow":
             status["remote_changes"] = [str(change) for change in remote_changes(repo)]
         project = create_sync_project(repo, vcs=vcs)
         step = "dirty"

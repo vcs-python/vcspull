@@ -1431,3 +1431,45 @@ def test_preview_of_a_subversion_checkout(
         before = sorted(checkout.iterdir())
         assert says in run(feature, "sync", "--all")
         assert sorted(checkout.iterdir()) == before, "svn checked out into the folder"
+
+
+def test_ssh_url_of_the_git_user_syncs(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GitHub shows ``ssh://git@…`` URLs, which ``sync`` could not place."""
+    other, _checkout, _config = _build_checkout(tmp_path)
+    ssh = tmp_path / "ssh"
+    ssh.write_text(
+        '#!/bin/sh\nfor last; do :; done\nexec sh -c "$last"\n', encoding="utf-8"
+    )
+    ssh.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(ssh))
+    config = tmp_path / "ssh.yaml"
+    url = f"ssh://git@example.org{tmp_path / 'server.git'}"
+    config.write_text(f"{tmp_path}/new/:\n  flask: {url}\n", encoding="utf-8")
+
+    cli(["sync", "--all", "--file", str(config)])
+
+    cloned = tmp_path / "new" / "flask"
+    assert _git(cloned, "rev-parse", "HEAD") == _git(other, "rev-parse", "HEAD")
+    capsys.readouterr()
+    cli(["status", "--file", str(config)])
+    assert "flask: up to date\n" in capsys.readouterr().out
+
+
+def test_status_says_when_the_url_names_no_vcs(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Status promised a new origin that ``sync`` then refused to write."""
+    _other, _checkout, config = _build_checkout(tmp_path)
+    text = f"{tmp_path}/code/:\n  flask: ssh://me@example.org/flask\n"
+    config.write_text(text, encoding="utf-8")
+    capsys.readouterr()
+
+    cli(["status", "--file", str(config)])
+
+    output = capsys.readouterr().out
+    assert "cannot tell whether ssh://me@example.org/flask is Git" in output
+    assert "sync will" not in output

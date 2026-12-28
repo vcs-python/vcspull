@@ -26,6 +26,12 @@ EXTRA_EXPLICIT_URL_PATTERNS: dict[VCSLiteral, tuple[str, ...]] = {
     "svn": (r"^svn://(?:[^/:@\u0000\r\n]+@)?[^/:@\u0000\r\n]+(?::[0-9]{1,5})?",),
 }
 
+#: ``ssh://`` alone names no VCS, but the user or the ending of such a URL does.
+SSH_URL_PATTERNS: dict[VCSLiteral, str] = {
+    "git": r"^ssh://(?:git@|[^\s?#]+\.git/?$)",
+    "hg": r"^ssh://hg@",
+}
+
 
 def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
     """Match explicit backend rules using stable ASCII word/digit semantics.
@@ -43,6 +49,14 @@ def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
     ()
     >>> match_vcs_url("git+ssh://host/éx")
     ('git',)
+    >>> match_vcs_url("ssh://git@github.com/pallets/flask")
+    ('git',)
+    >>> match_vcs_url("ssh://me@host/flask.git")
+    ('git',)
+    >>> match_vcs_url("ssh://hg@host/project")
+    ('hg',)
+    >>> match_vcs_url("ssh://me@host/project")
+    ()
     """
     matches: list[VCSLiteral] = []
     for backend, parser in url_tools.registry.parser_map.items():
@@ -61,7 +75,9 @@ def match_vcs_url(url: str) -> tuple[VCSLiteral, ...]:
             re.search(pattern, url, re.ASCII)
             for pattern in EXTRA_EXPLICIT_URL_PATTERNS.get(backend_lit, ())
         )
-        if matched_registry or matched_extra:
+        ssh_pattern = SSH_URL_PATTERNS.get(backend_lit)
+        matched_ssh = ssh_pattern is not None and re.search(ssh_pattern, url, re.ASCII)
+        if matched_registry or matched_extra or matched_ssh:
             matches.append(backend_lit)
     return tuple(matches)
 

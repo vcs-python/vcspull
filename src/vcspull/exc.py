@@ -64,3 +64,13 @@ class WorktreeDirtyError(WorktreeError):
     def __init__(self, path: str) -> None:
         super().__init__(f"Worktree at {path} has uncommitted changes")
         self.path = path
+
+
+class CouldNotGuessVCSFromURL(VCSPullError):  # noqa: N818
+    """Raised when no VCS could be guessed from a URL."""
+
+    def __init__(self, repo_url: str) -> None:
+        super().__init__(
+            f"cannot tell whether {repo_url} is Git, Mercurial, or Subversion; start "
+            "the URL with git+, hg+, or svn+"
+        )
