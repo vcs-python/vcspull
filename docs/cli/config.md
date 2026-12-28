@@ -19,7 +19,29 @@ expect, or skips a project file you did.
 
 ## Reading the report
 
+Suppose your `~/.vcspull.yaml` lists two repositories:
+
+```yaml
+~/code/:
+  click:
+    repo: git+https://github.com/pallets/click.git
+~/work/proj/vendor/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+```
+
+The project's `~/work/proj/.vcspull.yaml` lists one of them again:
+
+```yaml
+./vendor/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+```
+
+In the project, `config ls` shows both files:
+
 ```vcspull-console
+$ cd ~/work/proj
 $ vcspull config ls
 user     ~/.vcspull.yaml            2 repos (1 overridden)
 project  ~/work/proj/.vcspull.yaml  1 repo
@@ -70,9 +92,11 @@ When any loaded {ref}`repository alias <config-aliases>` is shared across
 entries, kept across a project redefinition, ignored on a project entry because
 a user or system alias stays in effect, lost because a nearer file replaced the
 entry without repeating `alias:`, or dropped in a duplicate workspace section,
-`vcspull config ls` lists each case beneath the repository count:
+`vcspull config ls` lists each case beneath the repository count. Here three
+other files list the repositories in `~/work/libtmux/`:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull config ls
 user     ~/.config/vcspull/base.yaml   2 repos (2 overridden)
 user     ~/.vcspull.yaml               3 repos

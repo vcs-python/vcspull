@@ -1,0 +1,90 @@
+/*
+ * The colours a terminal shows, for recorded output and for help pages. Each
+ * has a contrast of 4.5:1 or more on the theme's code backgrounds.
+ */
+
+:root {
+	--terminal-red: #b91c1c;
+	--terminal-green: #15803d;
+	--terminal-yellow: #b45309;
+	--terminal-blue: #476a9e;
+	--terminal-magenta: #a21caf;
+	--terminal-cyan: #0e7490;
+}
+
+/* A page prints on a light background in either theme. */
+@media not print {
+	body[data-theme="dark"] {
+		--terminal-red: #e06c75;
+		--terminal-green: #98c379;
+		--terminal-yellow: #e5c07b;
+		--terminal-blue: #7aa2d6;
+		--terminal-magenta: #c678dd;
+		--terminal-cyan: #56b6c2;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		body:not([data-theme="light"]) {
+			--terminal-red: #e06c75;
+			--terminal-green: #98c379;
+			--terminal-yellow: #e5c07b;
+			--terminal-blue: #7aa2d6;
+			--terminal-magenta: #c678dd;
+			--terminal-cyan: #56b6c2;
+		}
+	}
+}
+
+/* Pygments gives Token.Vt.Green.Bold "-Vt", "-Vt-Green", "-Vt-Green-Bold". */
+.highlight .-Vt-Red { color: var(--terminal-red); }
+.highlight .-Vt-Green { color: var(--terminal-green); }
+.highlight .-Vt-Yellow { color: var(--terminal-yellow); }
+.highlight .-Vt-Blue { color: var(--terminal-blue); }
+.highlight .-Vt-Magenta { color: var(--terminal-magenta); }
+.highlight .-Vt-Cyan { color: var(--terminal-cyan); }
+.highlight .-Vt[class*="-Bold"] { font-weight: 700; }
+.highlight .-Vt[class*="-Dim"] { opacity: 0.7; }
+
+/*
+ * Help pages: the names in a usage block and an option list, coloured as
+ * `--help` prints them. In print the theme's own colours stay.
+ */
+@media not print {
+	.argparse-usage .gh { color: var(--terminal-blue); }
+
+	.argparse-usage .nt,
+	.argparse-argument-name .nt { color: var(--terminal-cyan); }
+
+	.argparse-usage .na,
+	.argparse-argument-name .na { color: var(--terminal-green); }
+
+	/* The command is the program and the subcommands that follow it. */
+	.argparse-usage .nl,
+	.argparse-usage .nl + .nf,
+	.argparse-usage .nl + .nf + .nf { color: var(--terminal-magenta); }
+
+	/* A name after an option is its value, and any other is an argument. */
+	.argparse-usage .nf,
+	.argparse-usage .nv,
+	.argparse-argument-name .nl,
+	.argparse-argument-name .nl + .nv { color: var(--terminal-green); }
+
+	.argparse-usage :is(.nt, .na) + :is(.nf, .nv),
+	.argparse-argument-name .nv { color: var(--terminal-yellow); }
+
+	/* Only a list of subcommands opens after a closing bracket. */
+	.argparse-usage .nc { color: var(--terminal-yellow); }
+
+	.argparse-usage .p + .p + .nc,
+	.argparse-usage .p + .p + .nc ~ .nc { color: var(--terminal-green); }
+}
+
+/* A usage block is bold up to the first option, and a list throughout. */
+.argparse-usage .nf { font-weight: 400; }
+
+.argparse-usage .nl + .nf,
+.argparse-usage .nl + .nf + .nf,
+.argparse-argument-name :is(.nt, .na, .nv) { font-weight: 700; }
+
+.argparse-usage .nv,
+.argparse-argument-name .nv { font-style: normal; }

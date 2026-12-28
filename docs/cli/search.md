@@ -19,6 +19,22 @@ scope to specific fields, and can emit structured JSON for automation.
 
 ## Basic usage
 
+The outputs on this page come from this `~/.vcspull.yaml`:
+
+```yaml
+~/code/:
+  django:
+    repo: git+https://github.com/django/django.git
+    groups: [web]
+~/work/libtmux/:
+  docs:
+    repo: git+https://github.com/tmux-python/libtmux-docs.git
+    alias: libtmux-docs
+  assets:
+    repo: git+https://github.com/tmux-python/libtmux-assets.git
+    alias: libtmux-assets
+```
+
 Search all fields (name, {ref}`alias <config-aliases>`, path, url, workspace)
 with regex:
 

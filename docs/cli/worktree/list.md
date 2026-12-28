@@ -17,6 +17,19 @@ without making changes.
 
 ## Basic usage
 
+With this `~/.vcspull.yaml`, and only the first worktree created:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    worktrees:
+      - dir: flask-1.0
+        tag: v1.0
+      - dir: flask-dev
+        branch: develop
+```
+
 List all configured worktrees:
 
 ```vcspull-console

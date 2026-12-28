@@ -17,6 +17,20 @@ configuration.
 
 ## Basic usage
 
+Suppose this `~/.vcspull.yaml` used to put the `develop` worktree in
+`~/flask-dev`, and that folder is still there:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    worktrees:
+      - dir: flask-1.0
+        tag: v1.0
+      - dir: flask-dev
+        branch: develop
+```
+
 See what would be removed:
 
 ```vcspull-console

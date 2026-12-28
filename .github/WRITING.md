@@ -243,12 +243,31 @@ argparse rejects it:
 
 This catches a renamed flag or a typo'd subcommand. It does **not** run the
 command or check its output — a `vcspull sync --dry-run "*"` example that
-parses fine can still show output that no longer matches a real run. The
-exception is a page listed in `PAGES` in `tests/docs/test_page_examples.py`,
-which runs the page's `vcspull-console` blocks and compares what they print. A
-YAML block there is the content of the file named in the paragraph before it, and
-one without a file needs a test of its own. Of the other pages that file names,
-only some JSON output is compared.
+parses fine can still show output that no longer matches a real run.
+
+Two other files run the `vcspull-console` blocks of every page and compare what
+they print. Neither reaches the network.
+
+- `tests/docs/test_page_examples.py` reads a command's output from a pipe. It
+  skips the few commands that ask a question or draw their progress.
+- `tests/docs/test_page_frames.py` runs every command in a terminal, on Python
+  3.12 or later, and stores each screen in `tests/docs/__snapshots__/`. The site
+  colours a block from that recording. Without one it guesses by pattern.
+
+To add an example:
+
+1. Show the file it reads in a YAML block, and name that file in the paragraph
+   above the block. It stays in place for the later examples of the page. A YAML
+   block without a file name is not tested. Start the example with a `$ cd` line
+   to run it in another directory.
+2. In `test_page_examples.py`, raise the page's count in `PAGES`. Add to
+   `SCENES` what the command needs that the page does not show: checkouts,
+   remotes, a service's replies, or the answers to its questions. Say in the
+   page's text what a reader has to know of it.
+3. Record it, as [CONTRIBUTING.md](CONTRIBUTING.md#tests) describes. Do the same
+   after you change an example or the colours that a command prints.
+
+Of the output in other blocks, only some JSON is compared.
 
 **`README.md` examples are checked by neither mechanism.** `README.md` lives
 outside `docs/`, so the harvesters above never see it, and it is not in
@@ -283,11 +302,11 @@ only for the block that needs it.
 
 ### Examples that stay honest
 
-Sphinx does not execute code blocks under `docs/`, and neither harvester above
-checks output. Honesty there is manual: copy commands and output from a run
-you actually made, keep YAML consistent with the real schema (workspace root
-→ repository entry), and re-check a page's examples whenever the flags or
-keys they show change.
+Sphinx does not execute code blocks under `docs/`, and the tests above compare
+the output of `vcspull-console` blocks and little else. For the rest honesty is
+manual: copy commands and output from a run you actually made, keep YAML
+consistent with the real schema (workspace root → repository entry), and
+re-check a page's examples whenever the flags or keys they show change.
 
 ## The changelog
 

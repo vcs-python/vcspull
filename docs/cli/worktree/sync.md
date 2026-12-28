@@ -16,6 +16,19 @@ Create or update {ref}`worktrees <cli-worktree>` to match configuration.
 
 ## Basic usage
 
+With this `~/.vcspull.yaml`, and the second worktree already created:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    worktrees:
+      - dir: flask-1.0
+        tag: v1.0
+      - dir: flask-dev
+        branch: develop
+```
+
 Sync all configured worktrees:
 
 ```vcspull-console

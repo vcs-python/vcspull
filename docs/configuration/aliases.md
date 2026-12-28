@@ -14,6 +14,9 @@ leaving its checkout directory, its `name`, and its merge identity across
 entry in your {ref}`configuration <configuration>` already has a distinct name,
 you can stop reading; everything here is optional.
 
+Unless the text above an example says otherwise, it starts from this
+`~/.vcspull.yaml`:
+
 ```yaml
 ~/work/libtmux/:
   libtmux:
@@ -138,6 +141,9 @@ Tip: run without --dry-run to apply.
 Compared with the last fetch. Use --fetch to ask the remotes first.
 ```
 
+With `worktrees: [{dir: ~/work/docs-v1, tag: v1.0.0}]` added to the entry whose
+alias is `libtmux-docs`:
+
 ```vcspull-console
 $ vcspull worktree list libtmux-docs
 
@@ -205,8 +211,8 @@ refuse to create a shared handle against your user, system, or explicit
 configuration files and name the existing holder:
 
 ```vcspull-console
-$ vcspull add ~/study/python/libtmux-assets --alias python-docs
-Cannot add 'libtmux-assets': alias 'python-docs' equals the alias of '~/study/python/docs' (alias, ~/.vcspull.yaml (user scope)); choose another alias
+$ vcspull add ~/study/tmux/manual --alias libtmux-docs
+Cannot add 'manual': alias 'libtmux-docs' equals the alias of '~/work/libtmux/docs' (alias, ~/.vcspull.yaml (user scope)); choose another alias
 ```
 
 ```vcspull-console
@@ -219,9 +225,11 @@ $ vcspull discover ~/study/python --yes
 
 When only a project `.vcspull.*` file holds the other entry, those writers warn
 and still record your entry so a file you do not own cannot block your own
-configuration:
+configuration. Here your file has neither `docs` entry, and
+`~/work/libtmux/.vcspull.yaml` gives its `docs` the alias `project-docs`:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull add ~/study/python/docs --alias project-docs --yes
 Found new repository to import:
   + docs (https://github.com/python/cpython-docs.git)
@@ -236,9 +244,17 @@ Adding 'docs': alias 'project-docs' equals the alias of '~/work/libtmux/docs' (a
 checking aliases.
 
 To audit every shared, kept, ignored, lost, or dropped alias at once without
-passing a term, run {ref}`vcspull config ls <cli-config>`:
+passing a term, run {ref}`vcspull config ls <cli-config>`. This example and
+those of the next section use three other files:
+
+- `~/.config/vcspull/base.yaml` lists `docs` with the alias `libtmux-docs`, and
+  `assets` with the alias `old-assets`.
+- `~/.vcspull.yaml` lists `assets` without an alias, and gives `libtmux-haskell`
+  and `~/study/tmux/manual` the alias `shared-lt`.
+- `~/work/libtmux/.vcspull.yaml` lists `docs` with the alias `project-docs`.
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull config ls
 user     ~/.config/vcspull/base.yaml   2 repos (2 overridden)
 user     ~/.vcspull.yaml               3 repos
@@ -287,6 +303,7 @@ redefines `./docs` with `alias: project-docs` (or with no alias), your
 `libtmux-docs` handle continues to select the entry from inside the project:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull list libtmux-docs
 • docs (alias libtmux-docs) → ~/work/libtmux/docs
 ```
@@ -295,6 +312,7 @@ Querying the ignored project alias explains why the user alias stayed in
 effect:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull list project-docs
 alias 'project-docs' of the entry 'docs' in ~/work/libtmux/.vcspull.yaml (project scope) is ignored: the entry keeps its alias 'libtmux-docs', and a project file cannot replace it:
     '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))
@@ -307,6 +325,9 @@ No repositories found.
 (config-aliases-writing)=
 
 ## Recording and attaching aliases
+
+The examples that add `python-docs` or `libtmux-assets` run before the file at
+the top of this page has that alias.
 
 Pass `--alias HANDLE` to `vcspull add` when registering a new repository entry:
 

@@ -19,6 +19,14 @@ workspaces or migrating from other tools.
 
 ## Basic usage
 
+Suppose your `~/.vcspull.yaml` lists nothing in `~/code/` yet:
+
+```yaml
+~/study/python/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+```
+
 Scan a directory for Git repositories:
 
 ```vcspull-console

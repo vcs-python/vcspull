@@ -18,6 +18,21 @@ fetches and changes nothing, so `ahead` and `behind` count from the last fetch.
 
 ## Basic usage
 
+The outputs on this page come from this `~/.vcspull.yaml`:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+  django:
+    repo: git+https://github.com/django/django.git
+  requests:
+    repo: git+https://github.com/psf/requests.git
+~/study/ai/:
+  tiktoken:
+    repo: git+https://github.com/openai/tiktoken.git
+```
+
 Check every configured repository:
 
 ```vcspull-console
@@ -56,9 +71,9 @@ Name repositories by name, {ref}`alias <config-aliases>`, path, or URL, as in
 {ref}`vcspull sync <cli-sync>`:
 
 ```vcspull-console
-$ vcspull status 'django*'
-✗ django-extensions: missing
-✓ django: up to date
+$ vcspull status flask '~/study/*'
+✓ flask: up to date
+✗ tiktoken: missing
 
 Summary: 2 repositories, 1 exist, 1 missing
 ```
@@ -103,28 +118,6 @@ Output format:
 [
   {
     "reason": "status",
-    "name": "tiktoken",
-    "alias": null,
-    "path": "~/study/ai/tiktoken",
-    "workspace_root": "~/study/ai/",
-    "exists": false,
-    "is_git": false,
-    "vcs": null,
-    "position": null,
-    "target_position": null,
-    "configured_target": false,
-    "policy": null,
-    "drifted": null,
-    "remote_changes": [],
-    "errors": [],
-    "clean": null,
-    "branch": null,
-    "ahead": null,
-    "behind": null,
-    "skip_reason": null
-  },
-  {
-    "reason": "status",
     "name": "flask",
     "alias": null,
     "path": "~/code/flask",
@@ -160,6 +153,28 @@ Output format:
     "branch": null,
     "ahead": 0,
     "behind": 0,
+    "skip_reason": null
+  },
+  {
+    "reason": "status",
+    "name": "tiktoken",
+    "alias": null,
+    "path": "~/study/ai/tiktoken",
+    "workspace_root": "~/study/ai/",
+    "exists": false,
+    "is_git": false,
+    "vcs": null,
+    "position": null,
+    "target_position": null,
+    "configured_target": false,
+    "policy": null,
+    "drifted": null,
+    "remote_changes": [],
+    "errors": [],
+    "clean": null,
+    "branch": null,
+    "ahead": null,
+    "behind": null,
     "skip_reason": null
   },
   {
@@ -223,8 +238,8 @@ $ vcspull status --ndjson flask tiktoken
 ```
 
 ```vcspull-output
-{"reason": "status", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "remote_changes": [], "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null, "skip_reason": null}
 {"reason": "status", "name": "flask", "alias": null, "path": "~/code/flask", "workspace_root": "~/code/", "exists": true, "is_git": true, "vcs": "git", "position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "target_position": {"revision": "3b8a1f2c9d0e4b5a6c7d8e9f0a1b2c3d4e5f6a7b", "ref_name": "main", "ref_kind": "branch", "follows": true, "mixed": false, "switched": false}, "configured_target": false, "policy": {"drift": "follow", "dirty": "abort"}, "drifted": false, "remote_changes": [], "errors": [], "clean": true, "branch": null, "ahead": 0, "behind": 0, "skip_reason": null}
+{"reason": "status", "name": "tiktoken", "alias": null, "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "exists": false, "is_git": false, "vcs": null, "position": null, "target_position": null, "configured_target": false, "policy": null, "drifted": null, "remote_changes": [], "errors": [], "clean": null, "branch": null, "ahead": null, "behind": null, "skip_reason": null}
 {"reason": "summary", "total": 2, "exists": 1, "missing": 1, "clean": 1, "dirty": 0, "skipped": 0, "duration_ms": 4}
 ```
 

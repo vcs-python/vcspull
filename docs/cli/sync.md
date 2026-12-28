@@ -159,13 +159,31 @@ Synchronize every configured repository with `--all` (`-a`):
 $ vcspull sync --all
 ```
 
-Each line says what changed: `cloned`, `up to date`, or the old and the new commit.
+With this `~/.vcspull.yaml`, each line says what changed: `cloned`,
+`up to date`, or the old and the new commit. A line prints when its repository
+finishes, so yours can come in another order:
+
+```yaml
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+  django:
+    repo: git+https://github.com/django/django.git
+  requests:
+    repo: git+https://github.com/psf/requests.git
+~/study/ai/:
+  tiktoken:
+    repo: git+https://github.com/openai/tiktoken.git
+```
 
 ```vcspull-console
 $ vcspull sync --all
-✓ Synced tiktoken → ~/study/ai/tiktoken (cloned)
-✓ Synced django → ~/code/django (1f0c9d2a → 3b8a1f2c)
 ✓ Synced flask → ~/code/flask (up to date)
+✓ Synced django → ~/code/django (4750ec3b → 192ddc0f)
+✓ Synced requests → ~/code/requests (up to date)
+✓ Synced tiktoken → ~/study/ai/tiktoken (cloned)
+
+Summary: 4 repos, 4 synced, 0 failed
 ```
 
 A quoted `'*'` pattern matches every repository name as well, though in
@@ -326,7 +344,7 @@ Preview planned clones and updates without modifying checkouts using
 
 ```vcspull-console
 $ vcspull sync --dry-run --all
-Plan: 1 to clone (+), 1 to update (~), 2 unchanged (✓), 1 blocked (⚠), 0 errors (✗)
+Plan: 1 to clone (+), 1 to update (~), 1 unchanged (✓), 1 blocked (⚠), 0 errors (✗)
 
 ~/code/
   ⚠ requests  ~/code/requests  working tree has local changes

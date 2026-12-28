@@ -19,13 +19,30 @@ filter repositories by patterns, and export structured data for automation.
 
 ## Basic usage
 
+The outputs on this page come from this `~/.vcspull.yaml`:
+
+```yaml
+~/study/ai/:
+  tiktoken:
+    repo: git+https://github.com/openai/tiktoken.git
+    worktrees:
+      - dir: tiktoken-0.7.0
+        tag: 0.7.0
+~/code/:
+  flask:
+    repo: git+https://github.com/pallets/flask.git
+    groups: [web]
+  flask-sqlalchemy:
+    repo: git+https://github.com/pallets-eco/flask-sqlalchemy.git
+```
+
 List all configured repositories:
 
 ```vcspull-console
 $ vcspull list
 • tiktoken → ~/study/ai/tiktoken
-• GeographicLib → ~/study/c++/GeographicLib
 • flask → ~/code/flask
+• flask-sqlalchemy → ~/code/flask-sqlalchemy
 ```
 
 ## Filtering repositories
@@ -62,15 +79,12 @@ Group repositories by workspace root with `--tree`:
 ```vcspull-console
 $ vcspull list --tree
 
-~/study/ai/
-  • tiktoken → ~/study/ai/tiktoken
-
-~/study/c++/
-  • GeographicLib → ~/study/c++/GeographicLib
-  • anax → ~/study/c++/anax
-
 ~/code/
   • flask → ~/code/flask
+  • flask-sqlalchemy → ~/code/flask-sqlalchemy
+
+~/study/ai/
+  • tiktoken → ~/study/ai/tiktoken
 ```
 
 ## Including worktrees
@@ -83,6 +97,7 @@ $ vcspull list --include-worktrees
 • tiktoken → ~/study/ai/tiktoken
     └─ tag:0.7.0 → tiktoken-0.7.0
 • flask → ~/code/flask
+• flask-sqlalchemy → ~/code/flask-sqlalchemy
 ```
 
 Combine with `--tree` to nest worktrees under each workspace root:
@@ -90,12 +105,13 @@ Combine with `--tree` to nest worktrees under each workspace root:
 ```vcspull-console
 $ vcspull list --tree --include-worktrees
 
+~/code/
+  • flask → ~/code/flask
+  • flask-sqlalchemy → ~/code/flask-sqlalchemy
+
 ~/study/ai/
   • tiktoken → ~/study/ai/tiktoken
       └─ tag:0.7.0 → tiktoken-0.7.0
-
-~/code/
-  • flask → ~/code/flask
 ```
 
 With `--json` or `--ndjson`, each configured worktree emits a structured object
@@ -142,6 +158,15 @@ Output format:
       "web"
     ],
     "skip_reason": null
+  },
+  {
+    "name": "flask-sqlalchemy",
+    "alias": null,
+    "url": "git+https://github.com/pallets-eco/flask-sqlalchemy.git",
+    "path": "~/code/flask-sqlalchemy",
+    "workspace_root": "~/code/",
+    "groups": [],
+    "skip_reason": null
   }
 ]
 ```
@@ -168,6 +193,7 @@ $ vcspull list --ndjson
 ```vcspull-output
 {"name": "tiktoken", "alias": null, "url": "git+https://github.com/openai/tiktoken.git", "path": "~/study/ai/tiktoken", "workspace_root": "~/study/ai/", "groups": [], "skip_reason": null}
 {"name": "flask", "alias": null, "url": "git+https://github.com/pallets/flask.git", "path": "~/code/flask", "workspace_root": "~/code/", "groups": ["web"], "skip_reason": null}
+{"name": "flask-sqlalchemy", "alias": null, "url": "git+https://github.com/pallets-eco/flask-sqlalchemy.git", "path": "~/code/flask-sqlalchemy", "workspace_root": "~/code/", "groups": [], "skip_reason": null}
 ```
 
 Each line is a complete JSON object, making it ideal for:
@@ -208,7 +234,7 @@ Filter repositories by workspace root with `-w/--workspace/--workspace-root`:
 ```vcspull-console
 $ vcspull list --workspace ~/code/
 • flask → ~/code/flask
-• requests → ~/code/requests
+• flask-sqlalchemy → ~/code/flask-sqlalchemy
 ```
 
 Globbing is supported, so you can target multiple related workspaces:
