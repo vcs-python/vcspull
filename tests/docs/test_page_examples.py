@@ -34,18 +34,23 @@ class Example(t.NamedTuple):
 
     test_id: str
     files: dict[str, str]
+    cwd: str
     command: str
     output: str
 
 
 def _examples(page: str) -> t.Iterator[Example]:
-    """Yield the commands of *page*.
+    """Yield the commands of *page* that run here.
 
     A YAML block is the content of the first file named in the paragraph that
-    introduces it. One without a file is only there to be read.
+    introduces it. One without a file is only there to be read. A command runs
+    in the home directory, or in the one a ``$ cd`` line above it names.
     """
     text = (DOCS / page).read_text(encoding="utf-8")
     files: dict[str, str] = {}
+    described = dict(DESCRIBED.get(page, {}))
+    shown = collections.Counter(SHOWN.get(page, ()))
+    seen: collections.Counter[str] = collections.Counter()
     for fence in FENCE.finditer(text):
         body = textwrap.dedent(fence["body"])
         if fence["info"] == "yaml":
@@ -54,13 +59,127 @@ def _examples(page: str) -> t.Iterator[Example]:
                 files[named["path"]] = body
             continue
         command, _, output = body.partition("\n")
+        cwd = "~"
+        if command.startswith("$ cd "):
+            cwd = command.removeprefix("$ cd ")
+            command, _, output = output.partition("\n")
         command = command.removeprefix("$ ")
-        yield Example(f"{page}:{command}", dict(files), command, output)
+        if shown[command]:
+            shown[command] -= 1
+            continue
+        seen[command] += 1
+        name = command if seen[command] == 1 else f"{command} ({seen[command]})"
+        used = {**files, **described.pop(name, {})}
+        yield Example(f"{page}:{name}", used, cwd, command, output)
+    assert not +shown, f"{page} no longer shows {sorted(+shown)}"
+    assert not described, f"{page} no longer runs {sorted(described)}"
 
 
-# How many commands each page shows, so that a renamed fence stops the run.
+def _entry(name: str, alias: str | None = None, org: str = "tmux-python") -> str:
+    """Return the entry of a repository on GitHub, with *alias* if given."""
+    fields = f"repo: git+https://github.com/{org}/{name}.git"
+    if alias:
+        fields += f", alias: {alias}"
+    return f"  {name}: {{{fields}}}\n"
+
+
+# A repository that the home file and the project's file both list.
+OVERRIDE = {
+    "~/.vcspull.yaml": (
+        f"~/code/:\n{_entry('click', org='pallets')}"
+        f"~/work/proj/vendor/:\n{_entry('flask', org='pallets')}"
+    ),
+    "~/work/proj/.vcspull.yaml": f"./vendor/:\n{_entry('flask', org='pallets')}",
+}
+# Three files with one alias shared, one ignored, and one lost.
+AUDIT = {
+    "~/.config/vcspull/base.yaml": (
+        "~/work/libtmux/:\n"
+        + _entry("docs", "libtmux-docs")
+        + _entry("assets", "old-assets")
+    ),
+    "~/.vcspull.yaml": (
+        "~/work/libtmux/:\n"
+        + _entry("assets")
+        + _entry("libtmux-haskell", "shared-lt")
+        + "~/study/tmux/:\n"
+        + _entry("manual", "shared-lt")
+    ),
+    "~/work/libtmux/.vcspull.yaml": "./:\n" + _entry("docs", "project-docs"),
+}
+FMT_DEMO = {
+    "~/fmt-demo.yaml": (
+        "~/work/libtmux/:\n"
+        + _entry("docs", "docs")
+        + _entry("assets", "shared-docs")
+        + "~/study/tmux/:\n"
+        + _entry("manual", "shared-docs")
+    )
+}
+# Files that a page describes in words, for each command that reads them.
+DESCRIBED: dict[str, dict[str, dict[str, str]]] = {
+    "cli/config.md": {"vcspull config ls (2)": AUDIT},
+    "cli/sync.md": {
+        "vcspull sync non_existent_repo": {
+            "~/.vcspull.yaml": OVERRIDE["~/.vcspull.yaml"]
+        }
+    },
+    "configuration/scopes.md": {"vcspull config ls": OVERRIDE},
+    "configuration/aliases.md": {
+        "vcspull list --file ~/invalid.yaml": {
+            "~/invalid.yaml": "~/work/libtmux/:\n" + _entry("docs", "libtmux/docs")
+        },
+        "vcspull list --file ~/multi.yaml": {
+            "~/multi.yaml": (
+                "~/work/libtmux/:\n" + _entry("docs", "[lt-docs, libtmux-docs]")
+            )
+        },
+        "vcspull list --file ~/fmt-demo.yaml docs": FMT_DEMO,
+        "vcspull fmt --file ~/fmt-demo.yaml": FMT_DEMO,
+        "vcspull list --file ~/fmt-demo.yaml shared-docs": FMT_DEMO,
+        "vcspull list --file ~/fmt-demo.yaml": FMT_DEMO,
+        "vcspull config ls": AUDIT,
+        "vcspull list old-assets": AUDIT,
+        "vcspull list libtmux-docs": AUDIT,
+        "vcspull list project-docs": AUDIT,
+    },
+}
+# Commands that a page shows and that do not run here: they need a checkout or a
+# service, or they change a file.
+SHOWN: dict[str, list[str]] = {
+    "cli/sync.md": [
+        "vcspull sync --all",
+        "vcspull sync --dry-run --all",
+        "vcspull sync --dry-run flask",
+        "vcspull sync --dry-run flask",
+    ],
+    "configuration/scopes.md": [
+        "vcspull add https://github.com/pallets/flask.git --workspace ~/code/"
+    ],
+    "configuration/aliases.md": [
+        "vcspull sync --dry-run 'libtmux*'",
+        "vcspull worktree list libtmux-docs",
+        "vcspull add ~/study/python/libtmux-assets --alias python-docs",
+        "vcspull discover ~/study/python --yes",
+        "vcspull add ~/study/python/docs --alias project-docs --yes",
+        "vcspull add ~/study/python/docs --alias python-docs --yes",
+        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --dry-run",
+        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --yes",
+        "vcspull add ~/work/libtmux/assets --alias libtmux-assets --pin v1.0.0",
+        "vcspull add ~/work/libtmux/assets --alias other-assets",
+        "vcspull status --no-concurrent",
+        "vcspull sync --color never libtmux-docs",
+    ],
+}
+# How many commands of each page run, so that a renamed fence stops the run.
 PAGES = {
     "cli/facts.md": 4,
+    "cli/config.md": 2,
+    "cli/list.md": 6,
+    "cli/search.md": 3,
+    "cli/sync.md": 1,
+    "configuration/aliases.md": 14,
+    "configuration/scopes.md": 1,
     "configuration/groups.md": 7,
     "project/adr/0003-repository-groups.md": 2,
     "configuration/conditions.md": 6,
@@ -83,13 +202,24 @@ EXAMPLES = [example for page in PAGES for example in _examples(page)]
 assert collections.Counter(e.test_id.partition(":")[0] for e in EXAMPLES) == PAGES
 
 
-def _run(command: str, home: pathlib.Path) -> str:
-    """Return what *command*, with any ``NAME=value`` before it, prints in *home*."""
+def _write(files: dict[str, str], home: pathlib.Path) -> None:
+    """Write *files*, named from ``~``, below *home*."""
+    for name, content in files.items():
+        path = home / name.removeprefix("~/")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_config(path, content)
+
+
+def _run(command: str, home: pathlib.Path, cwd: str = "~") -> str:
+    """Return what *command* prints in *cwd*, a directory named from *home*.
+
+    A ``NAME=value`` before ``vcspull`` is set for the command.
+    """
     words = shlex.split(command)
     program = words.index("vcspull")
     result = subprocess.run(
         [sys.executable, "-c", RUN, *words[program + 1 :]],
-        cwd=home,
+        cwd=home / cwd.removeprefix("~").lstrip("/"),
         env={
             **{k: v for k, v in os.environ.items() if not k.startswith("VCSPULL_")},
             "HOME": str(home),
@@ -111,17 +241,15 @@ def _run(command: str, home: pathlib.Path) -> str:
 def test_page_example_prints_what_the_page_shows(
     test_id: str,
     files: dict[str, str],
+    cwd: str,
     command: str,
     output: str,
     tmp_path: pathlib.Path,
 ) -> None:
     """Each command prints the output shown under it."""
-    for name, content in files.items():
-        path = tmp_path / name.removeprefix("~/")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_config(path, content)
+    _write(files, tmp_path)
 
-    assert _run(command, tmp_path) == output
+    assert _run(command, tmp_path, cwd) == output
 
 
 def test_fragment_on_the_conditions_page_does_what_the_page_says(
@@ -190,14 +318,11 @@ def test_commands_in_the_groups_table_select_from_the_example(
 TIKTOKEN = "~/study/ai/: {tiktoken: git+https://github.com/openai/tiktoken.git}\n"
 MEMBER = "~/code/: {NAME: {repo: git+https://github.com/ORG/NAME.git, groups: [web]}}\n"
 FLASK = MEMBER.replace("NAME", "flask").replace("ORG", "pallets")
-DJANGO = MEMBER.replace("NAME", "django").replace("ORG", "django")
 
 
-DOCS_ENTRIES = """\
-~/work/libtmux/:
-  docs: {repo: git+https://github.com/tmux-python/libtmux-docs.git, alias: libtmux-docs}
-~/study/python/: {docs: git+https://github.com/python/cpython-docs.git}
-"""
+def _file_shown(page: str) -> str:
+    """Return the ``~/.vcspull.yaml`` that *page* shows above its first command."""
+    return next(_examples(page)).files["~/.vcspull.yaml"]
 
 
 def _json_shown(page: str, command: str) -> str:
@@ -211,12 +336,11 @@ def _json_shown(page: str, command: str) -> str:
 @pytest.mark.parametrize(
     ("page", "command", "content"),
     [
-        ("cli/list.md", "vcspull list --json", TIKTOKEN + FLASK),
-        ("cli/list.md", "vcspull list --ndjson", TIKTOKEN + FLASK),
-        ("cli/search.md", "vcspull search --json django", DJANGO),
-        ("configuration/aliases.md", "vcspull list --json docs", DOCS_ENTRIES),
+        ("cli/list.md", "vcspull list --json", _file_shown("cli/list.md")),
+        ("cli/list.md", "vcspull list --ndjson", _file_shown("cli/list.md")),
+        ("cli/search.md", "vcspull search --json django", _file_shown("cli/search.md")),
     ],
-    ids=["list-json", "list-ndjson", "search-json", "list-alias-json"],
+    ids=["list-json", "list-ndjson", "search-json"],
 )
 def test_page_shows_the_json_a_command_prints(
     page: str,

@@ -14,6 +14,8 @@ leaving its checkout directory, its `name`, and its merge identity across
 entry in your {ref}`configuration <configuration>` already has a distinct name,
 you can stop reading; everything here is optional.
 
+The examples start from this `~/.vcspull.yaml`:
+
 ```yaml
 ~/work/libtmux/:
   libtmux:
@@ -239,6 +241,7 @@ To audit every shared, kept, ignored, lost, or dropped alias at once without
 passing a term, run {ref}`vcspull config ls <cli-config>`:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull config ls
 user     ~/.config/vcspull/base.yaml   2 repos (2 overridden)
 user     ~/.vcspull.yaml               3 repos
@@ -287,6 +290,7 @@ redefines `./docs` with `alias: project-docs` (or with no alias), your
 `libtmux-docs` handle continues to select the entry from inside the project:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull list libtmux-docs
 • docs (alias libtmux-docs) → ~/work/libtmux/docs
 ```
@@ -295,6 +299,7 @@ Querying the ignored project alias explains why the user alias stayed in
 effect:
 
 ```vcspull-console
+$ cd ~/work/libtmux
 $ vcspull list project-docs
 alias 'project-docs' of the entry 'docs' in ~/work/libtmux/.vcspull.yaml (project scope) is ignored: the entry keeps its alias 'libtmux-docs', and a project file cannot replace it:
     '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))

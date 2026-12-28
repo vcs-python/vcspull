@@ -247,8 +247,16 @@ parses fine can still show output that no longer matches a real run. The
 exception is a page listed in `PAGES` in `tests/docs/test_page_examples.py`,
 which runs the page's `vcspull-console` blocks and compares what they print. A
 YAML block there is the content of the file named in the paragraph before it, and
-one without a file needs a test of its own. Of the other pages that file names,
-only some JSON output is compared.
+one without a file needs a test of its own. A block that starts with a `$ cd` line
+runs in that directory. `SHOWN` in that file lists the commands of a page that are
+not run, and `DESCRIBED` holds the files that a page describes in words. Of the
+other pages that file names, only some JSON output is compared.
+
+`tests/docs/test_page_frames.py` runs the same examples in a terminal and stores
+each screen in `tests/docs/__snapshots__/`. The site colours an example from that
+recording, so an example without one is coloured by pattern, which is a guess.
+After you change an example, or the colours a command prints, refresh the
+recordings as [CONTRIBUTING.md](CONTRIBUTING.md#tests) describes.
 
 **`README.md` examples are checked by neither mechanism.** `README.md` lives
 outside `docs/`, so the harvesters above never see it, and it is not in

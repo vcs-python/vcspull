@@ -1,4 +1,71 @@
 # serializer version: 1
+# name: test_page_example_frame[cli/config.md:vcspull config ls (2)]
+  libvt-frame 2 24x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ cd ~/work/libtmux                                                                                                                                                                                     │
+  │$ vcspull config ls                                                                                                                                                                                     │
+  │user     ~/.config/vcspull/base.yaml   2 repos (2 overridden)                                                                                                                                           │
+  │user     ~/.vcspull.yaml               3 repos                                                                                                                                                          │
+  │project  ~/work/libtmux/.vcspull.yaml  1 repo                                                                                                                                                           │
+  │                                                                                                                                                                                                        │
+  │4 repositories in effect.                                                                                                                                                                               │
+  │                                                                                                                                                                                                        │
+  │shared handles (a term selects every entry listed):                                                                                                                                                     │
+  │  handle 'shared-lt'                                                                                                                                                                                    │
+  │    '~/study/tmux/manual' (alias, ~/.vcspull.yaml (user scope))                                                                                                                                         │
+  │    '~/work/libtmux/libtmux-haskell' (alias, ~/.vcspull.yaml (user scope))                                                                                                                              │
+  │                                                                                                                                                                                                        │
+  │project aliases ignored because the entry keeps another alias:                                                                                                                                          │
+  │  alias 'project-docs' ignored, alias 'libtmux-docs' kept                                                                                                                                               │
+  │    '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))                                                                                                │
+  │    '~/work/libtmux/docs' (alias, entry 'docs' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))                                                                                       │
+  │                                                                                                                                                                                                        │
+  │aliases lost because a nearer file replaced the entry:                                                                                                                                                  │
+  │  alias 'old-assets' lost                                                                                                                                                                               │
+  │    '~/work/libtmux/assets' (alias, entry 'assets' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))                                                                                   │
+  │    '~/work/libtmux/assets' (name, entry 'assets' under '~/work/libtmux/', ~/.vcspull.yaml (user scope))                                                                                                │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=19 written=19
+  row 2 used=61 written=61
+  row 3 used=46 written=46
+  row 4 used=45 written=45
+  row 6 used=25 written=25
+  row 8 used=51 written=51
+  row 9 used=20 written=20
+  row 10 used=63 written=63
+  row 11 used=74 written=74
+  row 13 used=62 written=62
+  row 14 used=57 written=57
+  row 15 used=104 written=104
+  row 16 used=113 written=113
+  row 18 used=54 written=54
+  row 19 used=25 written=25
+  row 20 used=117 written=117
+  row 21 used=104 written=104
+  cursor 22,0 block visible
+# ---
+# name: test_page_example_frame[cli/config.md:vcspull config ls]
+  libvt-frame 2 8x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ cd ~/work/proj                                                                                                                                                                                        │
+  │$ vcspull config ls                                                                                                                                                                                     │
+  │user     ~/.vcspull.yaml            2 repos (1 overridden)                                                                                                                                              │
+  │project  ~/work/proj/.vcspull.yaml  1 repo                                                                                                                                                              │
+  │                                                                                                                                                                                                        │
+  │2 repositories in effect.                                                                                                                                                                               │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=16 written=16
+  row 1 used=19 written=19
+  row 2 used=58 written=58
+  row 3 used=42 written=42
+  row 5 used=25 written=25
+  cursor 6,0 block visible
+# ---
 # name: test_page_example_frame[cli/facts.md:VCSPULL_ROLE=work vcspull facts env]
   libvt-frame 2 4x200
   ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -56,6 +123,633 @@
   row 4 used=30 written=30
   style 4,0:30 fg=ansi:blue bg=default
   cursor 5,0 block visible
+# ---
+# name: test_page_example_frame[cli/list.md:vcspull list 'flask*']
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list 'flask*'                                                                                                                                                                                 │
+  │• flask → ~/code/flask                                                                                                                                                                                  │
+  │• flask-sqlalchemy → ~/code/flask-sqlalchemy                                                                                                                                                            │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=23 written=23
+  row 1 used=22 written=22
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:7 fg=ansi:cyan bg=default
+  style 1,8:9 fg=ansi:blue bg=default
+  row 2 used=44 written=44
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:18 fg=ansi:cyan bg=default
+  style 2,19:20 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[cli/list.md:vcspull list --include-worktrees]
+  libvt-frame 2 7x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --include-worktrees                                                                                                                                                                      │
+  │• tiktoken → ~/study/ai/tiktoken                                                                                                                                                                        │
+  │    └─ tag:0.7.0 → tiktoken-0.7.0                                                                                                                                                                       │
+  │• flask → ~/code/flask                                                                                                                                                                                  │
+  │• flask-sqlalchemy → ~/code/flask-sqlalchemy                                                                                                                                                            │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=32 written=32
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:10 fg=ansi:cyan bg=default
+  style 1,11:12 fg=ansi:blue bg=default
+  row 2 used=33 written=33
+  style 2,4:6 fg=ansi:blue bg=default
+  style 2,7:10 fg=ansi:yellow bg=default
+  style 2,11:16 fg=ansi:cyan bg=default
+  style 2,17:18 fg=ansi:blue bg=default
+  row 3 used=22 written=22
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:7 fg=ansi:cyan bg=default
+  style 3,8:9 fg=ansi:blue bg=default
+  row 4 used=44 written=44
+  style 4,0:1 fg=ansi:blue bg=default
+  style 4,2:18 fg=ansi:cyan bg=default
+  style 4,19:20 fg=ansi:blue bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_page_example_frame[cli/list.md:vcspull list --tree --include-worktrees]
+  libvt-frame 2 11x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --tree --include-worktrees                                                                                                                                                               │
+  │                                                                                                                                                                                                        │
+  │~/code/                                                                                                                                                                                                 │
+  │  • flask → ~/code/flask                                                                                                                                                                                │
+  │  • flask-sqlalchemy → ~/code/flask-sqlalchemy                                                                                                                                                          │
+  │                                                                                                                                                                                                        │
+  │~/study/ai/                                                                                                                                                                                             │
+  │  • tiktoken → ~/study/ai/tiktoken                                                                                                                                                                      │
+  │      └─ tag:0.7.0 → tiktoken-0.7.0                                                                                                                                                                     │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=41 written=41
+  row 2 used=7 written=7
+  style 2,0:7 fg=ansi:magenta bg=default
+  row 3 used=24 written=24
+  style 3,2:3 fg=ansi:blue bg=default
+  style 3,4:9 fg=ansi:cyan bg=default
+  style 3,10:11 fg=ansi:blue bg=default
+  row 4 used=46 written=46
+  style 4,2:3 fg=ansi:blue bg=default
+  style 4,4:20 fg=ansi:cyan bg=default
+  style 4,21:22 fg=ansi:blue bg=default
+  row 6 used=11 written=11
+  style 6,0:11 fg=ansi:magenta bg=default
+  row 7 used=34 written=34
+  style 7,2:3 fg=ansi:blue bg=default
+  style 7,4:12 fg=ansi:cyan bg=default
+  style 7,13:14 fg=ansi:blue bg=default
+  row 8 used=35 written=35
+  style 8,6:8 fg=ansi:blue bg=default
+  style 8,9:12 fg=ansi:yellow bg=default
+  style 8,13:18 fg=ansi:cyan bg=default
+  style 8,19:20 fg=ansi:blue bg=default
+  cursor 9,0 block visible
+# ---
+# name: test_page_example_frame[cli/list.md:vcspull list --tree]
+  libvt-frame 2 10x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --tree                                                                                                                                                                                   │
+  │                                                                                                                                                                                                        │
+  │~/code/                                                                                                                                                                                                 │
+  │  • flask → ~/code/flask                                                                                                                                                                                │
+  │  • flask-sqlalchemy → ~/code/flask-sqlalchemy                                                                                                                                                          │
+  │                                                                                                                                                                                                        │
+  │~/study/ai/                                                                                                                                                                                             │
+  │  • tiktoken → ~/study/ai/tiktoken                                                                                                                                                                      │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=21 written=21
+  row 2 used=7 written=7
+  style 2,0:7 fg=ansi:magenta bg=default
+  row 3 used=24 written=24
+  style 3,2:3 fg=ansi:blue bg=default
+  style 3,4:9 fg=ansi:cyan bg=default
+  style 3,10:11 fg=ansi:blue bg=default
+  row 4 used=46 written=46
+  style 4,2:3 fg=ansi:blue bg=default
+  style 4,4:20 fg=ansi:cyan bg=default
+  style 4,21:22 fg=ansi:blue bg=default
+  row 6 used=11 written=11
+  style 6,0:11 fg=ansi:magenta bg=default
+  row 7 used=34 written=34
+  style 7,2:3 fg=ansi:blue bg=default
+  style 7,4:12 fg=ansi:cyan bg=default
+  style 7,13:14 fg=ansi:blue bg=default
+  cursor 8,0 block visible
+# ---
+# name: test_page_example_frame[cli/list.md:vcspull list --workspace ~/code/]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --workspace ~/code/                                                                                                                                                                      │
+  │• flask → ~/code/flask                                                                                                                                                                                  │
+  │• flask-sqlalchemy → ~/code/flask-sqlalchemy                                                                                                                                                            │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=22 written=22
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:7 fg=ansi:cyan bg=default
+  style 1,8:9 fg=ansi:blue bg=default
+  row 2 used=44 written=44
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:18 fg=ansi:cyan bg=default
+  style 2,19:20 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[cli/list.md:vcspull list]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list                                                                                                                                                                                          │
+  │• tiktoken → ~/study/ai/tiktoken                                                                                                                                                                        │
+  │• flask → ~/code/flask                                                                                                                                                                                  │
+  │• flask-sqlalchemy → ~/code/flask-sqlalchemy                                                                                                                                                            │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=14 written=14
+  row 1 used=32 written=32
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:10 fg=ansi:cyan bg=default
+  style 1,11:12 fg=ansi:blue bg=default
+  row 2 used=22 written=22
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:7 fg=ansi:cyan bg=default
+  style 2,8:9 fg=ansi:blue bg=default
+  row 3 used=44 written=44
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:18 fg=ansi:cyan bg=default
+  style 3,19:20 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[cli/search.md:vcspull search alias:libtmux]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull search alias:libtmux                                                                                                                                                                          │
+  │• docs (alias libtmux-docs) → ~/work/libtmux/docs                                                                                                                                                       │
+  │• assets (alias libtmux-assets) → ~/work/libtmux/assets                                                                                                                                                 │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=30 written=30
+  row 1 used=49 written=49
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:6 fg=ansi:cyan bg=default
+  style 1,14:21 fg=ansi:magenta bg=default
+  style 1,21:26 fg=ansi:cyan bg=default
+  style 1,28:29 fg=ansi:blue bg=default
+  row 2 used=55 written=55
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:8 fg=ansi:cyan bg=default
+  style 2,16:23 fg=ansi:magenta bg=default
+  style 2,23:30 fg=ansi:cyan bg=default
+  style 2,32:33 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[cli/search.md:vcspull search django]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull search django                                                                                                                                                                                 │
+  │• django → ~/code/django                                                                                                                                                                                │
+  │  url: git+https://github.com/django/django.git                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=23 written=23
+  row 1 used=24 written=24
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:8 fg=ansi:magenta bg=default
+  style 1,9:10 fg=ansi:blue bg=default
+  style 1,18:24 fg=ansi:magenta bg=default
+  row 2 used=47 written=47
+  style 2,2:6 fg=ansi:blue bg=default
+  style 2,30:36 fg=ansi:magenta bg=default
+  style 2,37:43 fg=ansi:magenta bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[cli/search.md:vcspull search name:django url:github]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull search name:django url:github                                                                                                                                                                 │
+  │• django → ~/code/django                                                                                                                                                                                │
+  │  url: git+https://github.com/django/django.git                                                                                                                                                         │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=39 written=39
+  row 1 used=24 written=24
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:8 fg=ansi:magenta bg=default
+  style 1,9:10 fg=ansi:blue bg=default
+  row 2 used=47 written=47
+  style 2,2:6 fg=ansi:blue bg=default
+  style 2,19:25 fg=ansi:magenta bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[cli/sync.md:vcspull sync non_existent_repo]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull sync non_existent_repo                                                                                                                                                                        │
+  │✗ No repo found in config(s) for "non_existent_repo"                                                                                                                                                    │
+  │                                                                                                                                                                                                        │
+  │Summary: 0 repos, 0 synced, 0 failed, 1 unmatched                                                                                                                                                       │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=32 written=32
+  row 1 used=52 written=52
+  style 1,0:1 fg=ansi:red bg=default
+  row 3 used=49 written=49
+  style 3,0:8 fg=ansi:cyan bg=default
+  style 3,9:10 fg=ansi:cyan bg=default
+  style 3,18:19 fg=ansi:green bg=default
+  style 3,28:29 fg=ansi:red bg=default
+  style 3,38:39 fg=ansi:yellow bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull config ls]
+  libvt-frame 2 24x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ cd ~/work/libtmux                                                                                                                                                                                     │
+  │$ vcspull config ls                                                                                                                                                                                     │
+  │user     ~/.config/vcspull/base.yaml   2 repos (2 overridden)                                                                                                                                           │
+  │user     ~/.vcspull.yaml               3 repos                                                                                                                                                          │
+  │project  ~/work/libtmux/.vcspull.yaml  1 repo                                                                                                                                                           │
+  │                                                                                                                                                                                                        │
+  │4 repositories in effect.                                                                                                                                                                               │
+  │                                                                                                                                                                                                        │
+  │shared handles (a term selects every entry listed):                                                                                                                                                     │
+  │  handle 'shared-lt'                                                                                                                                                                                    │
+  │    '~/study/tmux/manual' (alias, ~/.vcspull.yaml (user scope))                                                                                                                                         │
+  │    '~/work/libtmux/libtmux-haskell' (alias, ~/.vcspull.yaml (user scope))                                                                                                                              │
+  │                                                                                                                                                                                                        │
+  │project aliases ignored because the entry keeps another alias:                                                                                                                                          │
+  │  alias 'project-docs' ignored, alias 'libtmux-docs' kept                                                                                                                                               │
+  │    '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))                                                                                                │
+  │    '~/work/libtmux/docs' (alias, entry 'docs' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))                                                                                       │
+  │                                                                                                                                                                                                        │
+  │aliases lost because a nearer file replaced the entry:                                                                                                                                                  │
+  │  alias 'old-assets' lost                                                                                                                                                                               │
+  │    '~/work/libtmux/assets' (alias, entry 'assets' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))                                                                                   │
+  │    '~/work/libtmux/assets' (name, entry 'assets' under '~/work/libtmux/', ~/.vcspull.yaml (user scope))                                                                                                │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=19 written=19
+  row 2 used=61 written=61
+  row 3 used=46 written=46
+  row 4 used=45 written=45
+  row 6 used=25 written=25
+  row 8 used=51 written=51
+  row 9 used=20 written=20
+  row 10 used=63 written=63
+  row 11 used=74 written=74
+  row 13 used=62 written=62
+  row 14 used=57 written=57
+  row 15 used=104 written=104
+  row 16 used=113 written=113
+  row 18 used=54 written=54
+  row 19 used=25 written=25
+  row 20 used=117 written=117
+  row 21 used=104 written=104
+  cursor 22,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull fmt --file ~/fmt-demo.yaml]
+  libvt-frame 2 15x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull fmt --file ~/fmt-demo.yaml                                                                                                                                                                    │
+  │i Found 3 formatting issues in ~/fmt-demo.yaml                                                                                                                                                          │
+  │  • Redundant alias 'docs' on 'docs' will be removed                                                                                                                                                    │
+  │  • Directories will be sorted alphabetically                                                                                                                                                           │
+  │  • Repositories in ~/work/libtmux/ will be sorted alphabetically                                                                                                                                       │
+  │                                                                                                                                                                                                        │
+  │Notes (fmt changes nothing for these):                                                                                                                                                                  │
+  │  handle 'shared-docs' is shared by 2 entries in this file; a term naming it selects all of them:                                                                                                       │
+  │      '~/study/tmux/manual' (alias, ~/fmt-demo.yaml (explicit scope))                                                                                                                                   │
+  │      '~/work/libtmux/assets' (alias, ~/fmt-demo.yaml (explicit scope))                                                                                                                                 │
+  │  rename one alias to make the handle select one entry (other files may hold it too; see 'vcspull config ls')                                                                                           │
+  │                                                                                                                                                                                                        │
+  │→ Run with --write to apply these formatting changes.                                                                                                                                                   │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=36 written=36
+  row 1 used=46 written=46
+  style 1,0:1 fg=ansi:cyan bg=default
+  style 1,8:9 fg=ansi:yellow bg=default
+  style 1,31:46 fg=ansi:blue bg=default
+  row 2 used=52 written=52
+  style 2,2:3 fg=ansi:blue bg=default
+  row 3 used=45 written=45
+  style 3,2:3 fg=ansi:blue bg=default
+  row 4 used=65 written=65
+  style 4,2:3 fg=ansi:blue bg=default
+  style 4,20:35 fg=ansi:magenta bg=default
+  row 6 used=38 written=38
+  style 6,0:5 fg=ansi:cyan bg=default
+  row 7 used=97 written=97
+  row 8 used=69 written=69
+  row 9 used=71 written=71
+  row 10 used=109 written=109
+  row 12 used=53 written=53
+  style 12,0:1 fg=ansi:yellow bg=default
+  style 12,11:18 fg=ansi:cyan bg=default
+  cursor 13,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list 'libtmux*']
+  libvt-frame 2 7x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list 'libtmux*'                                                                                                                                                                               │
+  │• libtmux → ~/work/libtmux/libtmux                                                                                                                                                                      │
+  │• libtmux-haskell → ~/work/libtmux/libtmux-haskell                                                                                                                                                      │
+  │• docs (alias libtmux-docs) → ~/work/libtmux/docs                                                                                                                                                       │
+  │• assets (alias libtmux-assets) → ~/work/libtmux/assets                                                                                                                                                 │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=25 written=25
+  row 1 used=34 written=34
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:9 fg=ansi:cyan bg=default
+  style 1,10:11 fg=ansi:blue bg=default
+  row 2 used=50 written=50
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:17 fg=ansi:cyan bg=default
+  style 2,18:19 fg=ansi:blue bg=default
+  row 3 used=49 written=49
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:27 fg=ansi:cyan bg=default
+  style 3,28:29 fg=ansi:blue bg=default
+  row 4 used=55 written=55
+  style 4,0:1 fg=ansi:blue bg=default
+  style 4,2:31 fg=ansi:cyan bg=default
+  style 4,32:33 fg=ansi:blue bg=default
+  cursor 5,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list --file ~/fmt-demo.yaml docs]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file ~/fmt-demo.yaml docs                                                                                                                                                              │
+  │• docs → ~/work/libtmux/docs                                                                                                                                                                            │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=42 written=42
+  row 1 used=28 written=28
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:6 fg=ansi:cyan bg=default
+  style 1,7:8 fg=ansi:blue bg=default
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list --file ~/fmt-demo.yaml shared-docs]
+  libvt-frame 2 9x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file ~/fmt-demo.yaml shared-docs                                                                                                                                                       │
+  │handle 'shared-docs' is shared by 2 entries; the term 'shared-docs' selects all of them:                                                                                                                │
+  │    '~/study/tmux/manual' (alias, ~/fmt-demo.yaml (explicit scope))                                                                                                                                     │
+  │    '~/work/libtmux/assets' (alias, ~/fmt-demo.yaml (explicit scope))                                                                                                                                   │
+  │rename one alias to make the handle select one entry (see 'vcspull config ls')                                                                                                                          │
+  │• assets (alias shared-docs) → ~/work/libtmux/assets                                                                                                                                                    │
+  │• manual (alias shared-docs) → ~/study/tmux/manual                                                                                                                                                      │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=49 written=49
+  row 1 used=88 written=88
+  row 2 used=67 written=67
+  row 3 used=69 written=69
+  row 4 used=78 written=78
+  row 5 used=52 written=52
+  style 5,0:1 fg=ansi:blue bg=default
+  style 5,2:28 fg=ansi:cyan bg=default
+  style 5,29:30 fg=ansi:blue bg=default
+  row 6 used=50 written=50
+  style 6,0:1 fg=ansi:blue bg=default
+  style 6,2:28 fg=ansi:cyan bg=default
+  style 6,29:30 fg=ansi:blue bg=default
+  cursor 7,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list --file ~/fmt-demo.yaml]
+  libvt-frame 2 6x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file ~/fmt-demo.yaml                                                                                                                                                                   │
+  │• docs → ~/work/libtmux/docs                                                                                                                                                                            │
+  │• assets (alias shared-docs) → ~/work/libtmux/assets                                                                                                                                                    │
+  │• manual (alias shared-docs) → ~/study/tmux/manual                                                                                                                                                      │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=37 written=37
+  row 1 used=28 written=28
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:6 fg=ansi:cyan bg=default
+  style 1,7:8 fg=ansi:blue bg=default
+  row 2 used=52 written=52
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:28 fg=ansi:cyan bg=default
+  style 2,29:30 fg=ansi:blue bg=default
+  row 3 used=50 written=50
+  style 3,0:1 fg=ansi:blue bg=default
+  style 3,2:28 fg=ansi:cyan bg=default
+  style 3,29:30 fg=ansi:blue bg=default
+  cursor 4,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list --file ~/invalid.yaml]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file ~/invalid.yaml                                                                                                                                                                    │
+  │vcspull: ~/invalid.yaml: '~/work/libtmux/' -> 'docs'.alias: must start with a letter, digit, or underscore, contain only letters, digits, _, ., and -, and be at most 255 characters                    │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=36 written=36
+  row 1 used=180 written=180
+  cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list --file ~/multi.yaml]
+  libvt-frame 2 4x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --file ~/multi.yaml                                                                                                                                                                      │
+  │vcspull: ~/multi.yaml: '~/work/libtmux/' -> 'docs'.alias: expected a string; an alias must start with a letter, digit, or underscore, contain only letters, digits, _, ., and -, and be at most 255 char│↪
+  │acters (got a list; an entry holds one alias)                                                                                                                                                           │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=34 written=34
+  row 1 used=200 written=200
+  row 2 used=45 written=45
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list --json docs]
+  libvt-frame 2 23x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list --json docs                                                                                                                                                                              │
+  │[                                                                                                                                                                                                       │
+  │  {                                                                                                                                                                                                     │
+  │    "name": "docs",                                                                                                                                                                                     │
+  │    "alias": "libtmux-docs",                                                                                                                                                                            │
+  │    "url": "git+https://github.com/tmux-python/libtmux-docs.git",                                                                                                                                       │
+  │    "path": "~/work/libtmux/docs",                                                                                                                                                                      │
+  │    "workspace_root": "~/work/libtmux/",                                                                                                                                                                │
+  │    "groups": [],                                                                                                                                                                                       │
+  │    "skip_reason": null                                                                                                                                                                                 │
+  │  },                                                                                                                                                                                                    │
+  │  {                                                                                                                                                                                                     │
+  │    "name": "docs",                                                                                                                                                                                     │
+  │    "alias": null,                                                                                                                                                                                      │
+  │    "url": "git+https://github.com/python/cpython-docs.git",                                                                                                                                            │
+  │    "path": "~/study/python/docs",                                                                                                                                                                      │
+  │    "workspace_root": "~/study/python/",                                                                                                                                                                │
+  │    "groups": [],                                                                                                                                                                                       │
+  │    "skip_reason": null                                                                                                                                                                                 │
+  │  }                                                                                                                                                                                                     │
+  │]                                                                                                                                                                                                       │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=26 written=26
+  row 1 used=1 written=1
+  row 2 used=3 written=3
+  row 3 used=19 written=19
+  row 4 used=28 written=28
+  row 5 used=65 written=65
+  row 6 used=34 written=34
+  row 7 used=40 written=40
+  row 8 used=17 written=17
+  row 9 used=23 written=23
+  row 10 used=4 written=4
+  row 11 used=3 written=3
+  row 12 used=19 written=19
+  row 13 used=18 written=18
+  row 14 used=60 written=60
+  row 15 used=34 written=34
+  row 16 used=40 written=40
+  row 17 used=17 written=17
+  row 18 used=23 written=23
+  row 19 used=3 written=3
+  row 20 used=1 written=1
+  cursor 21,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list docs]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list docs                                                                                                                                                                                     │
+  │• docs (alias libtmux-docs) → ~/work/libtmux/docs                                                                                                                                                       │
+  │• docs → ~/study/python/docs                                                                                                                                                                            │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=49 written=49
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:27 fg=ansi:cyan bg=default
+  style 1,28:29 fg=ansi:blue bg=default
+  row 2 used=28 written=28
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:6 fg=ansi:cyan bg=default
+  style 2,7:8 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list libtmux-docs]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ cd ~/work/libtmux                                                                                                                                                                                     │
+  │$ vcspull list libtmux-docs                                                                                                                                                                             │
+  │• docs (alias libtmux-docs) → ~/work/libtmux/docs                                                                                                                                                       │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=27 written=27
+  row 2 used=49 written=49
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:27 fg=ansi:cyan bg=default
+  style 2,28:29 fg=ansi:blue bg=default
+  cursor 3,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list old-assets]
+  libvt-frame 2 9x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull list old-assets                                                                                                                                                                               │
+  │alias 'old-assets' of the entry 'assets' is lost: ~/.vcspull.yaml (user scope) replaces the entry without an alias:                                                                                     │
+  │    '~/work/libtmux/assets' (alias, entry 'assets' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))                                                                                   │
+  │    '~/work/libtmux/assets' (name, entry 'assets' under '~/work/libtmux/', ~/.vcspull.yaml (user scope))                                                                                                │
+  │to keep it, add 'alias: old-assets' to the entry in ~/.vcspull.yaml (see 'vcspull config ls')                                                                                                           │
+  │✗ No repo found in config(s) for "old-assets"                                                                                                                                                           │
+  │No repositories found.                                                                                                                                                                                  │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=25 written=25
+  row 1 used=115 written=115
+  row 2 used=117 written=117
+  row 3 used=104 written=104
+  row 4 used=93 written=93
+  row 5 used=45 written=45
+  style 5,0:1 fg=ansi:red bg=default
+  row 6 used=22 written=22
+  style 6,0:22 fg=ansi:yellow bg=default
+  cursor 7,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull list project-docs]
+  libvt-frame 2 10x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ cd ~/work/libtmux                                                                                                                                                                                     │
+  │$ vcspull list project-docs                                                                                                                                                                             │
+  │alias 'project-docs' of the entry 'docs' in ~/work/libtmux/.vcspull.yaml (project scope) is ignored: the entry keeps its alias 'libtmux-docs', and a project file cannot replace it:                    │
+  │    '~/work/libtmux/docs' (alias, entry 'docs' under './', ~/work/libtmux/.vcspull.yaml (project scope))                                                                                                │
+  │    '~/work/libtmux/docs' (alias, entry 'docs' under '~/work/libtmux/', ~/.config/vcspull/base.yaml (user scope))                                                                                       │
+  │to select the entry as 'project-docs', put that alias in ~/.config/vcspull/base.yaml in place of 'libtmux-docs'; otherwise nothing needs doing (see 'vcspull config ls')                                │
+  │✗ No repo found in config(s) for "project-docs"                                                                                                                                                         │
+  │No repositories found.                                                                                                                                                                                  │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=19 written=19
+  row 1 used=27 written=27
+  row 2 used=180 written=180
+  row 3 used=104 written=104
+  row 4 used=113 written=113
+  row 5 used=168 written=168
+  row 6 used=47 written=47
+  style 6,0:1 fg=ansi:red bg=default
+  row 7 used=22 written=22
+  style 7,0:22 fg=ansi:yellow bg=default
+  cursor 8,0 block visible
+# ---
+# name: test_page_example_frame[configuration/aliases.md:vcspull search alias:libtmux]
+  libvt-frame 2 5x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ vcspull search alias:libtmux                                                                                                                                                                          │
+  │• docs (alias libtmux-docs) → ~/work/libtmux/docs                                                                                                                                                       │
+  │• assets (alias libtmux-assets) → ~/work/libtmux/assets                                                                                                                                                 │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=30 written=30
+  row 1 used=49 written=49
+  style 1,0:1 fg=ansi:blue bg=default
+  style 1,2:6 fg=ansi:cyan bg=default
+  style 1,14:21 fg=ansi:magenta bg=default
+  style 1,21:26 fg=ansi:cyan bg=default
+  style 1,28:29 fg=ansi:blue bg=default
+  row 2 used=55 written=55
+  style 2,0:1 fg=ansi:blue bg=default
+  style 2,2:8 fg=ansi:cyan bg=default
+  style 2,16:23 fg=ansi:magenta bg=default
+  style 2,23:30 fg=ansi:cyan bg=default
+  style 2,32:33 fg=ansi:blue bg=default
+  cursor 3,0 block visible
 # ---
 # name: test_page_example_frame[configuration/conditions.md:VCSPULL_ROLE=work vcspull sync --dry-run flask]
   libvt-frame 2 8x200
@@ -329,6 +1023,25 @@
   row 0 used=26 written=26
   row 1 used=79 written=79
   cursor 2,0 block visible
+# ---
+# name: test_page_example_frame[configuration/scopes.md:vcspull config ls]
+  libvt-frame 2 8x200
+  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │$ cd ~/work/proj                                                                                                                                                                                        │
+  │$ vcspull config ls                                                                                                                                                                                     │
+  │user     ~/.vcspull.yaml            2 repos (1 overridden)                                                                                                                                              │
+  │project  ~/work/proj/.vcspull.yaml  1 repo                                                                                                                                                              │
+  │                                                                                                                                                                                                        │
+  │2 repositories in effect.                                                                                                                                                                               │
+  │                                                                                                                                                                                                        │
+  │                                                                                                                                                                                                        │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  row 0 used=16 written=16
+  row 1 used=19 written=19
+  row 2 used=58 written=58
+  row 3 used=42 written=42
+  row 5 used=25 written=25
+  cursor 6,0 block visible
 # ---
 # name: test_page_example_frame[project/adr/0003-repository-groups.md:vcspull list --file invalid.yaml]
   libvt-frame 2 4x200
