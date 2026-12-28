@@ -21,6 +21,7 @@ if t.TYPE_CHECKING:
 
     from docutils import nodes
     from sphinx.application import Sphinx
+    from sphinx.environment import BuildEnvironment
     from sphinx.util.typing import ExtensionMetadata
 
 _IMG = re.compile(r'<img\b[^>]*?\bsrc="[^"]+?/([^"/]+?\.gif)"[^>]*?/?>')
@@ -28,12 +29,17 @@ _STYLE = re.compile(r'style="[^"]*"')
 _sizes: dict[str, tuple[int, int]] = {}
 
 
-def _index_sizes(app: Sphinx) -> None:
-    """Map each source GIF's basename to its intrinsic ``(width, height)``."""
-    for path in Path(app.srcdir).rglob("*.gif"):
-        size = get_image_size(path)
-        if size is not None:
-            _sizes[path.name] = size
+def _index_sizes(app: Sphinx, env: BuildEnvironment) -> None:
+    """Map each published GIF to its ``(width, height)``.
+
+    Sphinx's own list of images tells files with the same name apart: it says
+    which source a page uses, and the name it's published under.
+    """
+    for source, (_, published) in env.images.items():
+        if published.endswith(".gif"):
+            size = get_image_size(Path(app.srcdir) / source)
+            if size is not None:
+                _sizes[published] = size
 
 
 def _inject(
@@ -43,7 +49,7 @@ def _inject(
     context: collections.abc.MutableMapping[str, str],
     doctree: nodes.document | None,
 ) -> None:
-    """Rewrite demo ``<img>`` tags to carry ``width:100%; aspect-ratio:W/H``."""
+    """Rewrite demo ``<img>`` tags to carry their real size and shape."""
     del app, pagename, templatename, doctree
     body = context.get("body")
     if not isinstance(body, str) or "_images/" not in body:
@@ -64,6 +70,6 @@ def _inject(
 
 def setup(app: Sphinx) -> ExtensionMetadata:
     """Register the aspect-ratio injector."""
-    app.connect("builder-inited", _index_sizes)
+    app.connect("env-updated", _index_sizes)
     app.connect("html-page-context", _inject)
     return {"parallel_read_safe": True, "parallel_write_safe": True}
