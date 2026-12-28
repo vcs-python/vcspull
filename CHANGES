@@ -350,6 +350,12 @@ that an earlier version created, run `git branch --set-upstream-to=origin/dev de
 vcspull accepted these commands and never ran one. Loading a file that has them now warns
 and names the entries. Remove the key.
 
+#### The shared-alias warning counts what you selected (#675)
+
+A command with `--workspace` or `--group` warned that an alias was shared, and counted
+the entries that the option leaves out. It now counts only the others, and says nothing
+if one is left.
+
 #### `sync` leaves no empty debug logs (#672)
 
 Each {ref}`cli-sync` left a file in the temporary directory, also if there was nothing to
